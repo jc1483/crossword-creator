@@ -47,9 +47,17 @@ double cost(){ int st=structural(); double c=st*10.0; if(!connected()) c+=40; la
  if(st==0){ int dc=deadcells(); if(dc){ c+=dc*5.0; return c; } for(int r=0;r<N;r++)for(int cc=0;cc<N;cc++) grid[r][cc]=blk[r][cc]?'#':(fixedc[r][cc]?fixedc[r][cc]:'.');
    if(!setup_grid()) c+=30; else { double ls; int ok=root_ac(&ls); lastls=ls; if(!ok) c+=30; else { lastac=1; c-=ls*0.002; } } }
  return c; }
+#include <signal.h>
+void dumpbest(){
+ memcpy(blk,bestblk,sizeof blk); printf("BESTSTATE struct %d conn %d words %d\n",structural(),connected(),nwords());
+ for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]) for(int d=0;d<2;d++){ int dr=d,dc=1-d,a=0,b=0,rr=r-dr,cc=c-dc; while(rr>=0&&cc>=0&&!blk[rr][cc]){a++;rr-=dr;cc-=dc;} rr=r+dr;cc=c+dc; while(rr<N&&cc<N&&!blk[rr][cc]){b++;rr+=dr;cc+=dc;} if(a+b+1<3) printf("VIOL %d %d %c len %d fixed %c\n",r,c,"AD"[d],a+b+1,fixedc[r][c]?fixedc[r][c]:'-'); }
+ for(int r=0;r<N;r++){for(int c=0;c<N;c++) printf("%c ",blk[r][c]?'.':(fixedc[r][c]?fixedc[r][c]-32:'_')); printf("\n");}
+
+ fflush(stdout); }
+void onterm(int sig){ dumpbest(); _exit(0); }
 int main(int argc,char**argv){
  // args: layoutgrid themeentries dict B iters solve_secs seed temp
- int seed=atoi(argv[7]); srand(seed); double T0=atof(argv[8]); double solsec=atof(argv[6]); long iters=atol(argv[5]); int B=atoi(argv[4]);
+ signal(SIGTERM,onterm); int seed=atoi(argv[7]); srand(seed); double T0=atof(argv[8]); double solsec=atof(argv[6]); long iters=atol(argv[5]); int B=atoi(argv[4]);
  FILE*f=fopen(argv[1],"r"); char b[64]; N=0; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1) tok[nt++]=b[0]; fclose(f); N=(int)(sqrt(nt)+0.5);
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){char ch=tok[r*N+c]; fixedc[r][c]=(ch=='.'||ch=='_')?0:(ch>='A'&&ch<='Z'?ch+32:ch);}
  f=fopen(argv[2],"r"); char w[64]; int R,C,D; while(fscanf(f,"%63s %d %d %d",w,&R,&C,&D)==4){ int L=strlen(w),dr=D,dc=1-D; int a=R-dr,bb=C-dc; if(a>=0&&bb>=0) capm[a][bb]=1; a=R+dr*L; bb=C+dc*L; if(a<N&&bb<N) capm[a][bb]=1; } fclose(f);
@@ -86,7 +94,5 @@ int main(int argc,char**argv){
   } else blk[r][c]^=1;
   if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld cost %.2f dead %d blacks %d\n",it,cur,d2,nbl);}
  }
- memcpy(blk,bestblk,sizeof blk); printf("BESTSTATE struct %d conn %d words %d\n",structural(),connected(),nwords());
- for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]) for(int d=0;d<2;d++){ int dr=d,dc=1-d,a=0,b=0,rr=r-dr,cc=c-dc; while(rr>=0&&cc>=0&&!blk[rr][cc]){a++;rr-=dr;cc-=dc;} rr=r+dr;cc=c+dc; while(rr<N&&cc<N&&!blk[rr][cc]){b++;rr+=dr;cc+=dc;} if(a+b+1<3) printf("VIOL %d %d %c len %d fixed %c\n",r,c,"AD"[d],a+b+1,fixedc[r][c]?fixedc[r][c]:'-'); }
- for(int r=0;r<N;r++){for(int c=0;c<N;c++) printf("%c ",blk[r][c]?'.':(fixedc[r][c]?fixedc[r][c]-32:'_')); printf("\n");}
+ dumpbest();
  return 0; }

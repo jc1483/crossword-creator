@@ -73,3 +73,18 @@ python3 scripts/search.py                                      # logs to bfs.log
 ## Word list credit
 
 Fill words come from the [Crossword Nexus collaborative word list](https://github.com/Crossword-Nexus/collaborative-word-list) (MIT). It isn't bundled; `scripts/build_wordlists.py` downloads it.
+
+## Benchmark: 20 random theme-like words (latest)
+
+`bench/bench.py` builds test themes of 20 common dictionary words whose lengths are sampled from the real theme's length mix (16, 11×3, 10×2, 9×8, 8×4, 7×3, 6×3, 5, 4×2). It runs each through the same pipeline at the same target (78%, every letter crossed, no 2-letter words, 50+ list): layout (40s), structural feasibility check (15s), then method A (`patac3`/`patac4`: annealing over black squares + AC filler) and method B (`runsearch`: exact run-based search with MRV ordering and conflict-directed backjumping + AC filler), 45s each. Results are in `bench/*.jsonl`.
+
+| Setup | Structurally feasible | Filled by A | Filled by B |
+|---|---|---|---|
+| 21×21, crossing-heavy layouts (`lay13`) | 3 of 5 | 0 | 0 (3 proved impossible) |
+| 21×21, spread-out layouts (`layout.c`: theme words need not cross, no crossing bonus) | 3 of 3 | 0 | 0 (2 proved impossible) |
+| 23×23, spread-out layouts (diagnostic only) | 2 of 2 | 0 (first fully valid pattern found, but it fails propagation) | 0 |
+
+Findings:
+- `runsearch` was validated on a known-fillable 21×21 pattern (it accepts and fills it) and against plain exhaustive backtracking (same verdicts). It reliably *proves* infeasibility, but can't *construct* complete patterns over large open areas.
+- `runsearch_lns.c` + `lns.py` re-solve a window around annealing violations (large neighborhood search). Windows of up to about 25 open squares re-solve instantly; larger ones don't finish.
+- Under every-letter-crossed at 78%, ~20 long theme words crowd 21×21 too much. Spreading them out and growing the grid both move results in the right direction.

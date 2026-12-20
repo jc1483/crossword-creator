@@ -2,6 +2,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef XMIN
+#define XMIN 1
+#endif
+#ifndef XW
+#define XW 6
+#endif
+#ifndef CONNREQ
+#define CONNREQ 1
+#endif
 #ifndef EM
 #define EM 1
 #endif
@@ -30,39 +39,9 @@
 #define N 19
 #endif
 #define BANROW -100
-const char* M[][24]={
-{"stockingstuffers","stocking",0},
-{"bluestripes",0},
-{"goldlines","goldenlines","aurumlines","goldhexes","goldstrokes","goldgeometry",0},
-{"solidgold","puregold","unmixedgold","solidgolden","solidaurum","pureaurum",0},
-{"blueferns","navyferns","navyflora","bluefronds","navyfronds","blueleaves","navyleaves","blueplants","navyplants","blueflora",0},
-{"telescope","telescopic","spyglass","optics",0},
-{"exit","game","escape",0},
-{"dandelion",0},
-{"embroidery","embroider","needlework","needlepoint",0},
-{"stickerbook","stickers","stickerscenes",0},
-{"carve","carving","whittling","whittle","chisels","knives","carvingtools","carvingknives",0},
-{"headset","gamingheadset","microphone","gamingmic",0},
-{"diamond","diamondart","gemart","gemcoasters",0},
-{"needlepunch","punchneedle","tufting",0},
-{"sakura","train","trainpuzzle","cherrytree","cherryblossom","blossom","jtrain","japanesetrain","cherrypuzzle",0},
-{"greenhouse","plantshop","woodpuzzle","threedpuzzle","woodenpuzzle",0},
-{"booknook","bookpuzzle","woodnook","puzzlenook","nookpuzzle",0},
-{"clothing","halara","clothes","cuteclothing","cuteclothes",0},
-};
-const char* LOW[][24]={
-{"hedgehog","hedge",0},
-{"steamers","steam","showersteam","steamy",0},
-{"wafers","cookies","wafer","piroulines",0},
-{"tractor","metalpuzzle","metal","farming","farmpuzzle",0},
-{"stitch","crossstitch","stitchery",0},
-{"adhesives","stickies",0},
-{"felt","felted","felting","feltneedle","feltneedling","tufting",0},
-{"bookshelf","shelf","cubbies","cubes","cubicles",0},
-{"treadmill","walkingpad","runningpad","pad",0}};
-
-int NG=18,NL=9,NT=27;
-const char** G[27];
+#include GROUPS_H
+int NT;
+const char** G[64];
 char g[N][N]; unsigned char occ[N][N]; // bit0 across word, bit1 down word
 char *dict[400000]; int nd=0;
 int cmpstr(const void*a,const void*b){return strcmp(*(char**)a,*(char**)b);}
@@ -146,14 +125,14 @@ int lastunx=0;
 int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen();}
 Cand cs[40000];
 int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
- for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>0){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
+ for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>=XMIN){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
  return n;}
 void dump(const char*tag,int it,int sc){printf("%s it %d count %d score %d\n",tag,it,count(),sc);
  for(int i=0;i<NT;i++) if(U[i]) printf("  %s %d %d %c\n",G[i][W[i]],R[i],C[i],"AD"[D[i]]); else printf("  MISSING %s\n",G[i][0]);
  for(int r=0;r<N;r++){for(int c=0;c<N;c++)printf("%c ",g[r][c]?g[r][c]-32:'.');printf("\n");}fflush(stdout);}
 int main(int argc,char**argv){
  FILE*f=fopen("xw6.txt","r"); char bb[64]; while(fscanf(f,"%63s",bb)==1) dict[nd++]=strdup(bb); fclose(f); qsort(dict,nd,sizeof(char*),cmpstr);
- for(int i=0;i<NG;i++)G[i]=M[i]; for(int i=0;i<NL;i++)G[NG+i]=LOW[i];
+ NT=NG+NL; for(int i=0;i<NG;i++)G[i]=M[i]; for(int i=0;i<NL;i++)G[NG+i]=LOW[i];
  srand(atoi(argv[1])); long iters=atol(argv[2]);
  memset(U,0,sizeof U); U[0]=1;W[0]=0;R[0]=N/2;C[0]=(N-(int)strlen(G[0][0]))/2;D[0]=0; if(argc>3){D[0]=1;} rebuild();
  int bestS=-1;
@@ -165,9 +144,9 @@ int main(int argc,char**argv){
   rebuild();
   int ord[27];for(int i=0;i<NT;i++)ord[i]=i;for(int i=NT-1;i>0;i--){int j=rand()%(i+1);int t=ord[i];ord[i]=ord[j];ord[j]=t;}
   for(int pass=0;pass<2;pass++)for(int kk=0;kk<NT;kk++){int gi=ord[kk];if(U[gi])continue;int n=gen(gi);if(!n)continue;
-   int bi=0,bs=-1e9;for(int i=0;i<n;i++){int s=cs[i].x*6-cs[i].w*3+rand()%12; if(s>bs){bs=s;bi=i;}}
+   int bi=0,bs=-1e9;for(int i=0;i<n;i++){int s=cs[i].x*XW-cs[i].w*3+rand()%12; if(s>bs){bs=s;bi=i;}}
    U[gi]=1;W[gi]=cs[bi].w;R[gi]=cs[bi].r;C[gi]=cs[bi].c;D[gi]=cs[bi].d;put(G[gi][W[gi]],R[gi],C[gi],D[gi]);}
   int ns=score(); int rr=rand()%1000; int tol=rr<3?1000:rr<50?300:rr<300?20:0;
-  if(ns<old-tol||!connected()||!validate()){memcpy(U,sU,sizeof U);memcpy(W,sW,sizeof W);memcpy(R,sR,sizeof R);memcpy(C,sC,sizeof C);memcpy(D,sD,sizeof D);rebuild();continue;}
-  if(ns>bestS&&count()==18&&lastunx==0){bestS=ns;dump("BEST",it,ns);}
+  if(ns<old-tol||(CONNREQ&&!connected())||!validate()){memcpy(U,sU,sizeof U);memcpy(W,sW,sizeof W);memcpy(R,sR,sizeof R);memcpy(C,sC,sizeof C);memcpy(D,sD,sizeof D);rebuild();continue;}
+  if(ns>bestS&&count()==NG&&lastunx==0){bestS=ns;dump("BEST",it,ns);}
  }}
