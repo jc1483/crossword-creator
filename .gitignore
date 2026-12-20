@@ -1,0 +1,4 @@
+wordlists/*.txt
+wordlists/collaborative-word-list/
+*.o
+bin/

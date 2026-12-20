@@ -1,0 +1,116 @@
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef N
+#define N 19
+#endif
+#define BANROW 3
+const char* M[][24]={
+{"stockingstuffers","stocking",0},
+{"bluestripes",0},
+{"goldlines","goldenlines","aurumlines","goldhexes","goldstrokes","goldgeometry",0},
+{"solidgold","puregold","unmixedgold","solidgolden","solidaurum","pureaurum",0},
+{"blueferns","navyferns","navyflora","bluefronds","navyfronds","blueleaves","navyleaves","blueplants","navyplants","blueflora",0},
+{"telescope","telescopic","spyglass","optics",0},
+{"exit","game","escape",0},
+{"dandelion",0},
+{"embroidery","embroider","needlework","needlepoint",0},
+{"stickerbook","stickers","stickerscenes",0},
+{"carve","carving","whittling","whittle","chisels","knives","carvingtools","carvingknives",0},
+{"headset","gamingheadset","microphone","gamingmic",0},
+{"diamond","diamondart","gemart","gemcoasters",0},
+{"needlepunch","punchneedle","tufting",0},
+{"sakura","train","trainpuzzle","cherrytree","cherryblossom","blossom","jtrain","japanesetrain","cherrypuzzle",0},
+{"greenhouse","plantshop","woodpuzzle","threedpuzzle","woodenpuzzle",0},
+{"booknook","bookpuzzle","woodnook","puzzlenook","nookpuzzle",0},
+{"clothing","halara","clothes","cuteclothing","cuteclothes",0},
+};
+const char* LOW[][24]={
+{"hedgehog","hedge",0},
+{"steamers","steam","showersteam","steamy",0},
+{"wafers","cookies","wafer","piroulines",0},
+{"tractor","metalpuzzle","metal","farming","farmpuzzle",0},
+{"stitch","crossstitch","stitchery",0},
+{"adhesives","stickies",0},
+{"felt","felted","felting","feltneedle","feltneedling","tufting",0},
+{"bookshelf","shelf","cubbies","cubes","cubicles",0},
+{"treadmill","walkingpad","runningpad","pad",0}};
+
+int NG=18,NL=9,NT=27;
+const char** G[27];
+char g[N][N]; unsigned char occ[N][N]; // bit0 across word, bit1 down word
+char common[400][4]; int ncommon=0;
+int iscommon(const char*s){for(int i=0;i<ncommon;i++)if(!strcmp(common[i],s))return 1;return 0;}
+int U[27],W[27],R[27],C[27],D[27];
+typedef struct{int x,w,r,c,d,e;}Cand;
+// local check for placing w at r,c,d. returns crossings or -1
+int fits(const char*w,int r,int c,int d){
+ int dr=d,dc=1-d,L=strlen(w),er=r+dr*(L-1),ec=c+dc*(L-1);
+ if(r<0||c<0||er>=N||ec>=N) return -1;
+ if(d==0&&r==BANROW) return -1;
+ int pr=r-dr,pc=c-dc; if(pr>=0&&pc>=0&&g[pr][pc]) return -1;
+ int nr=er+dr,nc=ec+dc; if(nr<N&&nc<N&&g[nr][nc]) return -1;
+ int x=0; unsigned char bit=d?2:1, pbit=d?1:2;
+ for(int i=0;i<L;i++){int rr=r+dr*i,cc=c+dc*i;
+  if(g[rr][cc]){ if(g[rr][cc]!=w[i]) return -1; if(occ[rr][cc]&bit) return -1; x++; continue; }
+  // perpendicular run
+  int pdr=dc,pdc=dr; char run[8]; int n=0;
+  int sr=rr,sc=cc; while(sr-pdr>=0&&sc-pdc>=0&&g[sr-pdr][sc-pdc]){sr-=pdr;sc-=pdc;}
+  int tr=sr,tc=sc; int bad=0;
+  while(tr<N&&tc<N&&(g[tr][tc]||(tr==rr&&tc==cc))){ if(n>=4){bad=1;break;} if(!(tr==rr&&tc==cc)&&(occ[tr][tc]&pbit)) {bad=1;break;} run[n++]=(tr==rr&&tc==cc)?w[i]:g[tr][tc]; tr+=pdr;tc+=pdc;}
+  if(bad) return -1;
+  if(n>=2){ if(n>3) return -1; run[n]=0; if(!iscommon(run)) return -1; if(d==1&&rr==BANROW) return -1; }
+ }
+ if(x==L) return -1;
+ return x;
+}
+void put(const char*w,int r,int c,int d){int L=strlen(w);for(int i=0;i<L;i++){g[r+d*i][c+(1-d)*i]=w[i];occ[r+d*i][c+(1-d)*i]|=(d?2:1);}}
+void rebuild(){memset(g,0,sizeof g);memset(occ,0,sizeof occ);for(int i=0;i<NT;i++)if(U[i])put(G[i][W[i]],R[i],C[i],D[i]);}
+int border(int r,int c){return (r==0||c==0||r==N-1||c==N-1);}
+int corner(int r,int c){return (r==0||r==N-1)&&(c==0||c==N-1);}
+int edgescore(){int s=0;for(int r=0;r<N;r++)for(int c=0;c<N;c++)if(g[r][c]){if(corner(r,c))s+=15;else if(border(r,c))s+=2;}return s;}
+int validate(){ // full grid
+ for(int d=0;d<2;d++)for(int a=0;a<N;a++){int b=0;while(b<N){int r=d?b:a,c=d?a:b; if(!g[r][c]){b++;continue;} int s=b; char run[N+1];int n=0; while(b<N&&g[d?b:a][d?a:b]){run[n++]=g[d?b:a][d?a:b];b++;} run[n]=0;
+  if(n<2) continue;
+  int sr=d?s:a,sc=d?a:s; int isw=0;
+  for(int i=0;i<NT;i++) if(U[i]&&D[i]==d&&R[i]==sr&&C[i]==sc&&!strcmp(G[i][W[i]],run)) isw=1;
+  if(d==0&&a==BANROW) return 0;
+  if(!isw){ if(n>3||!iscommon(run)) return 0; }
+ }}
+ return 1;
+}
+int connected(){int seen[N][N]={0},q[N*N][2],h=0,t=0,tot=0;
+ for(int r=0;r<N;r++)for(int c=0;c<N;c++)if(g[r][c]){tot++; if(!t){q[t][0]=r;q[t][1]=c;t++;seen[r][c]=1;}}
+ while(h<t){int r=q[h][0],c=q[h][1];h++;int dd[4][2]={{0,1},{1,0},{0,-1},{-1,0}};
+  for(int k=0;k<4;k++){int a=r+dd[k][0],b=c+dd[k][1]; if(a>=0&&b>=0&&a<N&&b<N&&g[a][b]&&!seen[a][b]){seen[a][b]=1;q[t][0]=a;q[t][1]=b;t++;}}}
+ return t==tot;}
+int count(){int n=0;for(int i=0;i<NG;i++)n+=U[i];return n;}
+int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3;return s;}
+Cand cs[40000];
+int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
+ for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>0){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
+ return n;}
+void dump(const char*tag,int it,int sc){printf("%s it %d count %d score %d\n",tag,it,count(),sc);
+ for(int i=0;i<NT;i++) if(U[i]) printf("  %s %d %d %c\n",G[i][W[i]],R[i],C[i],"AD"[D[i]]); else printf("  MISSING %s\n",G[i][0]);
+ for(int r=0;r<N;r++){for(int c=0;c<N;c++)printf("%c ",g[r][c]?g[r][c]-32:'.');printf("\n");}fflush(stdout);}
+int main(int argc,char**argv){
+ FILE*f=fopen("common.txt","r"); while(fscanf(f,"%3s",common[ncommon])==1) ncommon++; fclose(f);
+ for(int i=0;i<NG;i++)G[i]=M[i]; for(int i=0;i<NL;i++)G[NG+i]=LOW[i];
+ srand(atoi(argv[1])); long iters=atol(argv[2]);
+ memset(U,0,sizeof U); U[0]=1;W[0]=0;R[0]=0;C[0]=0;D[0]=0; if(argc>3){D[0]=1;} rebuild();
+ int bestS=-1;
+ int sU[27],sW[27],sR[27],sC[27],sD[27];
+ for(long it=0;it<iters;it++){
+  memcpy(sU,U,sizeof U);memcpy(sW,W,sizeof W);memcpy(sR,R,sizeof R);memcpy(sC,C,sizeof C);memcpy(sD,D,sizeof D);
+  int old=score();
+  int k=1+rand()%4; for(int j=0;j<k;j++){int i=rand()%NT; if(count()>1||i>=NG) U[i]=0;}
+  rebuild();
+  int ord[27];for(int i=0;i<NT;i++)ord[i]=i;for(int i=NT-1;i>0;i--){int j=rand()%(i+1);int t=ord[i];ord[i]=ord[j];ord[j]=t;}
+  for(int pass=0;pass<2;pass++)for(int kk=0;kk<NT;kk++){int gi=ord[kk];if(U[gi])continue;int n=gen(gi);if(!n)continue;
+   int bi=0,bs=-1e9;for(int i=0;i<n;i++){int s=cs[i].x*6-cs[i].w*3+rand()%12; if(s>bs){bs=s;bi=i;}}
+   U[gi]=1;W[gi]=cs[bi].w;R[gi]=cs[bi].r;C[gi]=cs[bi].c;D[gi]=cs[bi].d;put(G[gi][W[gi]],R[gi],C[gi],D[gi]);}
+  int ns=score(); int rr=rand()%1000; int tol=rr<3?1000:rr<50?300:rr<300?20:0;
+  if(ns<old-tol||!connected()||!validate()){memcpy(U,sU,sizeof U);memcpy(W,sW,sizeof W);memcpy(R,sR,sizeof R);memcpy(C,sC,sizeof C);memcpy(D,sD,sizeof D);rebuild();continue;}
+  if(ns>bestS&&count()==18){bestS=ns;dump("BEST",it,ns);}
+ }}
