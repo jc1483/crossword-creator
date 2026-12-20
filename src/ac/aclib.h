@@ -6,6 +6,9 @@
 #include <string.h>
 #include <stdint.h>
 #include <time.h>
+#ifndef LUBYU
+#define LUBYU 300
+#endif
 #define MAXN 25
 #define MAXS 400
 #define MAXL 25
@@ -90,7 +93,8 @@ int setup_grid(){
  return ok; }
 int root_ac(double*logsum){ int q[MAXS]; for(int s=0;s<ns;s++) q[s]=s; int ok=propagate(q,ns); double ls=0; for(int s=0;s<ns;s++) ls+=cnt[s]>0?__builtin_log(cnt[s]):-50; if(logsum)*logsum=ls; return ok; }
 
+long luby(int i){ int k=1; while(((1L<<k)-1)<i) k++; if(i==(1L<<k)-1) return 1L<<(k-1); return luby(i-(1L<<(k-1))+1); }
 int solve(double secs){ tlimit=secs; t0=clock(); long tot=0; int mark=ntr; int lv=level;
- for(int rs=0;;rs++){ long cap=1000L<<(rs<12?rs:12); nodecap=cap; nodes=0; backtracks=0; solved_flag=0; int r=search(); tot+=nodes; if(r==1){nodes=tot;return 1;} undo_to(mark); level=lv+1+rs;
+ for(int rs=0;;rs++){ long cap=LUBYU*luby(rs+1); nodecap=cap; nodes=0; backtracks=0; solved_flag=0; int r=search(); tot+=nodes; if(r==1){nodes=tot;return 1;} undo_to(mark); level=lv+1+rs;
    if(((double)(clock()-t0))/CLOCKS_PER_SEC>tlimit){nodes=tot;return -1;} if(r==0 && nodes<cap){nodes=tot;return 0;} } }
 void print_solution(FILE*o){ for(int r=0;r<N;r++){ for(int c=0;c<N;c++){ char ch=grid[r][c]; if(ch=='#'){fputc('.',o);fputc(' ',o);continue;} int m=cellmask(r,c); fputc('A'+__builtin_ctz(m),o); fputc(' ',o);} fputc('\n',o);} }

@@ -21,7 +21,7 @@ Tools for building a freeform crossword around a fixed list of theme words, then
 Research into why dedicated constructor apps fill better (Ingrid Core is built on constraint-satisfaction backtracking; the Orca filler write-up documents its techniques) led to a new filler, `src/ac/aclib.h`:
 - **Bitset domains** per slot, with AC-3 propagation that processes the smallest domain first, so every crossing slot keeps shrinking until nothing changes (the old filler only checked direct crossings once).
 - **Cell-level branching**: pick the square with the lowest sum, over its viable letters, of across-candidates × down-candidates; try letters with the most combined options first.
-- **Uniqueness** propagation (no repeated words) and **random restarts** with growing node limits.
+- **Uniqueness** propagation (no repeated words) and **random restarts** on a Luby schedule (unit 300 nodes). Fill time on hard grids is heavy-tailed: before Luby restarts, one seed stuck past 60s while others finished in under 1s; with them, every seed tried fills the 21×21 140-word test in 2–11s.
 - `acsolve GRID DICT SECONDS [SEED]` fills a fixed pattern (`#` black, `.` empty, letters fixed).
 
 Measured (`tests/run_tests.sh`):

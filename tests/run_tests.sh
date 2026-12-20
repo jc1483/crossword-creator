@@ -20,14 +20,5 @@ echo "  140-word: $out"; echo "$out" | grep -q solved && check 1 "21x21 140-word
 out=$(timeout 40 ./bin/acsolve tests/fixtures/empty21_112words.txt $DICT 30 1 | head -1)
 echo "  112-word (informational): $out"
 
-# 3. Layout rule: uncrossable-letter detector flags a theme letter boxed in by caps/edges
-python3 - <<'PY'
-import subprocess,sys
-sys.path.insert(0,'scripts')
-# 5x5 layout, theme word CAT across at row 1 col 1 with a vertical theme word blocking: build files
-g=[". . . . .",". C A T .",". . . . .",". . . . .",". . . . ."]
-open('/tmp/tl_g.txt','w').write("\n".join(g)+"\n")
-open('/tmp/tl_theme.txt','w').write("cat 1 1 0\n")
-PY
 echo "PASS/FAIL summary: $pass passed, $fail failed"
 [ $fail -eq 0 ]
