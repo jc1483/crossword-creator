@@ -2,33 +2,38 @@
 
 Tools for building a freeform crossword around a fixed list of theme words, then filling the rest of the grid with real crossword entries.
 
-## Pipeline
+## Current pipeline (21×21, every letter crossed)
 
-1. **Theme layout** (`src/ls6.c` + `src/cw_common.h`): local search that places every theme group (each group has a preferred word plus approved alternates) on an N×N grid. Standard crossword rule: words only touch where they cross. Edit the `M` (must-have) and `LOW` (nice-to-have) arrays in `cw_common.h` to change the theme.
-2. **Fill** (`src/pf3.c`): simulated annealing over the black-square pattern around the fixed theme. Each candidate pattern is scored by a bitset-based crossword solver (MRV slot selection + forward checking). When a pattern fills completely it removes one black square and keeps going until it hits the target fill percentage.
-3. **Check** (`scripts/final_check.py`): independent validator. Every across and down run must be a theme entry or a word-list entry, with no duplicates, no isolated letters, and one connected grid.
+1. **Layout** (`src/layout.c` + `src/cw_common.h`): local search that places every theme group (preferred word plus approved alternates; edit the `M` must-have and `LOW` nice-to-have arrays) on an N×N grid. Theme words may sit side by side as long as every letter run they form is a dictionary word of 3+ letters. The score rewards keeping theme words and original spellings, and penalizes:
+   - forced black squares (word-end caps)
+   - **uncrossable theme letters**: a letter with no room for a 3+ letter crossing before hitting an edge or cap. A layout is only output if this count is 0.
+   - **sandwiched squares** between two theme words
+   - **crowding**: a theme letter needing a crossing with another theme word 2–3 squares away in that direction
+2. **Fill** (`src/fill.c`): simulated annealing over the black-square pattern. Each pattern is scored by a bitset crossword solver (MRV + forward checking). Rules: every white square must be part of both an across and a down word, no 2-letter words (when built with `xw6.txt`), no duplicates. When a pattern fills, it removes a black square and continues. At the end a local repair step tries up to 3 nearby flips around each remaining problem square, then prints any unchecked squares and dead slots for diagnosis.
+3. **Search driver** (`scripts/search.py`): breadth-first over layouts. Generate 10 layouts, give each a short fill attempt, rank them by filled letters (or by remaining problems if none filled), then deepen the top 3.
+4. **Validate** (`scripts/fc.py GRID WORDLIST THEME_ENTRIES N`): independent check of every run, duplicates, isolated or unchecked letters, and connectivity.
 
-`src/lay.c` is an alternative layout search that lets words sit side by side when the letter pairs they form are dictionary words.
+`src/fill_basic.c` is the earlier filler, which allows unchecked letters; it produced the 78% examples.
 
-## Build & run
+## Build
 
 ```sh
-python3 scripts/build_wordlists.py            # downloads the Crossword Nexus list, writes wordlists/xw4.txt and xw5.txt
-gcc -O3 -march=native -DN=19 -o bin/layout src/ls6.c
-gcc -O3 -march=native -DN=19 -DBR=6 -DDICTF='"wordlists/xw5.txt"' -DTARGET=29 -o bin/fill src/pf3.c -lm
-
-./bin/layout SEED ITERS > layout.txt                     # prints improving layouts; last 19 lines = best grid
-python3 scripts/mkth.py layout.txt L                     # writes Lg.txt (grid) and L_theme.txt (entries)
-./bin/fill SEED START_BLACKS ITERS NODE_LIMIT Lg.txt L_theme.txt TEMP [resume_grid.txt]
+python3 scripts/build_wordlists.py   # downloads the Crossword Nexus list; writes wordlists/xw4 (50+, with 2-letter), xw5 (40+), xw6 (50+, no 2-letter)
+mkdir -p bin
+gcc -O3 -march=native -DN=21 -o bin/layout src/layout.c        # src/layout.c reads xw6.txt from the working directory
+gcc -O3 -march=native -DN=21 -DBR=6 -DDICTF='"xw6.txt"' -DTARGET=0 -o bin/fill src/fill.c -lm
+cp wordlists/xw6.txt .                                         # the programs open xw6.txt relative to the working directory
+python3 scripts/search.py                                      # logs to bfs.log
 ```
 
-`TARGET` is the number of extra black squares (beyond the ones forced at theme word ends) at which to stop.
+## Results so far
 
-## Status
+- `examples/21x21_clean78_*`: 21×21, all 27 theme words in original form, 78.0% fill (344/441) with 50+ words and no 2-letter words. 61 letters are unchecked (this was before the every-letter-crossed rule).
+- `examples/19x19_valid78_grid.txt`: 19×19, 78.4% fill.
+- Every-letter-crossed 21×21: not solved yet. The best layouts get down to 2 problem squares, caused by closely stacked parallel theme words; the crowding penalty was added to address this.
 
-- 19×19, all 27 theme groups: valid fill at 78.7% using the 50+ list, and 81.99% (296/361) using the 40+ list. See `examples/`.
-- `experiments/` holds earlier approaches (greedy placement, word-by-word fill, cell-by-cell backtracking, letter-level annealing, pattern-first CSP). They're kept for reference; `src/` is the working pipeline.
+`experiments/` holds earlier approaches, kept for reference.
 
 ## Word list credit
 
-Fill words come from the [Crossword Nexus collaborative word list](https://github.com/Crossword-Nexus/collaborative-word-list) (MIT). It isn't bundled here; `scripts/build_wordlists.py` downloads it.
+Fill words come from the [Crossword Nexus collaborative word list](https://github.com/Crossword-Nexus/collaborative-word-list) (MIT). It isn't bundled; `scripts/build_wordlists.py` downloads it.

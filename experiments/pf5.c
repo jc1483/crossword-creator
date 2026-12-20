@@ -17,7 +17,7 @@ char *W[MAXW]; int nw=0;
 int lwn[N+1]; int *lw[N+1]; uint64_t *bits[N+1][N][26]; int nbk[N+1];
 char fixedc[N][N]; char cap[N][N]; char blk[N][N]; char g[N][N];
 typedef struct{char w[24];int r,c,d;}E; E th[60]; int nth=0;
-int pdom(int L,const char*p,uint64_t*out){int nb=nbk[L];int first=1;
+int pdom(int L,const char*p,uint64_t*out){int nb=nbk[L];int first=1; if(L>N||lwn[L]==0){out[0]=0;return 0;}
  for(int i=0;i<L;i++) if(p[i]){uint64_t*b=bits[L][i][p[i]-'a']; if(first){memcpy(out,b,8*nb);first=0;} else for(int k=0;k<nb;k++) out[k]&=b[k];}
  if(first){for(int k=0;k<nb;k++) out[k]=~0ULL; if(lwn[L]%64) out[nb-1]=(1ULL<<(lwn[L]%64))-1;}
  int n=0; for(int k=0;k<nb;k++) n+=__builtin_popcountll(out[k]); return n;}
@@ -59,7 +59,10 @@ double evalp(){ solved=0;
    int L=sl[j].L; int m[N]; memset(m,0,sizeof m); int nb=nbk[L]; int cnt=0;
    for(int k=0;k<nb&&cnt<3000;k++){uint64_t x=tmpb[k]; while(x){int b=__builtin_ctzll(x); x&=x-1; const char*w=W[lw[L][k*64+b]]; for(int i=0;i<L;i++) m[i]|=1<<(w[i]-'a'); cnt++;}}
    for(int i=0;i<L;i++) msk[sl[j].cells[i][0]][sl[j].cells[i][1]][sl[j].d]=m[i]; }
- int dc=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]&&!fixedc[r][c]){ if(!(msk[r][c][0]&msk[r][c][1])) dc++; if(slotAt[r][c][0]<0&&slotAt[r][c][1]<0) dc++; }
+ int dc=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]){
+   if(!fixedc[r][c]&&!(msk[r][c][0]&msk[r][c][1])) dc++;
+   int ha=(c>0&&!blk[r][c-1])||(c<N-1&&!blk[r][c+1]); int va=(r>0&&!blk[r-1][c])||(r<N-1&&!blk[r+1][c]);
+   if(!ha) dc++; if(!va) dc++; }
  if(dead||dc) return 100+dead*10+dc*5;
  nodes=0; maxA=0; nA=0; solved=0; dfs();
  return solved?0:(ns-maxA)+0.0;
@@ -78,10 +81,16 @@ int main(int argc,char**argv){
  if(argc>8){ FILE*h=fopen(argv[8],"r"); B=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(fscanf(h,"%63s",b)!=1) return 1; if(b[0]=='.'&&!cap[r][c]){blk[r][c]=1;B++;} } fclose(h);
    int i2; do{i2=rand()%nf;}while(!blk[fr[i2][0]][fr[i2][1]]); blk[fr[i2][0]][fr[i2][1]]=0; B--; fprintf(stderr,"resume B=%d\n",B); }
  else for(int k=0;k<B;k++){int i;do{i=rand()%nf;}while(blk[fr[i][0]][fr[i][1]]); blk[fr[i][0]][fr[i][1]]=1;}
- double cur=evalp(),best=1e9;
+ double cur=evalp(),best=1e9; static char bestblk[N][N]; memcpy(bestblk,blk,sizeof blk);
  for(long it=0;it<its;it++){
   double T=T0*(1-(double)it/its)+0.05;
-  int i,j; do{i=rand()%nf;}while(!blk[fr[i][0]][fr[i][1]]); do{j=rand()%nf;}while(blk[fr[j][0]][fr[j][1]]);
+  int i,j; static int ur[N*N],uc[N*N],ud[N*N]; int nu=0;
+  if(rand()%2){ for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]){ int ha=(c>0&&!blk[r][c-1])||(c<N-1&&!blk[r][c+1]); int va=(r>0&&!blk[r-1][c])||(r<N-1&&!blk[r+1][c]); if(!ha){ur[nu]=r;uc[nu]=c;ud[nu]=0;nu++;} if(!va){ur[nu]=r;uc[nu]=c;ud[nu]=1;nu++;} } }
+  int targ=-1;
+  if(nu){ int k=rand()%nu; int r=ur[k],c=uc[k],d=ud[k]; int dr=d,dc=1-d; int side=rand()%2?1:-1; int r1=r+dr*side,c1=c+dc*side;
+     if(r1>=0&&c1>=0&&r1<N&&c1<N&&blk[r1][c1]&&!cap[r1][c1]){ for(int q=0;q<nf;q++) if(fr[q][0]==r1&&fr[q][1]==c1) targ=q; } }
+  if(targ>=0) i=targ; else do{i=rand()%nf;}while(!blk[fr[i][0]][fr[i][1]]);
+  do{j=rand()%nf;}while(blk[fr[j][0]][fr[j][1]]);
   blk[fr[i][0]][fr[i][1]]=0; blk[fr[j][0]][fr[j][1]]=1;
   double nc=evalp();
   if(solved){ int L=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) L+=!blk[r][c];
@@ -89,8 +98,11 @@ int main(int argc,char**argv){
     for(int r=0;r<N;r++){for(int c=0;c<N;c++)printf("%c ",blk[r][c]?'.':bestg[r][c]-32);printf("\n");} fflush(stdout);
     if(B<=TARGET) return 0;
     B--; int i2; do{i2=rand()%nf;}while(!blk[fr[i2][0]][fr[i2][1]]); blk[fr[i2][0]][fr[i2][1]]=0; cur=evalp(); best=1e9; continue;}
-  if(nc<=cur||exp((cur-nc)/T)>(double)rand()/RAND_MAX){cur=nc; if(cur<best){best=cur; fprintf(stderr,"it %ld best %.1f slots %d\n",it,best,ns);}}
+  if(nc<=cur||exp((cur-nc)/T)>(double)rand()/RAND_MAX){cur=nc; if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld best %.1f slots %d\n",it,best,ns);}}
   else {blk[fr[i][0]][fr[i][1]]=1; blk[fr[j][0]][fr[j][1]]=0;}
  }
- printf("none best %.1f\n",best);
+ printf("none best %.1f\n",best); memcpy(blk,bestblk,sizeof blk); evalp();
+ for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]){ int ha=(c>0&&!blk[r][c-1])||(c<N-1&&!blk[r][c+1]); int va=(r>0&&!blk[r-1][c])||(r<N-1&&!blk[r+1][c]); if(!ha||!va) printf("UNCHECKED %d %d %c\n",r,c,fixedc[r][c]?fixedc[r][c]:'?'); }
+ { char p[N]; for(int j=0;j<ns;j++){ for(int i=0;i<sl[j].L;i++) p[i]=g[sl[j].cells[i][0]][sl[j].cells[i][1]]; if(pdom(sl[j].L,p,tmpb)==0){ printf("DEADSLOT %d %d %c ",sl[j].r,sl[j].c,"AD"[sl[j].d]); for(int i=0;i<sl[j].L;i++) putchar(p[i]?p[i]:'?'); printf("\n");} } }
+ for(int r=0;r<N;r++){for(int c=0;c<N;c++)printf("%c ",blk[r][c]?'.':(fixedc[r][c]?fixedc[r][c]-32:'_'));printf("\n");}
 }
