@@ -16,6 +16,28 @@ Tools for building a freeform crossword around a fixed list of theme words, then
 
 `src/fill_basic.c` is the earlier filler, which allows unchecked letters; it produced the 78% examples.
 
+## New AC filler (src/ac/) and findings
+
+Research into why dedicated constructor apps fill better (Ingrid Core is built on constraint-satisfaction backtracking; the Orca filler write-up documents its techniques) led to a new filler, `src/ac/aclib.h`:
+- **Bitset domains** per slot, with AC-3 propagation that processes the smallest domain first, so every crossing slot keeps shrinking until nothing changes (the old filler only checked direct crossings once).
+- **Cell-level branching**: pick the square with the lowest sum, over its viable letters, of across-candidates × down-candidates; try letters with the most combined options first.
+- **Uniqueness** propagation (no repeated words) and **random restarts** with growing node limits.
+- `acsolve GRID DICT SECONDS [SEED]` fills a fixed pattern (`#` black, `.` empty, letters fixed).
+
+Measured (`tests/run_tests.sh`):
+- Ingrid's 15×15 example grid: filled in about 0.3s with the 50+ / no-2-letter list.
+- Empty 21×21 at 82.8% white: **140 words fills in about 8s; 112 words times out at 90s**. Word count (shorter average entries) is one of the biggest drivers of fillability.
+
+Pitfalls found by re-checking every near-miss:
+1. Forced black squares at theme-word ends, especially near edges, which box letters in so they can't be crossed.
+2. Theme words along an edge create stacked corners where every row needs a word starting at the edge.
+3. Parallel theme words 1–3 rows apart force crossing words through fixed letters at regular intervals.
+4. Black squares and fill were being chosen together, judged by a weak filler (6 candidates per step, 1,000 nodes), so "unfillable" often just meant "gave up".
+5. Patterns with few, long words are dramatically harder.
+6. **Theme load**: in pattern-first mode (`themefill.c`: symmetric pattern with spare slots for each theme length, then theme placement with full propagation, then fill), 12 must-have groups place easily, but 18 must-haves (and all 27) stall at 10–15 placed. The 9–10-letter words (GOLDLINES, SOLIDGOLD, BLUEFERNS, GREENHOUSE) compete for the same slots.
+
+`src/ac/patac2.c` is the theme-first variant: it searches only every-letter-crossed patterns around a fixed theme layout and runs the AC filler on candidates that pass a fast per-square check.
+
 ## Build
 
 ```sh
