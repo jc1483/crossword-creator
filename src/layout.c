@@ -3,13 +3,13 @@
 #include <stdlib.h>
 #include <string.h>
 #ifndef CRW
-#define CRW 3
+#define CRW 8
 #endif
 #ifndef UXW
 #define UXW 400
 #endif
 #ifndef SWW
-#define SWW 6
+#define SWW 60
 #endif
 #ifndef CAPW
 #define CAPW 30

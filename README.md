@@ -9,7 +9,8 @@ Tools for building a freeform crossword around a fixed list of theme words, then
    - **uncrossable theme letters**: a letter with no room for a 3+ letter crossing before hitting an edge or cap. A layout is only output if this count is 0.
    - **sandwiched squares** between two theme words
    - **crowding**: a theme letter needing a crossing with another theme word 2–3 squares away in that direction
-2. **Fill** (`src/fill.c`): simulated annealing over the black-square pattern. Each pattern is scored by a bitset crossword solver (MRV + forward checking). Rules: every white square must be part of both an across and a down word, no 2-letter words (when built with `xw6.txt`), no duplicates. When a pattern fills, it removes a black square and continues. At the end a local repair step tries up to 3 nearby flips around each remaining problem square, then prints any unchecked squares and dead slots for diagnosis.
+   Defaults are `CRW=8` (crowding) and `SWW=60` (sandwich: a square directly between two theme letters, which in practice means parallel theme words one row or column apart). Both are compile-time `-D` flags.
+2. **Fill** (`src/fill.c`): simulated annealing over the black-square pattern. Each pattern is scored by a bitset crossword solver (MRV + forward checking). Rules: every white square must be part of both an across and a down word, no 2-letter words (when built with `xw6.txt`), no duplicates. When a pattern fills, it removes a black square and continues. At the end a local repair step tries up to 3 nearby flips around each remaining problem square, then prints any unchecked squares and dead slots for diagnosis. `-DMAXUNC=k` allows up to k uncrossed letters (default 0).
 3. **Search driver** (`scripts/search.py`): breadth-first over layouts. Generate 10 layouts, give each a short fill attempt, rank them by filled letters (or by remaining problems if none filled), then deepen the top 3.
 4. **Validate** (`scripts/fc.py GRID WORDLIST THEME_ENTRIES N`): independent check of every run, duplicates, isolated or unchecked letters, and connectivity.
 
@@ -30,7 +31,11 @@ python3 scripts/search.py                                      # logs to bfs.log
 
 - `examples/21x21_clean78_*`: 21×21, all 27 theme words in original form, 78.0% fill (344/441) with 50+ words and no 2-letter words. 61 letters are unchecked (this was before the every-letter-crossed rule).
 - `examples/19x19_valid78_grid.txt`: 19×19, 78.4% fill.
-- Every-letter-crossed 21×21: not solved yet. The best layouts get down to 2 problem squares, caused by closely stacked parallel theme words; the crowding penalty was added to address this.
+- Every-letter-crossed 21×21: not solved yet. Findings from the layout batches:
+  - Batch 1 (crossability only): best layouts got down to 2 problem squares; the blocker was parallel theme words 3 columns apart, so the crossing words had to fit fixed letters at regular intervals.
+  - Batch 2 (+ crowding penalty, starting the fill with ~15% black): layout 1003 got down to **1** uncrossed letter, in a corner boxed in by a theme word along the edge (STICKERS down column 1, between STOCKING and SHELF).
+  - Batch 3: layout 1102 also got down to 1, caused by parallel theme words one row apart (BLUESTRIPES / STOCKING). This led to the much larger sandwich penalty.
+  - Allowing 2 uncrossed letters (`MAXUNC=2`) on the two best layouts clears the pattern stage, but the word fill then fails with about 80 slots unfilled. **The autofiller, not the layout, is now the main bottleneck.**
 
 `experiments/` holds earlier approaches, kept for reference.
 

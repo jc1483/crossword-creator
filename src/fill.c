@@ -6,6 +6,9 @@
 #ifndef DICTF
 #define DICTF "xw4.txt"
 #endif
+#ifndef MAXUNC
+#define MAXUNC 0
+#endif
 #ifndef TARGET
 #define TARGET 29
 #endif
@@ -59,10 +62,11 @@ double evalp(){ solved=0;
    int L=sl[j].L; int m[N]; memset(m,0,sizeof m); int nb=nbk[L]; int cnt=0;
    for(int k=0;k<nb&&cnt<3000;k++){uint64_t x=tmpb[k]; while(x){int b=__builtin_ctzll(x); x&=x-1; const char*w=W[lw[L][k*64+b]]; for(int i=0;i<L;i++) m[i]|=1<<(w[i]-'a'); cnt++;}}
    for(int i=0;i<L;i++) msk[sl[j].cells[i][0]][sl[j].cells[i][1]][sl[j].d]=m[i]; }
- int dc=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]){
+ int dc=0,unc=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]){
    if(!fixedc[r][c]&&!(msk[r][c][0]&msk[r][c][1])) dc++;
    int ha=(c>0&&!blk[r][c-1])||(c<N-1&&!blk[r][c+1]); int va=(r>0&&!blk[r-1][c])||(r<N-1&&!blk[r+1][c]);
-   if(!ha) dc++; if(!va) dc++; }
+   if(!ha) unc++; if(!va) unc++; }
+ if(unc>MAXUNC) dc+=unc-MAXUNC;
  if(dead||dc) return 100+dead*10+dc*5;
  nodes=0; maxA=0; nA=0; solved=0; dfs();
  return solved?0:(ns-maxA)+0.0;
