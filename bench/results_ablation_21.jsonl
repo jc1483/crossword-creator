@@ -1,0 +1,12 @@
+{"seed": 1, "k": 0, "layscore": 1.076, "struct": "FEASIBLE", "M0_rowmajor_chrono": "undecided (15.0s)", "M1_constraint_chrono": "undecided (15.0s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 2476.30"}
+{"seed": 1, "k": 1, "layout": "none"}
+{"seed": 2, "k": 0, "layscore": 1.762, "struct": "FEASIBLE", "M0_rowmajor_chrono": "undecided (15.0s)", "M1_constraint_chrono": "undecided (15.0s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 1082.10"}
+{"seed": 2, "k": 1, "layscore": 2.592, "struct": "FEASIBLE", "M0_rowmajor_chrono": "PROVED_IMPOSSIBLE (0.2s)", "M1_constraint_chrono": "undecided (15.1s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 611.20"}
+{"seed": 3, "k": 0, "layout": "none"}
+{"seed": 3, "k": 1, "layout": "none"}
+{"seed": 4, "k": 0, "layscore": -2.217, "struct": "PROVED_IMPOSSIBLE", "M0_rowmajor_chrono": "PROVED_IMPOSSIBLE (0.2s)", "M1_constraint_chrono": "PROVED_IMPOSSIBLE (0.1s)", "M2_constraint_backjump": "PROVED_IMPOSSIBLE (0.1s)", "A_anneal": "best_cost 2169.80"}
+{"seed": 4, "k": 1, "layscore": -0.916, "struct": "FEASIBLE", "M0_rowmajor_chrono": "PROVED_IMPOSSIBLE (0.1s)", "M1_constraint_chrono": "undecided (15.0s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 973.30"}
+{"seed": 5, "k": 0, "layscore": 1.121, "struct": "FEASIBLE", "M0_rowmajor_chrono": "PROVED_IMPOSSIBLE (0.1s)", "M1_constraint_chrono": "undecided (15.0s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 1089.10"}
+{"seed": 5, "k": 1, "layscore": -1.349, "struct": "FEASIBLE", "M0_rowmajor_chrono": "undecided (15.1s)", "M1_constraint_chrono": "undecided (15.0s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 1088.40"}
+{"seed": 6, "k": 0, "layout": "none"}
+{"seed": 6, "k": 1, "layscore": -3.662, "struct": "FEASIBLE", "M0_rowmajor_chrono": "undecided (15.1s)", "M1_constraint_chrono": "undecided (15.0s)", "M2_constraint_backjump": "undecided (15.0s)", "A_anneal": "best_cost 724.20"}

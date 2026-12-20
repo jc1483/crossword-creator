@@ -88,3 +88,25 @@ Findings:
 - `runsearch` was validated on a known-fillable 21×21 pattern (it accepts and fills it) and against plain exhaustive backtracking (same verdicts). It reliably *proves* infeasibility, but can't *construct* complete patterns over large open areas.
 - `runsearch_lns.c` + `lns.py` re-solve a window around annealing violations (large neighborhood search). Windows of up to about 25 open squares re-solve instantly; larger ones don't finish.
 - Under every-letter-crossed at 78%, ~20 long theme words crowd 21×21 too much. Spreading them out and growing the grid both move results in the right direction.
+
+## Scores and ablation (latest)
+
+**Word fillability score** (`scripts/wordscore.py`): for each letter, the share of 3–8-letter dictionary words containing it (E=1.00 … Q=0.63), combined as 0.7·mean + 0.3·weakest letter, minus small penalties for rare letters (JQXZVKW) and length over 9. Used to order a group's alternates after the original word. Weakest current theme words: EXIT 0.815, STICKERBOOK 0.824, WALKINGPAD 0.825, BOOKNOOK 0.837.
+
+**Layout fillability score** (`scripts/layscore.py`): for every theme letter that needs a crossing, it counts how many real words (3–9 letters) fit some valid crossing run (log10). The score combines the mean and 10th percentile of those counts, the number of weak letters (<100 options), squeezed squares, crowding and theme density. It takes about 1s per layout. On the first 12 benchmark layouts, every layout the exact search proved impossible fell in the bottom half; on the ablation set, one high-scoring layout (2.59) was still proved impossible, so it is a ranking aid, not a verdict.
+
+**Ablation** (`bench/bench3.py`, 8 cached layouts of 20 random theme-like words, 21×21, 78%, every letter crossed, 15s per method; layouts pre-generated once with `bench/genlayouts.py` because the spread-out generator needs 60–90s per layout):
+
+| Method | Proved impossible | Found a pattern | Undecided |
+|---|---|---|---|
+| M0 square-by-square, row order, chronological (`exact4`) | 4 (each in ≤0.2s) | 0 | 4 |
+| M1 constraint-driven runs, chronological (`runsearch_nocbj`) | 1 | 0 | 7 |
+| M2 constraint-driven runs + conflict-directed backjumping (`runsearch`) | 1 | 0 | 7 |
+| A annealing over black squares (`patac4`) | – | 0 | – |
+| Structure-only filter (`exact_struct`) | 1 | – | 7 |
+
+Conclusions:
+1. **Backjumping (change 1):** no measurable difference at 15s (M1 = M2 on all 8).
+2. **Constraint-driven order (change 2):** worse than row order at *proving* impossibility (1 vs 4); neither ordering found a pattern.
+3. **Structure filter (change 3):** removes 1 of 8. Adding M0's word-aware check as a 0.2s filter removes 5 of 8, making it the most effective pre-screen.
+4. At 78% with every letter crossed, at least 5 of 8 random 20-word layouts are provably unfillable; the rest are undecided.
