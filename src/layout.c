@@ -2,14 +2,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef EM
+#define EM 1
+#endif
+#ifndef EDGEL
+#define EDGEL 5
+#endif
+#ifndef LONGL
+#define LONGL 10
+#endif
+#ifndef DVW
+#define DVW 20
+#endif
 #ifndef CRW
-#define CRW 8
+#define CRW 3
 #endif
 #ifndef UXW
 #define UXW 400
 #endif
 #ifndef SWW
-#define SWW 60
+#define SWW 6
 #endif
 #ifndef CAPW
 #define CAPW 30
@@ -61,6 +73,7 @@ typedef struct{int x,w,r,c,d,e;}Cand;
 int fits(const char*w,int r,int c,int d){
  int dr=d,dc=1-d,L=strlen(w),er=r+dr*(L-1),ec=c+dc*(L-1);
  if(r<0||c<0||er>=N||ec>=N) return -1;
+ if(L>EDGEL && (r<EM||c<EM||er>N-1-EM||ec>N-1-EM)) return -1;
  if(d==0&&r==BANROW) return -1;
  int pr=r-dr,pc=c-dc; if(pr>=0&&pc>=0&&g[pr][pc]) return -1;
  int nr=er+dr,nc=ec+dc; if(nr<N&&nc<N&&g[nr][nc]) return -1;
@@ -128,8 +141,9 @@ int crowd(){ int n=0;
      if(r1>=0&&c1>=0&&g[r1][c1]) n+=(k==2?2:1); if(r2<N&&c2<N&&g[r2][c2]) n+=(k==2?2:1); }
  }
  return n;}
+int divpen(){ int p=0; for(int i=0;i<NT;i++) if(U[i]){ int L=strlen(G[i][W[i]]); if(L<LONGL) continue; int line=D[i]?C[i]:R[i]; int lines[3]={N/4,N/2,(3*N)/4}; int best=99; for(int k=0;k<3;k++){int dd=abs(line-lines[k]); if(dd<best)best=dd;} int mid=(D[i]?R[i]:C[i])+L/2; p+=best*2+abs(mid-N/2); } return p; }
 int lastunx=0;
-int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd();}
+int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen();}
 Cand cs[40000];
 int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
  for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>0){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
@@ -141,7 +155,7 @@ int main(int argc,char**argv){
  FILE*f=fopen("xw6.txt","r"); char bb[64]; while(fscanf(f,"%63s",bb)==1) dict[nd++]=strdup(bb); fclose(f); qsort(dict,nd,sizeof(char*),cmpstr);
  for(int i=0;i<NG;i++)G[i]=M[i]; for(int i=0;i<NL;i++)G[NG+i]=LOW[i];
  srand(atoi(argv[1])); long iters=atol(argv[2]);
- memset(U,0,sizeof U); U[0]=1;W[0]=0;R[0]=0;C[0]=0;D[0]=0; if(argc>3){D[0]=1;} rebuild();
+ memset(U,0,sizeof U); U[0]=1;W[0]=0;R[0]=N/2;C[0]=(N-(int)strlen(G[0][0]))/2;D[0]=0; if(argc>3){D[0]=1;} rebuild();
  int bestS=-1;
  int sU[27],sW[27],sR[27],sC[27],sD[27];
  for(long it=0;it<iters;it++){

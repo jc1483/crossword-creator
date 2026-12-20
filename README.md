@@ -40,6 +40,11 @@ Current run (78% target, all 27 theme groups required, new alternates SCOPE, HOT
 - Pattern-first (`themefill2.c`, 21×21, about 78% white, 150-word target): theme placement reaches 14 of 27.
 - Theme-first (`patac3.c` on layouts from `src/layout.c`): the black-square search reaches 0 dead squares at the target black count, but 10–15 run-length violations remain, mostly theme words on the outer edge (each letter needs a 3+ letter crossing starting at the edge). Single-square-flip annealing handles these structural constraints poorly; an exact constraint-propagation pattern search is the next step.
 
+### Theme-first with exact pattern search (latest)
+- `src/layout.c` now keeps theme words longer than 5 letters off the outer rows and columns (`EDGEL`, `EM`). It also pulls words of 10+ letters (`LONGL`) toward the quarter/half/three-quarter lines and toward the center, so the long entries divide the grid into sections (`DVW` weight).
+- `src/ac/exact_struct.c` (`-DSTRUCT=1`): **exact structural feasibility check** for a layout. It runs a depth-first search over black/white with run-length lookahead (every run 3+ letters both ways, black budget) and answers FEASIBLE / INFEASIBLE, usually within seconds. It showed that several earlier near-miss layouts were provably impossible under every-letter-crossed at the 78% budget (for example, a STEAM/EMBROIDERY crossing next to the top edge leaves STEAM's M uncrossable), while others (1003, 1102, 907) are structurally feasible.
+- `src/ac/exact_fill.c` (`-DSTRUCT=2`): the same search with word-level pruning. Runs are only allowed to close where some word fits the theme letters inside, and crossing squares must share a letter; complete patterns go to the AC filler. Current limitation: square-by-square order with chronological backtracking thrashes (300k nodes per restart with no complete pattern on the 27-word layouts). Next step: conflict-directed backjumping and a constraint-driven cell order.
+
 `src/ac/patac2.c` is the theme-first variant: it searches only every-letter-crossed patterns around a fixed theme layout and runs the AC filler on candidates that pass a fast per-square check.
 
 ## Build
