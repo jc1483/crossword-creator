@@ -1,27 +1,27 @@
 must stockingstuffers stocking
 must bluestripes
 must goldlines goldenlines aurumlines goldhexes goldstrokes goldgeometry
-must solidgold puregold unmixedgold solidgolden solidaurum pureaurum
-must blueferns navyferns navyflora bluefronds navyfronds blueleaves navyleaves blueplants navyplants blueflora
-must telescope telescopic spyglass optics
+must solidgold puregold unmixedgold solidgolden solidaurum pureaurum allgold
+must blueferns navyferns navyflora bluefronds navyfronds blueleaves navyleaves blueplants navyplants blueflora bluefern navyfern
+must telescope telescopic spyglass optics scope
 must exit game escape
 must dandelion
 must embroidery embroider needlework needlepoint
 must stickerbook stickers stickerscenes
 must carve carving whittling whittle chisels knives carvingtools carvingknives
-must headset gamingheadset microphone gamingmic
+must headset gamingheadset microphone gamingmic headphones
 must diamond diamondart gemart gemcoasters
 must needlepunch punchneedle tufting
 must sakura train trainpuzzle cherrytree cherryblossom blossom jtrain japanesetrain cherrypuzzle
-must greenhouse plantshop woodpuzzle threedpuzzle woodenpuzzle
+must greenhouse plantshop woodpuzzle threedpuzzle woodenpuzzle hothouse
 must booknook bookpuzzle woodnook puzzlenook nookpuzzle
-must clothing halara clothes cuteclothing cuteclothes
-low hedgehog hedge
-low steamers steam showersteam steamy
-low wafers cookies wafer piroulines
-low tractor metalpuzzle metal farming farmpuzzle
-low stitch crossstitch stitchery
-low adhesives stickies
-low felt felted felting feltneedle feltneedling tufting
-low bookshelf shelf cubbies cubes cubicles
-low treadmill walkingpad runningpad pad
+must clothing halara clothes cuteclothing cuteclothes apparel attire outfits
+must hedgehog hedge
+must steamers steam showersteam steamy
+must wafers cookies wafer piroulines
+must tractor metalpuzzle metal farming farmpuzzle
+must stitch crossstitch stitchery
+must adhesives stickies
+must felt felted felting feltneedle feltneedling tufting
+must bookshelf shelf cubbies cubes cubicles
+must treadmill walkingpad runningpad pad

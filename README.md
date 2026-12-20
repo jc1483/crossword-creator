@@ -36,6 +36,10 @@ Pitfalls found by re-checking every near-miss:
 5. Patterns with few, long words are dramatically harder.
 6. **Theme load**: in pattern-first mode (`themefill.c`: symmetric pattern with spare slots for each theme length, then theme placement with full propagation, then fill), 12 must-have groups place easily, but 18 must-haves (and all 27) stall at 10–15 placed. The 9–10-letter words (GOLDLINES, SOLIDGOLD, BLUEFERNS, GREENHOUSE) compete for the same slots.
 
+Current run (78% target, all 27 theme groups required, new alternates SCOPE, HOTHOUSE, APPAREL/ATTIRE/OUTFITS, HEADPHONES, BLUEFERN/NAVYFERN, ALLGOLD; see `groups.txt`):
+- Pattern-first (`themefill2.c`, 21×21, about 78% white, 150-word target): theme placement reaches 14 of 27.
+- Theme-first (`patac3.c` on layouts from `src/layout.c`): the black-square search reaches 0 dead squares at the target black count, but 10–15 run-length violations remain, mostly theme words on the outer edge (each letter needs a 3+ letter crossing starting at the edge). Single-square-flip annealing handles these structural constraints poorly; an exact constraint-propagation pattern search is the next step.
+
 `src/ac/patac2.c` is the theme-first variant: it searches only every-letter-crossed patterns around a fixed theme layout and runs the AC filler on candidates that pass a fast per-square check.
 
 ## Build
