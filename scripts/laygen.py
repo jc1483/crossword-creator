@@ -16,7 +16,7 @@ def run(binary,words,tag,budget=120,run_s=40,max_eval=5,N=21,seed0=1):
     t0=time.time(); best=None; log=[]; k=0
     while time.time()-t0<budget-5:
         k+=1; rs=min(run_s,budget-(time.time()-t0))
-        out=subprocess.run(f'timeout {int(rs)} {binary} {seed0*100+k} 1000000000',shell=True,capture_output=True,text=True).stdout
+        out=subprocess.run(f'timeout {int(rs)} {binary} {seed0*100+k+int(os.environ.get('SEEDOFF','0'))} 1000000000',shell=True,capture_output=True,text=True).stdout
         snaps=snapshots(out,N)
         if not snaps: log.append((k,'no layout')); continue
         pick=sorted(set([len(snaps)-1]+list(range(0,len(snaps),max(1,len(snaps)//max_eval)))))[-max_eval:]
@@ -60,7 +60,7 @@ if __name__=='__main__':
         src=flags.split()[0]; extra=' '.join(flags.split()[1:])
         subprocess.run(f'gcc -O3 -march=native -DN=21 -DCRW=8 -DSWW=60 -DXMIN=0 -DXW=0 -DCONNREQ=0 -DGROUPS_H=\'"{d}/groups.h"\' -o {d}/lay {src} {extra}',shell=True)
         binary=f'env SEEDFILE={d}/seed.txt {d}/lay' if strat=='S6F' else f'{d}/lay'
-        best,log=run(binary,words,d.replace('/','_'),budget=int(os.environ.get('BUDGET','120')),seed0=seed)
+        best,log=run(binary,words,d.replace('/','_')+os.environ.get('TAGSUF',''),budget=int(os.environ.get('BUDGET','120')),seed0=seed)
         return {'strategy':strat,'seed':seed,'best':best,'evaluated':log}
     with ThreadPoolExecutor(2) as ex:
         for r in ex.map(job,seeds): print(json.dumps(r),flush=True)

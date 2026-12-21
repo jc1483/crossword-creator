@@ -28,8 +28,7 @@ All 27 groups are now required. Key decisions:
 - **BLUESTRIPES** (preferred) can now be any {BLUE, AZUL, COBALT, INDIGO, NAVY, SAPPHIRE} × {STRIPES, STROKES, TRACKS,
   STREAK, BANDS, STRIATIONS, VEINS, GROOVES, CHANNELS} combination (54 options, approved 2026-12-21). Best word scores:
   BLUEBANDS 0.918, BLUESTRIPES 0.908, INDIGOBANDS 0.902; the AZUL ones are the weakest (around 0.77–0.78).
-- **DANDELION** (preferred) can now be CHOCOLATES, CONFECTIONS, CARAMELS or TRUFFLES (approved 2026-12-21; the user typed
-  "carmels", assumed to mean CARAMELS; confirm if in doubt). Word scores: DANDELION 0.946, CARAMELS 0.935.
+- **DANDELION** (preferred) can now be CHOCOLATES, CONFECTIONS, CARAMELS or TRUFFLES (approved 2026-12-21; the user confirmed "carmels" means CARAMELS). Word scores: DANDELION 0.946, CARAMELS 0.935.
 - Approved new alternates: SCOPE (telescope), HOTHOUSE (greenhouse), APPAREL / ATTIRE / OUTFITS (clothing),
   HEADPHONES (headset), BLUEFERN / NAVYFERN (blueferns), ALLGOLD (solidgold), PAD (treadmill), plus the shortenings
   PLANTSHOP, EMBROIDER, NAVYFLORA and HALARA.
@@ -169,6 +168,10 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Lowering the fill target barely helps: with 105 or 113 black squares (76% / 74%) patac6 still has 7–10 wiped-out slots.
      So the blocker is the theme layout itself (density and every-letter-crossed), not the fill percentage.
    - `pateval` with env `WIPES=1` lists the wiped-out slots.
+
+11. **Extra layout grind** (5 min per generator, new seeds via `SEEDOFF=5000 TAGSUF=r3`; `bench/layouts/real_v3/`):
+   S0F 27 of 35 passing, best 0.61; S5F 9 of 35 passing, best -0.64. Nothing beat the 2.00 from run 10. Scores vary a lot
+   between seeds, so high scorers are rare (2.00 and 1.76 both came from one S5F restart, run 9).
 
 ## Where to pick up (suggested next steps)
 
