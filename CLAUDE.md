@@ -97,7 +97,7 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - It keeps the best-scoring layout that is not provably impossible.
    - Strategies: `S0F` (`lay14`, spread-out layouts; theme words need not cross each other) and `S5F` (`lay15`, which also optimizes a
      crossing-support approximation, `-DXSW=20`). **Run both and keep the best.** `S6F` (band-seeded) performed poorly.
-2. **Black squares + fill**:
+2. **Black squares + fill** (current best: word-feasible start from `exact_pat2`, then `patac6`; see `scripts/realrun.sh`):
    - `patac5 LAYOUTg THEME DICT 97 ITERS FILLSECS SEED TEMP [START_PATTERN]`: annealing over black squares. Every
      structurally valid, dead-square-free pattern is checked with full AC-3 propagation, then the AC filler (`aclib.h`) tries it.
      START_PATTERN can be a structurally valid pattern from `exact_pat` (`scripts/fillA2.sh`).
@@ -145,7 +145,25 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      dropped to 4–10, but A then trades them for 0–2 dead squares, and no pattern passed full propagation, so no fill.
      Results: `bench/layouts/real_patac5_from_struct.txt`.
 
+9. **2026-12-21 session.** New alternates for BLUESTRIPES and DANDELION. Longer layout runs (8 min per generator) on the real theme:
+   S0F 33 of 55 passing (best 1.71), S5F 34 of 55 (best 2.00); see `bench/layouts/real_v2/`.
+   - **patac6** (`src/ac/patac6.c`): starts from a valid pattern, rejects every move that breaks structure, and scores dead squares
+     plus **graded propagation** (number of slots wiped out under full AC-3, weight WP=15).
+   - **Word-feasible starts** (`src/ac/exact_pat2.c`, `-DSTRUCT=2 -DPRINTPAT=1`): every run has at least one fitting word.
+   - **Shared evaluator** (`src/ac/pateval.c`): scores any pattern by structure violations, dead squares, wiped-out slots and white count.
+   - **Apples-to-apples benchmark** (`bench/bench4.py` + `bench/rescore4.py`; same layouts, same start, 2 seeds, 30s, run alone):
+     from word-feasible starts, patac6 gets 0 dead squares and median 10 wiped-out slots vs patac5's 1 and 27;
+     from structure-only starts, patac6 can't escape (18 dead), patac5 does better on dead squares but breaks structure.
+     So **word-feasible start + patac6** is the best combination; the bottleneck is now *finding word-feasible starts*
+     (2 of 7 test layouts, 2 of 12 top real layouts within 10s).
+   - Closest real-theme result yet: layout `examples/real_v2_closest_layout.txt` (S5F, score 1.76): every letter crossed,
+     345 white (78.2%), 0 dead squares, 9 wiped-out slots (`examples/real_v2_closest_pattern_dead0_wipe9.txt`). Not filled.
+
 ## Where to pick up (suggested next steps)
+
+0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
+   layout generator rejecting layouts without one), then patac6 runs of a few minutes on those, plus a local exact
+   repair of the remaining wiped-out slots (LNS window with `runsearch_lns` around them).
 
 1. Keep the search inside structurally valid patterns: make patac5 reject moves that break structure (or repair locally
    with `runsearch_lns`), so it only trades dead squares and propagation failures, starting from `exact_pat` patterns.

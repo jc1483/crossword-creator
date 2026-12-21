@@ -1,0 +1,36 @@
+{"layout": "bench3/b1_0", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 1 wipeouts 18 white 344"}
+{"layout": "bench3/b1_0", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b1_0", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 0 wipeouts 8 white 347"}
+{"layout": "bench3/b1_0", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 0 wipeouts 9 white 345"}
+{"layout": "bench3/b1_0", "start": "runs", "method": "patac5", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 1 wipeouts 17 white 344"}
+{"layout": "bench3/b1_0", "start": "runs", "method": "patac5", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 1 wipeouts 14 white 344"}
+{"layout": "bench3/b1_0", "start": "runs", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 0 wipeouts 8 white 344"}
+{"layout": "bench3/b1_0", "start": "runs", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 0 wipeouts 7 white 344"}
+{"layout": "bench3/b2_0", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b2_0", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b2_0", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 20 wipeouts 999 white 350"}
+{"layout": "bench3/b2_0", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 20 wipeouts 999 white 351"}
+{"layout": "bench3/b2_1", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b2_1", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b2_1", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 35 wipeouts 999 white 344"}
+{"layout": "bench3/b2_1", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 35 wipeouts 999 white 344"}
+{"layout": "bench3/b4_1", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b4_1", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b4_1", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 18 wipeouts 999 white 344"}
+{"layout": "bench3/b4_1", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 18 wipeouts 999 white 344"}
+{"layout": "bench3/b5_0", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b5_0", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b5_0", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 25 wipeouts 999 white 346"}
+{"layout": "bench3/b5_0", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 25 wipeouts 999 white 344"}
+{"layout": "bench3/b5_1", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b5_1", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b5_1", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 16 wipeouts 999 white 347"}
+{"layout": "bench3/b5_1", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 16 wipeouts 999 white 345"}
+{"layout": "bench3/b6_1", "start": "struct", "method": "patac5", "seed": 1, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b6_1", "start": "struct", "method": "patac5", "seed": 2, "solved": false, "eval": "bad pattern"}
+{"layout": "bench3/b6_1", "start": "struct", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 13 wipeouts 999 white 345"}
+{"layout": "bench3/b6_1", "start": "struct", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 13 wipeouts 999 white 344"}
+{"layout": "bench3/b6_1", "start": "runs", "method": "patac5", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 1 wipeouts 27 white 344"}
+{"layout": "bench3/b6_1", "start": "runs", "method": "patac5", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 1 wipeouts 27 white 344"}
+{"layout": "bench3/b6_1", "start": "runs", "method": "patac6", "seed": 1, "solved": false, "eval": "struct 0 conn 1 dead 0 wipeouts 16 white 344"}
+{"layout": "bench3/b6_1", "start": "runs", "method": "patac6", "seed": 2, "solved": false, "eval": "struct 0 conn 1 dead 0 wipeouts 10 white 344"}

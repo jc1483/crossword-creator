@@ -135,3 +135,16 @@ Findings:
 `src/ac/exact_pat.c` (`-DSTRUCT=1`) prints the structurally valid pattern it finds, and `src/ac/patac5.c` accepts it as a starting point (`scripts/fillA2.sh`). On the 7 undecided real-theme layouts, valid start patterns were found for 5 within 10s. Starting from them cut the remaining run-length violations from 12–36 to 4–10, but annealing then trades them for 0–2 dead squares, and no pattern passed full propagation, so there is no fill yet (`bench/layouts/real_patac5_from_struct.txt`). Next step: keep the search inside structurally valid patterns (see CLAUDE.md).
 
 See **CLAUDE.md** for the full project history, current rules, theme decisions and where to pick up.
+
+## patac6 and the apples-to-apples benchmark (2026-12-21)
+
+`patac6` keeps the black-square search inside structurally valid patterns and adds graded propagation feedback. On the same layouts, same start pattern, same 2 seeds and 30s per run (`bench/bench4.py`, scored by `ac/pateval` via `bench/rescore4.py`, full table in `bench/results_patac5_vs_patac6.txt`):
+
+| Start pattern | Method | Structure violations | Dead squares | Wiped-out slots (median) | Filled |
+|---|---|---|---|---|---|
+| Word-feasible (2 layouts, 4 runs) | patac5 | 0 | 1.0 | 27 | 0 |
+| Word-feasible (2 layouts, 4 runs) | **patac6** | 0 | **0** | **10** | 0 |
+| Structure-only (7 layouts, 14 runs) | patac5 | 3.9 | 2.4 | 26 | 0 |
+| Structure-only (7 layouts, 14 runs) | patac6 | 0 | 18.1 | (a slot with no words) | 0 |
+
+Real theme, longer layout runs (8 min per generator): 67 of 110 snapshots passing, best score 2.00. Closest result under the full rules: 78.2% white, every letter crossed, 0 dead squares, 9 wiped-out slots (`examples/real_v2_*`).
