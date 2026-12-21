@@ -129,3 +129,9 @@ Findings:
 - **Theme density is the core constraint.** The test themes are about 37% theme letters, far above typical published themes. Clean band layouts (theme words on evenly spaced lines, as constructors do) can't hold all 20 words even with full backtracking.
 - **Filtering every snapshot plus restarts** is the most reliable improvement. S0+F and S5+F win on different themes, so running both and keeping the best is recommended.
 - **Real theme** (27 groups with approved alternates), 4 min per generator: S0+F checked 30 layouts (25 passing), S5+F checked 30 (19 passing), best score 1.15 (`examples/real_theme_best_layout_S5F.txt`). Of the top 10 passing layouts, the exact search (12-letter filler cap) proved 3 impossible and left 7 undecided; 90s annealing fills on those 7 did not reach a valid pattern (12–36 run-length violations remained).
+
+### Starting the black-square search from a valid structure (latest)
+
+`src/ac/exact_pat.c` (`-DSTRUCT=1`) prints the structurally valid pattern it finds, and `src/ac/patac5.c` accepts it as a starting point (`scripts/fillA2.sh`). On the 7 undecided real-theme layouts, valid start patterns were found for 5 within 10s. Starting from them cut the remaining run-length violations from 12–36 to 4–10, but annealing then trades them for 0–2 dead squares, and no pattern passed full propagation, so there is no fill yet (`bench/layouts/real_patac5_from_struct.txt`). Next step: keep the search inside structurally valid patterns (see CLAUDE.md).
+
+See **CLAUDE.md** for the full project history, current rules, theme decisions and where to pick up.

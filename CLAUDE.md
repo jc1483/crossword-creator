@@ -1,0 +1,151 @@
+# CLAUDE.md: crossword-creator project notes
+
+This file records everything done so far, so a new session can pick up where the last one left off.
+Read it fully before changing anything. The README has more detail on each experiment.
+
+## Goal
+
+Build a freeform American-style crossword around a fixed set of theme words (a personal gift theme), then fill
+the rest of the grid with good crossword words. The user iterates on rules; the current target is:
+
+- **Grid:** 21×21 (sizes above 21 were only diagnostic; the user capped the size at 21×21 earlier).
+- **Fill target:** at least **78%** white squares (user lowered it from 82%). That is at most 97 black squares on 21×21.
+- **Every letter crossed:** each white square must be part of both an across and a down word (no unchecked letters).
+- **No 2-letter words.** All runs are 3+ letters.
+- **High-quality fill only:** Crossword Nexus collaborative word list, entries scored **50+** (`xw6`). Offensive words are allowed (the user said so); there is no blocklist.
+- **All 27 theme groups are required**, the 18 must-haves plus the 9 that were "lower importance". The user later made all 27 necessary.
+- **Theme words may sit side by side** (touch without crossing) if any letter runs they form are real 3+ letter words.
+- **Theme words longer than 5 letters stay off the outermost rows and columns.** Words of 5 or fewer letters may go on the edge.
+- **The longest theme words (10+) should act as dividers** between grid sections (pulled toward the 1/4, 1/2 and 3/4 lines).
+- The old "keep row 4 clear of across words" rule was **dropped**.
+
+## Theme groups (current: `groups.txt`)
+
+Format: `must|low word alt1 alt2 ...`; the first word is the original/preferred, and the rest are user-approved alternates.
+All 27 groups are now required. Key decisions:
+
+- STOCKINGSTUFFERS (16) is preferred; STOCKING is approved.
+- **BLUESTRIPES is required with no alternates** (the user said to prioritize it over BLUELINES etc.).
+- **DANDELION: no swapping.**
+- Approved new alternates: SCOPE (telescope), HOTHOUSE (greenhouse), APPAREL / ATTIRE / OUTFITS (clothing),
+  HEADPHONES (headset), BLUEFERN / NAVYFERN (blueferns), ALLGOLD (solidgold), PAD (treadmill), plus the shortenings
+  PLANTSHOP, EMBROIDER, NAVYFLORA and HALARA.
+- **Rejected:** GLUE and TAPE (adhesives), GEM / GEMS (diamond), SEWING (embroidery), GOLDTRIM (goldlines).
+  FARM and WASHI were suggested once and never approved.
+- TUFTING appears in two groups (needlepunch, felt). The user's rule is "if not used before", so it can only be used once.
+- **Always ask the user before using any new substitution** that isn't in `groups.txt`. They give oversight on questionable ones.
+
+## Working preferences (from the user)
+
+- Ask questions when unsure; don't do extra work.
+- Give a progress check-in about every 5 minutes during long runs.
+- Keep benchmark/test times short so we can iterate quickly.
+- **Benchmark fill and layout methods on test themes of 20 random common words with lengths sampled from the real theme's
+  length mix**, not on empty grids (apples to apples).
+- Commit and push to `main` of github.com/jc1483/crossword-creator when asked, and keep it up to date.
+- The user is mindful of usage credits; stop and give options when an approach stalls.
+
+## Environment notes
+
+- The workspace has 2 CPU cores. Run at most 2 heavy jobs at once.
+- Word lists: `python3 scripts/build_wordlists.py` clones the Crossword Nexus list into `wordlists/` and writes
+  `xw4.txt` (50+, with a few 2-letter words), `xw5.txt` (40+), `xw6.txt` (50+, no 2-letter words). The current rules use `xw6.txt`.
+  During the session the scratch copy of `xw6` had **no** offensive-word blocklist; `build_wordlists.py` still has a small
+  substring filter (fuck, shit, cunt, ...), which you can remove to match exactly.
+- Most C tools open word lists **relative to the working directory** (`xw6.txt`, `xw.txt`). The Python drivers expect a scratch
+  layout like the original session's `/home/claude/cw`:
+  - `xw6.txt` in the working dir
+  - compiled tools under `ac/` (`ac/exact4`, `ac/exact_struct`, `ac/exact_pat`, `ac/runsearch`, `ac/runsearch12`, `ac/patac4`, `ac/patac5`)
+  - layout sources `lay14.c` (= `src/layout.c`), `lay15.c` (= `src/layout_fillopt.c`), `lay16.c` (= `src/layout_seeded.c`)
+  - `mkth.py`, `uncross.py`, `layscore.py`, `lharness.py`, `bench.py`, `band.py`, `band2.py` (all in `scripts/` or `bench/`)
+  - `ac/groups27.txt` (= `groups.txt`) and `groups_real.h` (a C header generated from groups.txt; see `laygen.py`)
+  When resuming, recreate that layout (copy files, compile into `ac/`) or adjust the paths.
+
+### Build commands (as used)
+
+```sh
+gcc -O3 -march=native -o ac/acsolve src/ac/acsolve.c -lm
+gcc -O3 -march=native -DSTRUCT=1 -o ac/exact_struct src/ac/exact_struct.c -lm   # structure-only feasibility
+gcc -O3 -march=native -DSTRUCT=1 -o ac/exact_pat src/ac/exact_pat.c -lm         # same, prints the pattern
+gcc -O3 -march=native -DSTRUCT=2 -o ac/exact4 src/ac/exact4.c -lm               # 0.2s word-aware impossibility filter (M0)
+gcc -O3 -march=native -DPREFLONG=2 -DMAXFILL=9  -o ac/runsearch   src/ac/runsearch.c -lm
+gcc -O3 -march=native -DPREFLONG=2 -DMAXFILL=12 -o ac/runsearch12 src/ac/runsearch.c -lm
+gcc -O3 -march=native -DPREFLONG=2 -DMAXFILL=9 -DNOCBJ=1 -o ac/runsearch_nocbj src/ac/runsearch_nocbj.c -lm
+gcc -O3 -march=native -DDW=60.0 -DSW=60.0 -o ac/patac4 src/ac/patac4.c -lm
+gcc -O3 -march=native -DDW=60.0 -DSW=60.0 -o ac/patac5 src/ac/patac5.c -lm
+# layout generator (theme words compiled in via a header):
+gcc -O3 -march=native -DN=21 -DCRW=8 -DSWW=60 -DXMIN=0 -DXW=0 -DCONNREQ=0 [-DXSW=20 -lm] \
+    -DGROUPS_H='"path/groups.h"' -o lay src/layout_fillopt.c
+```
+
+File formats: a grid file has N lines of space-separated tokens (`.` empty/black, letters, `_` white, `#` black, `?` open).
+A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down), and is produced by `mkth.py LAYOUT_OUTPUT NAME`.
+
+## Pipeline (current best)
+
+1. **Layout** (place the theme words): `scripts/laygen.py STRATEGY SEED`. Use seed `0` for the real theme; 1..6 are benchmark themes.
+   - It runs the annealing layout generator with periodic restarts (default 40s runs inside a 120s or `BUDGET` budget).
+     Every improved layout snapshot is checked with `lharness.evaluate`:
+     - **M0 filter** (`exact4`, about 0.2–1s): word-aware proof of impossibility under every-letter-crossed / 78% / 3+ runs.
+     - **Structure check** (`exact_struct`).
+     - **Layout fillability score** (`scripts/layscore.py`, about 1s; higher is better).
+   - It keeps the best-scoring layout that is not provably impossible.
+   - Strategies: `S0F` (`lay14`, spread-out layouts; theme words need not cross each other) and `S5F` (`lay15`, which also optimizes a
+     crossing-support approximation, `-DXSW=20`). **Run both and keep the best.** `S6F` (band-seeded) performed poorly.
+2. **Black squares + fill**:
+   - `patac5 LAYOUTg THEME DICT 97 ITERS FILLSECS SEED TEMP [START_PATTERN]`: annealing over black squares. Every
+     structurally valid, dead-square-free pattern is checked with full AC-3 propagation, then the AC filler (`aclib.h`) tries it.
+     START_PATTERN can be a structurally valid pattern from `exact_pat` (`scripts/fillA2.sh`).
+   - `runsearch`: exact run-based pattern search (constraint-driven order, conflict-directed backjumping). It is good at
+     **proving** layouts impossible ("EXHAUSTED"), and weak at building patterns in large open areas.
+3. **Fill engine** (`src/ac/aclib.h`, `acsolve`): bitset domains, AC-3 with smallest-domain-first queue, cell-level
+   branching by sum of crossing-domain products (Orca-style), uniqueness propagation, Luby restarts (unit 300).
+   It fills Ingrid's 15×15 example in about 0.35s and an empty 21×21 140-word pattern at 82.8% in 2–11s (all seeds tried).
+   `tests/run_tests.sh` checks both.
+
+## Scores
+
+- **Word score** (`scripts/wordscore.py`): letter crossability (share of 3–8-letter words containing the letter;
+  E=1.00 … Q=0.63), 0.7·mean + 0.3·weakest − rare-letter and length penalties. It orders a group's alternates after the original.
+  Weakest current theme words: EXIT 0.815, STICKERBOOK 0.824, WALKINGPAD 0.825, BOOKNOOK 0.837.
+- **Layout fillability score** (`scripts/layscore.py`): for each theme letter needing a crossing, log10 of the number of real
+  3–9-letter words that fit some valid crossing run. It combines the mean, the 10th percentile, weak-letter count, sandwiched squares,
+  crowding and theme density. Validated: provably impossible layouts cluster at the bottom; it is a ranking aid, not a verdict.
+
+## History and key findings (chronological)
+
+1. 15×15 criss-cross layouts → 17×17 fits all 27 → user wanted side-by-side words, fill to 82% with filler words,
+   names and abbreviations allowed → general-frequency filler lists produced junk fill.
+2. Switched to scored crossword word lists (nzfeng core, then Crossword Nexus). Reached 81.99% on 19×19, but only
+   with 40+ words and 2-letter words (junk fill). Clean 21×21 at **78.0%** (`examples/21x21_clean78_*`, every theme word
+   in its original form, 61 uncrossed letters). That was before the every-letter-crossed rule.
+3. User required no 2-letter words, high quality, and every letter crossed. Nothing has filled under those rules yet.
+4. **Fill-algorithm research:** propagation (AC-3) plus cell-level branching plus restarts are what make dedicated apps
+   (Ingrid, Orca) strong; the old filler tried only 6 candidates and 1,000 nodes. Patterns with few long words are much
+   harder (112 vs 140 words: timeout vs seconds).
+5. **Layout pitfalls found:**
+   - forced black caps at theme-word ends near edges make letters uncrossable
+   - theme words on edges create boxed corners
+   - parallel theme words 1–3 rows apart (sandwich / crowding)
+   - dense theme-on-theme crossings
+   - theme density far above normal: test themes are about 37% theme letters, the real theme about 40%; published guidance is a handful of theme entries
+6. **Ablation of search changes** (8 layouts, 15s): backjumping made no difference; constraint-driven ordering was *worse*
+   at proving impossibility than row order (1 vs 4); the row-order search `exact4` is the best 0.2s filter (removes 5/8).
+7. **Layout strategy benchmark** (4 test themes, 120s): S0+F and S5+F give passing layouts for 4/4 themes (mean best
+   score 1.43 / 1.55); the band template fits only 9–14 of 20 words; the band-seeded hybrid is poor.
+8. **Real theme** (27 groups): S0F 25 of 30 snapshots passing, S5F 19 of 30, best score 1.15
+   (`examples/real_theme_best_layout_S5F.txt`). Of the top 10 passing: `runsearch12` proved 3 impossible, 7 undecided.
+   - patac4 from a random start: 12–36 run-length violations left, no fills.
+   - **patac5 from a structurally valid start (latest):** `exact_pat` found patterns for 5 of 7 within 10s. Violations
+     dropped to 4–10, but A then trades them for 0–2 dead squares, and no pattern passed full propagation, so no fill.
+     Results: `bench/layouts/real_patac5_from_struct.txt`.
+
+## Where to pick up (suggested next steps)
+
+1. Keep the search inside structurally valid patterns: make patac5 reject moves that break structure (or repair locally
+   with `runsearch_lns`), so it only trades dead squares and propagation failures, starting from `exact_pat` patterns.
+   Generate several diverse `exact_pat` patterns per layout (different seeds).
+2. Give the fill stage a graded propagation signal (number of slots wiped out) once a pattern is structurally valid.
+3. Run the layout drivers longer on the real theme (both S0F and S5F) to get more passing layouts; pick by score.
+4. If still blocked, discuss with the user: allow a few uncrossed letters, lower the fill target, or reduce theme density
+   (shorter high-scoring alternates, or fewer groups).

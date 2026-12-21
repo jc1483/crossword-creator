@@ -1,0 +1,10 @@
+1.154 /tmp/lg_lbench_S5F_0_2_24
+0.858 /tmp/lg_lbench_S5F_0_4_20
+0.65 /tmp/lg_lbench_S5F_0_4_15
+0.409 /tmp/lg_lbench_S0F_0_4_20
+0.407 /tmp/lg_lbench_S0F_0_4_16
+0.377 /tmp/lg_lbench_S0F_0_5_32
+0.134 /tmp/lg_lbench_S0F_0_3_4
+0.112 /tmp/lg_lbench_S0F_0_5_24
+0.09 /tmp/lg_lbench_S5F_0_2_18
+-0.215 /tmp/lg_lbench_S5F_0_2_12

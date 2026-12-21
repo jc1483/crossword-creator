@@ -1,0 +1,11 @@
+# patac5 (annealing over black squares) started from a structurally valid pattern found by exact_pat, 90s each,
+# on the 7 real-theme layouts that runsearch12 could not prove impossible. Target 97 blacks (78%), every letter crossed.
+# Columns: layout score | layout | result
+1.154 lg_lbench_S5F_0_2_24 -> AC-ok patterns 0, solved 0 | best state: run-length violations 4, words 135, dead 1, blacks 64
+0.409 lg_lbench_S0F_0_4_20 -> AC-ok patterns 0, solved 0 | violations 6, words 128, dead 2, blacks 62
+0.377 lg_lbench_S0F_0_5_32 -> no structural pattern found in 10s
+0.134 lg_lbench_S0F_0_3_4  -> no structural pattern found in 10s
+0.407 lg_lbench_S0F_0_4_16 -> AC-ok patterns 0, solved 0 | violations 8, words 132, dead 0, blacks 60
+0.112 lg_lbench_S0F_0_5_24 -> AC-ok patterns 0, solved 0 | violations 4, words 126, dead 0, blacks 58
+0.09  lg_lbench_S5F_0_2_18 -> AC-ok patterns 0, solved 0 | violations 10, words 135, dead 1, blacks 62
+# For comparison, patac4 from a random start on the same layouts: 12-36 violations, no fills.
