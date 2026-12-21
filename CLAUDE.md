@@ -213,6 +213,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    patac6 for 4 min × 2 seeds: no gain (stays at 8). Exact local repair (`lnsdrive.py`, radius 4, 200s): **8 → 7 wiped-out slots**,
    0 dead, 345 white (78.2%), every letter crossed (`examples/real_v7_newfamily_pattern_dead0_wipe7.txt`; wiped-out slots in `best_wipes.txt`). Not filled.
 
+17. **Theme-swap repair** (`scripts/themeswap.py LAYOUT_PREFIX PATTERN OUT budget [per_secs] [radius] [max_cands]`; env `SWAP_REPAIR=secs`):
+   near the wiped-out slots, swap a theme word for an approved alternate from `groups.txt` (same or turned direction, line offset ±3,
+   shift ±5). Each swap is checked for valid incidental runs, all 27 groups covered (matching, so TUFTING counts once), the edge rule and
+   the M0 filter. The black squares are then re-solved in a window around the change with `lnsrepair`, and the swap is kept only if the global wiped-out slots drop.
+   With `SWAP_REPAIR`, near-miss swaps (within +3) also get a local `lnsdrive` repair first.
+   - On the best layout (0 dead / 7): only 8 valid swaps exist (the layout is tightly interlocked; e.g. CARAMELS can't move
+     because crossing theme words pin its letters). Results: WOODNOOK 9, BLUEFERN 10, SOLIDGOLD 11, the rest no pattern / impossible.
+     After 75s of repair each: 8, 9, 9. **No swap beats 7.**
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
