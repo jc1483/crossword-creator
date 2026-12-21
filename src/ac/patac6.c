@@ -39,16 +39,17 @@ int connected(){ static int seen[MAXN][MAXN]; memset(seen,0,sizeof seen); int q[
  return t==tot; }
 
 #define HS (1<<20)
-char *hk[HS]; int *hm[HS];
+char *hk[HS]; int *hm[HS]; int hcount=0;
+void hclear(){ for(int i=0;i<HS;i++) if(hk[i]){free(hk[i]); free(hm[i]); hk[i]=0;} hcount=0; }
 unsigned long hsh(const char*s){unsigned long h=1469598103934665603UL; while(*s){h^=(unsigned char)*s++; h*=1099511628211UL;} return h;}
 uint64_t tb[4096];
-int *patmask(const char*p){ unsigned long h=hsh(p)&(HS-1); while(hk[h]){ if(!strcmp(hk[h],p)) return hm[h]; h=(h+1)&(HS-1);} int L=strlen(p),nb=nbk[L];
+int *patmask(const char*p){ if(hcount>HS/2) hclear(); unsigned long h=hsh(p)&(HS-1); while(hk[h]){ if(!strcmp(hk[h],p)) return hm[h]; h=(h+1)&(HS-1);} int L=strlen(p),nb=nbk[L];
  int *m=calloc(L+1,sizeof(int));
  if(L>MAXL||!lwn[L]){ hk[h]=strdup(p); hm[h]=m; return m; }
  for(int k=0;k<nb;k++) tb[k]=~0ULL; if(lwn[L]%64) tb[nb-1]=(1ULL<<(lwn[L]%64))-1;
  for(int i=0;i<L;i++) if(p[i]!='?') for(int k=0;k<nb;k++) tb[k]&=bits[L][i][p[i]-'a'][k];
  for(int i=0;i<L;i++) for(int l=0;l<26;l++){ uint64_t*b=bits[L][i][l]; for(int k=0;k<nb;k++) if(tb[k]&b[k]){m[i]|=1<<l;break;} }
- hk[h]=strdup(p); hm[h]=m; return m; }
+ hk[h]=strdup(p); hm[h]=m; hcount++; return m; }
 int cm[MAXN][MAXN][2];
 int deadcells(){ int dead=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++){cm[r][c][0]=cm[r][c][1]=0x3ffffff;}
  for(int d=0;d<2;d++)for(int a=0;a<N;a++){int b=0; while(b<N){int r=d?b:a,c=d?a:b; if(blk[r][c]){b++;continue;} int s0=b; char p[MAXN+1]; int n=0; while(b<N&&!blk[d?b:a][d?a:b]){char ch=fixedc[d?b:a][d?a:b]; p[n++]=ch?ch:'?'; b++;} p[n]=0; if(n<2) continue;

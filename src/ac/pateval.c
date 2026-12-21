@@ -80,4 +80,6 @@ int main(int argc,char**argv){
  for(int r=0;r<N;r++)for(int c=0;c<N;c++) grid[r][c]=blk[r][c]?'#':(fixedc[r][c]?fixedc[r][c]:'.');
  if(setup_grid()) wipe=ac_deadcount(); else wipe=999;
  int L=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) L+=!blk[r][c];
- printf("struct %d conn %d dead %d wipeouts %d white %d\n",st,cn,d,wipe,L); return 0; }
+ printf("struct %d conn %d dead %d wipeouts %d white %d\n",st,cn,d,wipe,L);
+ if(getenv("WIPES")&&wipe<999) for(int s=0;s<ns;s++) if(cnt[s]==0) printf("WIPE %d %d %d %d\n",sl[s].r,sl[s].c,sl[s].d,sl[s].L);
+ return 0; }

@@ -80,6 +80,7 @@ void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); FILE*f=fopen(fn,"
 int dom_alloc=0;
 // build slots + domains from grid[][]; returns 0 if some slot has no words initially
 int setup_grid(){
+ while(ntr>0){ntr--; free(trail[ntr].save);} level=0; if(stamp) memset(stamp,-1,sizeof(int)*MAXS);
  memset(slotAt,-1,sizeof slotAt); ns=0;
  for(int d=0;d<2;d++)for(int a=0;a<N;a++){int bb=0; while(bb<N){int r=d?bb:a,c=d?a:bb; if(grid[r][c]=='#'){bb++;continue;} int s0=bb; while(bb<N&&grid[d?bb:a][d?a:bb]!='#') bb++; int L=bb-s0; if(L<2) continue;
    Slot*S=&sl[ns]; S->r=d?s0:a; S->c=d?a:s0; S->d=d; S->L=L; for(int i=0;i<L;i++){S->cr[i]=S->r+d*i; S->cc[i]=S->c+(1-d)*i; slotAt[S->cr[i]][S->cc[i]][d]=ns; posAt[S->cr[i]][S->cc[i]][d]=i;} ns++; }}

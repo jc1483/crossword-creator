@@ -159,6 +159,17 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Closest real-theme result yet: layout `examples/real_v2_closest_layout.txt` (S5F, score 1.76): every letter crossed,
      345 white (78.2%), 0 dead squares, 9 wiped-out slots (`examples/real_v2_closest_pattern_dead0_wipe9.txt`). Not filled.
 
+10. **2026-12-21, later.** Follow-up on the bottleneck; all approaches stalled:
+   - `exact_pat2` with 60s (6x longer) found no new word-feasible starts (still 2 of the top 12 real layouts).
+   - **Memory leak fixed** in `aclib.h` (`setup_grid` never freed the level-0 trail); long patac6 runs were being OOM-killed at about 4 min.
+   - patac6 for 4 min on the closest layout: 9 → 8 wiped-out slots.
+   - **Exact local repair** (`src/ac/lnsrepair.c` + `scripts/lnsdrive.py`): reopens a window around one wiped-out slot and exhaustively
+     searches it for a pattern with fewer global wipeouts. Radius 2 windows: always exhausted with no gain (the failures are not local).
+     Radius 4: 9 → 8 in 150s (`examples/real_v2_closest_pattern_dead0_wipe8.txt`).
+   - Lowering the fill target barely helps: with 105 or 113 black squares (76% / 74%) patac6 still has 7–10 wiped-out slots.
+     So the blocker is the theme layout itself (density and every-letter-crossed), not the fill percentage.
+   - `pateval` with env `WIPES=1` lists the wiped-out slots.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
