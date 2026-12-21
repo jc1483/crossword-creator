@@ -1,0 +1,26 @@
+const { Worker } = require('worker_threads'); const fs = require('fs');
+const E = require('../js/engine.js');
+const N = +(process.env.N || 23), fill = 0.78, TB = Math.floor(N * N * (1 - fill) + 1e-9), minWhite = Math.ceil(N * N * fill - 1e-9);
+const wl = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'utf8'));
+const words = [...wl].filter(([w, s]) => s >= 50).map(([w]) => w).sort();
+const groupsTxt = fs.readFileSync('/home/claude/cw/ac/groups27.txt', 'utf8').split('\n').filter(Boolean).map(l => l.split(' ').slice(1).join(' ')).join('\n');
+const groups = E.parseGroups(groupsTxt);
+const mods = {}; for (const t of ['layout', 'exact4', 'exact_struct', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
+const enc = new TextEncoder();
+const makeWorker = () => { const w = new Worker(__dirname + '/nodeworker.js'); return { postMessage: m => w.postMessage(m), terminate: () => w.terminate(), set onmessage(f) { w.on('message', d => f({ data: d })); } }; };
+const pool = new E.Pool(+(process.env.W || 2), makeWorker, mods, { 'xw.txt': enc.encode(words.join('\n') + '\n'), 'groups.txt': enc.encode(E.groupsFileText(groups)) });
+const t0 = Date.now(); const ls = new E.LayScore(words); console.log('layscore index', Date.now() - t0, 'ms; words', words.length, 'TB', TB, 'minWhite', minWhite);
+const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words), layscore: ls, log: m => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${m}`) });
+(async () => {
+  const M = +(process.env.MIN || 1);
+  await eng.layoutStage({ minutes: M });
+  console.log('stats', JSON.stringify(eng.stats));
+  console.log('top', eng.ranked().slice(0, 5).map(L => `#${L.id} ${L.family} v2 ${L.score} probe ${L.probe && L.probe.cost}`).join(' | '));
+  await eng.eliteStage({ minutes: M });
+  await eng.fullAttempt({ topK: 2, startSecs: 10, annealSecs: 30 });
+  await eng.fillStage({ minutes: M, restartSecs: 40 });
+  console.log('stats', JSON.stringify(eng.stats));
+  console.log('top', eng.ranked().slice(0, 5).map(L => `#${L.id} v2 ${L.score} probe ${L.probe && L.probe.cost} best ${L.best ? L.best.dead + '/' + L.best.wipe : '-'}`).join(' | '));
+  fs.writeFileSync('/tmp/e2e_session.json', JSON.stringify(eng.toJSON()));
+  pool.stop(); process.exit(0);
+})();

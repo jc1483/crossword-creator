@@ -1,0 +1,422 @@
+// Crossword engine: worker pool + the full search pipeline (port of the Python drivers).
+// Works in the browser (Web Workers) and in Node tests (worker_threads adapter passed as makeWorker).
+'use strict';
+
+// ---------------------------------------------------------------- worker pool
+class Pool {
+  constructor(n, makeWorker, modules, files) {
+    this.n = n; this.makeWorker = makeWorker; this.modules = modules; this.files = files;
+    this.workers = []; this.queue = []; this.jobs = new Map(); this.nextId = 1; this.busy = 0; this.stopped = false;
+    for (let i = 0; i < n; i++) this._spawn(i);
+  }
+  _spawn(i) {
+    const w = this.makeWorker();
+    const slot = { w, i, job: null, ready: false };
+    w.onmessage = (ev) => this._msg(slot, ev.data);
+    w.postMessage({ cmd: 'init', modules: this.modules, files: this.files });
+    this.workers[i] = slot;
+  }
+  _msg(slot, m) {
+    if (m.type === 'ready') { slot.ready = true; this._pump(); return; }
+    const job = this.jobs.get(m.id); if (!job) return;
+    if (m.type === 'line') { job.lines.push(m.text); if (job.onLine) job.onLine(m.text); return; }
+    if (m.type === 'done') this._finish(slot, job, { code: m.code, stdout: m.stdout, stderr: m.stderr, ms: m.ms, timedOut: false });
+  }
+  _finish(slot, job, res) {
+    if (job.timer) clearTimeout(job.timer);
+    this.jobs.delete(job.id); slot.job = null; this.busy--;
+    job.resolve(res); this._pump();
+  }
+  _pump() {
+    if (this.stopped) return;
+    for (const slot of this.workers) {
+      if (!slot.ready || slot.job || !this.queue.length) continue;
+      this.queue.sort((a, b) => b.priority - a.priority);
+      const job = this.queue.shift(); slot.job = job; this.busy++;
+      this.jobs.set(job.id, job);
+      if (job.timeoutMs) job.timer = setTimeout(() => {           // hard timeout: kill + respawn worker
+        if (slot.job !== job) return;
+        slot.w.terminate(); this._spawn(slot.i);
+        this.jobs.delete(job.id); this.busy--;
+        job.resolve({ code: -9, stdout: job.lines.join('\n'), stderr: '', ms: job.timeoutMs, timedOut: true });
+        this._pump();
+      }, job.timeoutMs);
+      slot.w.postMessage({ cmd: 'run', id: job.id, tool: job.tool, args: job.args, env: job.env || {}, files: job.files || {},
+        dictExtra: job.dictExtra, stream: true });
+    }
+  }
+  run(job) {
+    return new Promise((resolve) => {
+      if (this.stopped) return resolve({ code: -3, stdout: '', stderr: 'stopped', timedOut: false });
+      this.queue.push(Object.assign({ id: this.nextId++, priority: 0, lines: [], resolve }, job)); this._pump();
+    });
+  }
+  idle() { return this.workers.filter(s => s.ready && !s.job).length - this.queue.length; }
+  stop() {
+    this.stopped = true;
+    for (const s of this.workers) { s.w.terminate(); if (s.job) { const j = s.job; s.job = null; if (j.timer) clearTimeout(j.timer); j.resolve({ code: -3, stdout: j.lines.join('\n'), stderr: 'stopped', timedOut: true }); } }
+    for (const j of this.queue) j.resolve({ code: -3, stdout: '', stderr: 'stopped' }); this.queue = []; this.jobs.clear(); this.busy = 0;
+  }
+}
+
+// ---------------------------------------------------------------- word list + themes
+function parseWordlist(text) {          // "#score" headers then words, or "word;score" lines, or plain words (score 50)
+  const out = new Map(); let cur = 50;
+  for (let line of text.split(/\r?\n/)) {
+    line = line.trim(); if (!line) continue;
+    if (line[0] === '#') { cur = parseInt(line.slice(1)) || cur; continue; }
+    let w = line, s = cur; const k = line.indexOf(';'); if (k >= 0) { w = line.slice(0, k); s = parseInt(line.slice(k + 1)); }
+    w = w.toLowerCase().replace(/[^a-z]/g, '');
+    if (w.length >= 3 && w.length <= 25 && !(out.get(w) >= s)) out.set(w, s);
+  }
+  return out;
+}
+function parseGroups(text) {            // one group per line: "preferred alt1 alt2 ..."; prefix "?" = optional group
+  const gs = [];
+  for (let line of text.split(/\r?\n/)) {
+    line = line.replace(/#.*/, '').trim(); if (!line) continue;
+    let required = true; if (line[0] === '?') { required = false; line = line.slice(1); }
+    const words = line.split(/[\s,]+/).map(w => w.toLowerCase().replace(/[^a-z]/g, '')).filter(w => w.length >= 2);
+    if (words.length) gs.push({ words, required });
+  }
+  return gs;
+}
+const groupsFileText = gs => gs.map(g => (g.required ? 'must ' : 'low ') + g.words.join(' ')).join('\n') + '\n';
+
+// ---------------------------------------------------------------- layout helpers
+function runsOf(g, N) {
+  const out = [];
+  for (let d = 0; d < 2; d++) for (let a = 0; a < N; a++) {
+    let b = 0;
+    while (b < N) {
+      const ch = d === 0 ? g[a][b] : g[b][a];
+      if (!ch) { b++; continue; }
+      const s = b; let w = '';
+      while (b < N && (d === 0 ? g[a][b] : g[b][a])) { w += d === 0 ? g[a][b] : g[b][a]; b++; }
+      if (w.length >= 2) out.push(d === 0 ? { w, r: a, c: s, d } : { w, r: s, c: a, d });
+    }
+  }
+  return out;
+}
+const gridText = (g, N) => g.map(row => row.map(ch => ch ? ch.toUpperCase() : '.').join(' ')).join('\n') + '\n';
+const themeText = runs => runs.map(e => `${e.w} ${e.r} ${e.c} ${e.d}`).join('\n') + '\n';
+function parsePattern(lines, N) {       // rows of ". _ A" tokens
+  const re = new RegExp('^([A-Z_.#] ){' + (N - 1) + '}[A-Z_.#] ?$');
+  const rows = lines.filter(l => re.test(l)).slice(0, N);
+  return rows.length === N ? rows.map(r => r.trim().split(/\s+/).join(' ')).join('\n') + '\n' : null;
+}
+
+// ---------------------------------------------------------------- layout score v2 (port of scripts/layscore.py)
+class LayScore {
+  constructor(words) {                  // words: iterable of fill words
+    this.idx = {}; this.cache = new Map();
+    const byL = {}; for (const w of words) if (w.length >= 3 && w.length <= 9) (byL[w.length] = byL[w.length] || []).push(w);
+    for (const L in byL) {
+      const ws = byL[L], nb = (ws.length + 31) >>> 5, pos = [];
+      for (let i = 0; i < L; i++) { const a = []; for (let c = 0; c < 26; c++) a.push(new Uint32Array(nb)); pos.push(a); }
+      ws.forEach((w, k) => { for (let i = 0; i < L; i++) pos[i][w.charCodeAt(i) - 97][k >>> 5] |= 1 << (k & 31); });
+      this.idx[L] = { n: ws.length, nb, pos };
+    }
+  }
+  count(pat) {
+    let v = this.cache.get(pat); if (v !== undefined) return v;
+    const ix = this.idx[pat.length]; if (!ix) return 0;
+    const fixed = []; for (let i = 0; i < pat.length; i++) if (pat[i] !== '?') fixed.push(ix.pos[i][pat.charCodeAt(i) - 97]);
+    if (!fixed.length) v = ix.n;
+    else { v = 0; for (let k = 0; k < ix.nb; k++) { let m = fixed[0][k]; for (let j = 1; j < fixed.length && m; j++) m &= fixed[j][k]; if (m) { m = m - ((m >>> 1) & 0x55555555); m = (m & 0x33333333) + ((m >>> 2) & 0x33333333); v += (((m + (m >>> 4)) & 0xF0F0F0F) * 0x1010101) >>> 24; } } }
+    this.cache.set(pat, v); return v;
+  }
+  features(g, N, ents) {
+    const cap = new Set();
+    for (const e of ents) { const L = e.w.length; for (const [rr, cc] of [[e.r - e.d, e.c - (1 - e.d)], [e.r + e.d * L, e.c + (1 - e.d) * L]]) if (rr >= 0 && rr < N && cc >= 0 && cc < N) cap.add(rr * N + cc); }
+    const letter = (r, c) => (r >= 0 && r < N && c >= 0 && c < N) ? g[r][c] : null;
+    const sup = []; let edge = 0;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      if (!g[r][c]) continue;
+      for (let d = 0; d < 2; d++) {
+        const dr = d === 0 ? 0 : 1, dc = d === 0 ? 1 : 0;
+        if (letter(r - dr, c - dc) || letter(r + dr, c + dc)) continue;
+        if ((dr === 1 && (r <= 1 || r >= N - 2)) || (dc === 1 && (c <= 1 || c >= N - 2))) edge++;
+        let lo = 0; for (;;) { const rr = r - dr * (lo + 1), cc = c - dc * (lo + 1); if (!(rr >= 0 && rr < N && cc >= 0 && cc < N) || cap.has(rr * N + cc)) break; lo++; }
+        let hi = 0; for (;;) { const rr = r + dr * (hi + 1), cc = c + dc * (hi + 1); if (!(rr >= 0 && rr < N && cc >= 0 && cc < N) || cap.has(rr * N + cc)) break; hi++; }
+        let tot = 0;
+        for (let s = -lo; s <= 0; s++) for (let e = 0; e <= hi; e++) {
+          const L = e - s + 1; if (L < 3 || L > 9) continue;
+          if (letter(r + dr * (s - 1), c + dc * (s - 1)) || letter(r + dr * (e + 1), c + dc * (e + 1))) continue;
+          let p = ''; for (let i = s; i <= e; i++) p += letter(r + dr * i, c + dc * i) || '?';
+          tot += this.count(p);
+        }
+        sup.push(Math.log10(1 + tot));
+      }
+    }
+    let letters = 0, sandw = 0, near = 0;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      if (g[r][c]) letters++;
+      else if (!cap.has(r * N + c) && ((r > 0 && r < N - 1 && g[r - 1][c] && g[r + 1][c]) || (c > 0 && c < N - 1 && g[r][c - 1] && g[r][c + 1]))) sandw++;
+    }
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      if (!g[r][c]) continue;
+      for (const [dr, dc] of [[0, 1], [1, 0]]) {
+        if (letter(r - dr, c - dc) || letter(r + dr, c + dc)) continue;
+        for (const k of [2, 3]) { if (letter(r - dr * k, c - dc * k)) near++; if (letter(r + dr * k, c + dc * k)) near++; }
+      }
+    }
+    sup.sort((a, b) => a - b);
+    const rd = (x, k) => Math.round(x * 10 ** k) / 10 ** k;
+    const f = { density: rd(letters / (N * N), 3), sandwich: sandw, crowd: near, edge_need: edge,
+      cross_p10: sup.length ? rd(sup[Math.floor(sup.length / 10)], 2) : 0,
+      cross_mean: sup.length ? rd(sup.reduce((a, b) => a + b, 0) / sup.length, 2) : 0,
+      weak_letters: sup.filter(s => s < 2.0).length };
+    f.score_v1 = rd(f.cross_mean + 0.5 * f.cross_p10 - 0.15 * f.weak_letters - 0.02 * f.sandwich - 0.005 * f.crowd - 3.0 * Math.max(0, f.density - 0.30), 3);
+    f.score = rd(f.score_v1 - 0.94 * edge - 2.08 * sandw, 3);
+    return f;
+  }
+}
+
+// ---------------------------------------------------------------- the pipeline
+class Engine {
+  constructor(opts) {
+    // opts: {pool, N, TB, minWhite, groups, wordSet, layscore, log(msg), onUpdate(state)}
+    Object.assign(this, opts);
+    this.themeSet = new Set(this.groups.flatMap(g => g.words));
+    this.layouts = []; this.lastId = 0;            // evaluated layouts {id, family, src, g, ents, score, m0, struct, probe, patterns:[], best:{wipe,dead,pattern}}
+    this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
+    this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0 };
+  }
+  nextSeed() { return this.seed++; }
+  update() { if (this.onUpdate) this.onUpdate(this); }
+  stop() { this.stopFlag = true; }
+
+  // --- files for one layout
+  layoutFiles(L) { return { 'g.txt': gridText(L.g, this.N), 't.txt': themeText(L.ents) }; }
+  dictExtra(L) { return L.ents.map(e => e.w).filter(w => !this.wordSet.has(w)).join('\n'); }
+
+  // --- stream parser for layout-generator output
+  snapshotParser(onSnap) {
+    const N = this.N, re = new RegExp('^([A-Z.] ){' + (N - 1) + '}[A-Z.] ?$'); let cur = null;
+    return (line) => {
+      if (line.startsWith('BEST')) { cur = { words: [], rows: [] }; return; }
+      if (!cur) return;
+      if (line.startsWith('  ')) { const t = line.trim().split(/\s+/); if (t[0] !== 'MISSING') cur.words.push(t[0]); return; }
+      if (re.test(line)) { cur.rows.push(line.trim().split(/\s+/)); if (cur.rows.length === N) { onSnap(cur); cur = null; } }
+    };
+  }
+
+  // --- check + score + filter + (probe) one snapshot
+  async evaluate(snap, family, src, probe, probeCfg) {
+    const N = this.N;
+    const g = snap.rows.map(r => r.map(ch => ch === '.' ? null : ch.toLowerCase()));
+    const key = snap.rows.map(r => r.join('')).join('');
+    if (this.seen.has(key)) return null; this.seen.add(key);
+    this.stats.evaluated++;
+    const placed = snap.words; if (new Set(placed).size !== placed.length) return null;        // a word may serve only one group
+    const ents = runsOf(g, N);
+    for (const e of ents) if (!this.themeSet.has(e.w) && !this.wordSet.has(e.w)) return null; // incidental runs must be real words
+    const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null };
+    L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
+    const files = this.layoutFiles(L), extra = this.dictExtra(L);
+    const m0 = await this.pool.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
+    L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
+    if (L.m0 === 'pass') {
+      const st = await this.pool.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 2500, priority: 5 });
+      L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
+    }
+    if (L.m0 !== 'pass' || L.struct === 'impossible') return null;
+    this.stats.passing++; L.id = ++this.lastId; this.layouts.push(L);
+    if (probe) await this.probe(L, probeCfg);
+    this.update();
+    return L;
+  }
+
+  // --- 10s fill probe (or longer "full attempt"): word-feasible start + short black-square anneal
+  async probe(L, cfg) {
+    const N = this.N, files = this.layoutFiles(L), extra = this.dictExtra(L);
+    const st = await this.pool.run({ tool: 'exact_pat2', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1, 300000, 100000, this.nextSeed() % 1000 + 1, 23],
+      files, dictExtra: extra, timeoutMs: cfg.startSecs * 1000, priority: 4 });
+    const lines = st.stdout.split('\n'); this.stats.probed++;
+    const at = lines.indexOf('PATTERN');
+    if (at < 0) { if (!L.probe) L.probe = { cost: 999 }; return L.probe; }
+    const start = parsePattern(lines.slice(at + 1, at + 1 + N), N); if (!start) { L.probe = { cost: 999 }; return L.probe; }
+    this.stats.withStart++;
+    const r = await this.anneal(L, start, cfg.annealSecs, 4);
+    L.probe = { cost: r ? r.wipe + 5 * r.dead : 999 };
+    return L.probe;
+  }
+
+  // --- one black-square annealing run (patac6) from a start pattern; registers the result
+  async anneal(L, start, secs, priority = 2, temp = 3.0) {
+    const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
+    const res = await this.pool.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1000000000, 20, this.nextSeed(), temp, 's.txt'],
+      env: { WALL: secs }, files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
+    this.stats.fillRuns++;
+    const lines = res.stdout.split('\n');
+    const si = lines.findIndex(l => l.startsWith('SOLVED'));
+    if (si >= 0) {
+      const sol = parsePattern(lines.slice(si + 1, si + 1 + this.N), this.N);
+      if (sol && this.verifySolution(L, sol)) { this.foundSolution(L, sol); }
+    }
+    const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
+    if (bi < 0) return null;
+    const pat = parsePattern(lines.slice(bi + 1), this.N); if (!pat) return null;
+    return this.registerPattern(L, pat);
+  }
+
+  async evalPattern(L, pat) {
+    const res = await this.pool.run({ tool: 'pateval', args: ['g.txt', 't.txt', 'd.txt', 'p.txt'], env: { WIPES: 1 },
+      files: Object.assign(this.layoutFiles(L), { 'p.txt': pat }), dictExtra: this.dictExtra(L), timeoutMs: 20000, priority: 6 });
+    const m = res.stdout.match(/struct (\d+) conn (\d) dead (\d+) wipeouts (\d+) white (\d+)/);
+    if (!m) return null;
+    const wipes = res.stdout.split('\n').filter(l => l.startsWith('WIPE')).map(l => l.split(' ').slice(1).map(Number));
+    return { struct: +m[1], conn: +m[2], dead: +m[3], wipe: +m[4], white: +m[5], wipes };
+  }
+
+  async registerPattern(L, pat) {
+    const ev = await this.evalPattern(L, pat); if (!ev) return null;
+    const rec = Object.assign({ pattern: pat }, ev);
+    if (ev.struct === 0 && ev.conn === 1 && ev.white >= this.minWhite) {
+      L.patterns.push(rec); if (L.patterns.length > 12) { L.patterns.sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead)); L.patterns.length = 12; }
+      const cost = ev.wipe + 5 * ev.dead;
+      if (!L.best || cost < L.best.wipe + 5 * L.best.dead) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white)`); this.update(); }
+    }
+    return rec;
+  }
+
+  verifySolution(L, sol) {
+    const N = this.N, rows = sol.trim().split('\n').map(r => r.split(' '));
+    const g = rows.map(r => r.map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
+    let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
+    if (white < this.minWhite) return false;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (L.g[r][c] && g[r][c] !== L.g[r][c]) return false;
+    const runs = runsOf(g, N);
+    for (const e of runs) if (e.w.length < 3 || !(this.wordSet.has(e.w) || this.themeSet.has(e.w))) return false;
+    // every letter crossed
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) {
+      const h = (c > 0 && g[r][c - 1]) || (c < N - 1 && g[r][c + 1]), v = (r > 0 && g[r - 1][c]) || (r < N - 1 && g[r + 1][c]);
+      if (!h || !v) return false;
+    }
+    return true;
+  }
+  foundSolution(L, sol) {
+    if (this.solution) return;
+    this.solution = { layout: L.id, grid: sol }; this.log(`SOLVED on layout #${L.id}!`); this.stopFlag = true; this.update();
+  }
+
+  // --- local exact repair around one wiped-out slot (port of scripts/lnsdrive.py)
+  async repair(L, radius = 4, secs = 20) {
+    const cur = L.best; if (!cur || !cur.wipes.length) return null;
+    const N = this.N, [r0, c0, d, Ln] = cur.wipes[Math.floor(Math.random() * cur.wipes.length)];
+    const r1 = d ? r0 + Ln - 1 : r0, c1 = d ? c0 : c0 + Ln - 1;
+    const G = cur.pattern.trim().split('\n').map(r => r.split(' ').map(t => t === '.' ? '#' : t));
+    const st = G.map((row, a) => row.map((t, b) => (a >= r0 - radius && a <= r1 + radius && b >= c0 - radius && b <= c1 + radius && !/[A-Z]/.test(t)) ? '?' : t).join(' ')).join('\n') + '\n';
+    const res = await this.pool.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.TB, 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', cur.wipe],
+      files: Object.assign(this.layoutFiles(L), { 's.txt': st }), dictExtra: this.dictExtra(L), timeoutMs: secs * 1000, priority: 2 });
+    this.stats.repairRuns++;
+    const lines = res.stdout.split('\n');
+    const si = lines.findIndex(l => l.startsWith('SOLVED'));
+    if (si >= 0) { const sol = parsePattern(lines.slice(si + 1, si + 1 + N), N); if (sol && this.verifySolution(L, sol)) this.foundSolution(L, sol); }
+    let k = -1; lines.forEach((l, i) => { if (l.startsWith('IMPROVED')) k = i; });
+    if (k < 0) return null;
+    const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N);
+    return pat ? this.registerPattern(L, pat) : null;
+  }
+
+  // ======================= stages =======================
+  // Layout search: keep `gens` generator runs going (fresh or elite-seeded), evaluate + probe snapshots.
+  async layoutStage({ minutes, runSecs = 40, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search' }) {
+    const until = Date.now() + minutes * 60000, pending = new Set(); let k = 0;
+    const gens = Math.max(1, Math.floor(this.pool.n / 2));
+    const startRun = () => {
+      const kk = k++, strat = elite ? 'elite' : (kk % 2 ? 'S0E' : 'S5E');
+      const env = { N: this.N, XSW: strat === 'S0E' ? 0 : 20, EDW: 30, CRW: 8, SWW: 60, XMIN: 0, XW: 0, CONNREQ: 0,
+        WALL: Math.max(5, Math.min(runSecs, (until - Date.now()) / 1000)), GROUPSFILE: 'groups.txt', DICT: 'xw.txt' };
+      const files = {};
+      let family = `${strat}-${this.seed}`;
+      if (elite) { const E = elite[kk % elite.length]; env.SEEDFILE = 'seed.txt'; env.NOFIX = 1; files['seed.txt'] = themeText(E.ents); family = E.family; }
+      const snaps = [];
+      const p = this.pool.run({ tool: 'layout', args: [this.nextSeed(), 1000000000], env, files, onLine: this.snapshotParser(s => snaps.push(s)),
+        timeoutMs: (env.WALL + 30) * 1000, priority: 1 }).then(async () => {
+          this.stats.layoutRuns++; this.stats.snapshots += snaps.length;
+          const pick = new Set([snaps.length - 1]); const step = Math.max(1, Math.floor(snaps.length / 5));
+          for (let i = 0; i < snaps.length; i += step) pick.add(i);
+          const sel = [...pick].filter(i => i >= 0).sort((a, b) => b - a).slice(0, 6);
+          await Promise.all(sel.map(i => this.evaluate(snaps[i], family, label, probe, probeCfg)));
+          this.update();
+        });
+      pending.add(p); p.then(() => pending.delete(p));
+    };
+    this.log(`${label}: ${minutes} min, ${gens} generator(s) at a time${elite ? `, seeded from ${elite.length} layout(s)` : ''}`);
+    while (!this.stopFlag && Date.now() < until - 4000) {
+      while (pending.size < gens && Date.now() < until - 4000 && !this.stopFlag) startRun();
+      await Promise.race([...pending, new Promise(r => setTimeout(r, 1000))]);
+    }
+    await Promise.all(pending);
+  }
+
+  ranked() {   // best layouts first: probe/fill cost, then score
+    const cost = L => L.best ? L.best.wipe + 5 * L.best.dead : (L.probe ? L.probe.cost : 1000);
+    return [...this.layouts].sort((a, b) => cost(a) - cost(b) || b.score - a.score);
+  }
+
+  // Elite refinement: restart the generator from the best few layouts (different families).
+  async eliteStage({ minutes, topK = 2, runSecs = 40 }) {
+    const fams = new Set(), elite = [];
+    for (const L of this.ranked()) { if (fams.has(L.family) || (L.probe && L.probe.cost >= 999)) continue; fams.add(L.family); elite.push(L); if (elite.length >= topK) break; }
+    if (!elite.length) { this.log('Elite refinement: no layout with a starting pattern yet, skipped'); return; }
+    await this.layoutStage({ minutes, runSecs, elite, label: 'Elite refinement' });
+  }
+
+  // Full fill attempt (longer start search + anneal) on the top layouts.
+  async fullAttempt({ topK = 3, startSecs = 10, annealSecs = 30 }) {
+    const top = this.ranked().filter(L => !L.probe || L.probe.cost < 999).slice(0, topK);
+    this.log(`Full fill attempt on ${top.length} layout(s)`);
+    await Promise.all(top.map(L => this.probe(L, { startSecs, annealSecs })));
+  }
+
+  // Black-square search: many diverse patac6 restarts (+ optional local repair) on the top layouts until solved or time is up.
+  async fillStage({ minutes, topK = 2, restartSecs = 120, repair = true, repairShare = 0.3 }) {
+    const until = Date.now() + minutes * 60000;
+    const top = this.ranked().filter(L => L.patterns.length).slice(0, topK);
+    if (!top.length) { this.log('Black-square search: no layout has a pattern yet (run a probe or full attempt first)'); return; }
+    this.log(`Black-square search: ${minutes} min on ${top.length} layout(s), ${this.pool.n} parallel runs`);
+    const pending = new Set(); let k = 0;
+    const one = () => {
+      const L = top[k++ % top.length];
+      const doRepair = repair && L.best && L.best.wipe > 0 && Math.random() < repairShare;
+      let p;
+      if (doRepair) p = this.repair(L);
+      else {
+        // diverse restarts: mostly from the best pattern, often from older/worse ones
+        const pats = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead));
+        const pick = Math.random() < 0.5 ? pats[0] : pats[Math.floor(Math.random() * pats.length)];
+        const secs = Math.max(10, Math.min(restartSecs, (until - Date.now()) / 1000));
+        p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0);
+      }
+      p = p.then(() => this.update()); pending.add(p); p.then(() => pending.delete(p));
+    };
+    while (!this.stopFlag && Date.now() < until - 5000) {
+      while (pending.size < this.pool.n && Date.now() < until - 5000 && !this.stopFlag) one();
+      await Promise.race([...pending, new Promise(r => setTimeout(r, 1000))]);
+    }
+    await Promise.all(pending);
+  }
+
+  // ---- save / load
+  toJSON() {
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution,
+      layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
+        score: L.score, probe: L.probe, patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes })) })) };
+  }
+  loadJSON(j) {
+    for (const s of j.layouts) {
+      const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
+      const L = { id: ++this.lastId, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, probe: s.probe, patterns: s.patterns, best: null };
+      L.feat = this.layscore.features(g, this.N, L.ents);
+      for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
+      L.best = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead))[0] || null;
+      this.layouts.push(L); this.seen.add(s.rows.join('').toUpperCase().replace(/\./g, '.'));
+    }
+    if (j.solution) this.solution = j.solution;
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

@@ -148,3 +148,9 @@ See **CLAUDE.md** for the full project history, current rules, theme decisions a
 | Structure-only (7 layouts, 14 runs) | patac6 | 0 | 18.1 | (a slot with no words) | 0 |
 
 Real theme, longer layout runs (8 min per generator): 67 of 110 snapshots passing, best score 2.00. Closest result under the full rules: 78.2% white, every letter crossed, 0 dead squares, 9 wiped-out slots (`examples/real_v2_*`).
+
+## Web app (2026-12-21)
+
+`web/` holds a browser version of the whole pipeline: the C tools compiled to WebAssembly and run in parallel Web Workers
+(one per CPU core), with toggles and time budgets for layout search, family refinement, full fill attempts and the
+black-square search + repair. Open `web/index.html` in a browser. See `web/README.md`.

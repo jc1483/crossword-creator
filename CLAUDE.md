@@ -239,6 +239,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Lesson: **diverse restarts beat longer runs from the same state**. Next: many short restarts (different seeds, from the 5-slot and
      2-slot patterns) on layout 4_1.
 
+20. **Browser web app** (`web/`, user request 2026-12-21; hosted copy is a private claude.ai artifact "Crossword generator").
+   - The C tools compiled to WebAssembly with Zig (`pip install ziglang`; `web/src/build.sh`): unified generator `web/src/layout.c`
+     (runtime N, groups file `GROUPSFILE`, all tuning via env: XSW, EDW, CRW, SWW, ...; `SEEDFILE`/`NOFIX` for elite runs; `WALL` deadline),
+     plus exact4, exact_struct, exact_pat2, patac6 (`WALL` deadline, prints `ITERS`), pateval, lnsrepair. SIMD build is about 88% of native speed.
+   - `web/js/worker.js`: minimal WASI runtime (15 syscalls) with an in-memory FS. `web/js/engine.js`: worker pool (one per core,
+     hard timeouts by terminate + respawn) and the pipeline ported from Python (layout checks, layscore v2, probe, full attempt,
+     patac6 restarts, lnsrepair repair, solution verification, session JSON). `web/js/app.js` + `index.html`: UI (metro line of 4 stages
+     with toggles and budgets, live grid, ranking table, sessions in localStorage, copy-to-clipboard export since downloads are blocked
+     in the hosted page).
+   - `web/build_data.py` regenerates `js/wasm.js` (base64 tools) and `js/wordlist.js` (Crossword Nexus list, scores 30+, gzip+base64).
+   - Tests: `web/test/e2e.js` (Node, worker_threads) and `web/test/browser.py` (Playwright + /usr/bin/google-chrome). JS layscore matches Python exactly.
+   - In a 2.5-min Chrome test with 2 workers on 23×23 it reached **0 dead / 1 failing slot** (best result so far; randomness helps, more cores help more).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
