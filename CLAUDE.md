@@ -208,6 +208,11 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      That is a new best family, slightly better than the 1.76 family (9). Files: `examples/real_v7_newfamily_*`.
      S8a (from S5E_0r8_1_15) got 23. It probed only 3 snapshots because v2 jumped early; consider a larger `PROBE_MARGIN` with EDW runs.
 
+16. **Refine + push the new family** (`bench/layouts/real_v8/`): 5 min of elite refinement from S8b_0r9_1_19 (PROBE_MARGIN=8):
+   21 of 22 variants had a start, but none beat probe cost 8 (variants scored 9–11). The family has plateaued.
+   patac6 for 4 min × 2 seeds: no gain (stays at 8). Exact local repair (`lnsdrive.py`, radius 4, 200s): **8 → 7 wiped-out slots**,
+   0 dead, 345 white (78.2%), every letter crossed (`examples/real_v7_newfamily_pattern_dead0_wipe7.txt`; wiped-out slots in `best_wipes.txt`). Not filled.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

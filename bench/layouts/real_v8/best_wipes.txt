@@ -1,0 +1,8 @@
+struct 0 conn 1 dead 0 wipeouts 7 white 345
+WIPE 7 0 0 9
+WIPE 20 5 0 7
+WIPE 0 2 1 9
+WIPE 10 2 1 11
+WIPE 10 3 1 7
+WIPE 0 15 1 4
+WIPE 3 19 1 9
