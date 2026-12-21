@@ -1,0 +1,4 @@
+{"strategy": "S6F", "seed": 1, "best": null, "evaluated": [[1, "no layout"], [2, "no layout"], [3, "no layout"]]}
+{"strategy": "S6F", "seed": 2, "best": null, "evaluated": [[1, "no layout"], [2, "no layout"], [3, "no layout"]]}
+{"strategy": "S6F", "seed": 4, "best": [-14.224, 2, 0], "evaluated": [[1, "no layout"], [2, 0, -14.224, "pass", "unknown"], [2, 1, -12.509, "impossible", "impossible"], [2, 2, -13.199, "impossible", "impossible"], [3, 0, -11.698, "impossible", "impossible"], [3, 1, -10.483, "impossible", "impossible"]]}
+{"strategy": "S6F", "seed": 5, "best": null, "evaluated": [[1, "no layout"], [2, "no layout"], [3, "no layout"]]}

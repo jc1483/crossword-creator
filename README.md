@@ -110,3 +110,22 @@ Conclusions:
 2. **Constraint-driven order (change 2):** worse than row order at *proving* impossibility (1 vs 4); neither ordering found a pattern.
 3. **Structure filter (change 3):** removes 1 of 8. Adding M0's word-aware check as a 0.2s filter removes 5 of 8, making it the most effective pre-screen.
 4. At 78% with every letter crossed, at least 5 of 8 random 20-word layouts are provably unfillable; the rest are undecided.
+
+## Layout strategies (latest)
+
+Research inputs: constructor practice (theme entries first, parallel and never in adjacent rows, longest slots), unconstrained-generation research (word order, greedy removal, periodic restarts beat one long run), Romanian-crossword seed-then-complete search, and the result that filling is exponential in grid treewidth (so dividing the grid helps).
+
+All strategies are scored with the same pipeline (`scripts/lharness.py`): the 0.2–1s word-aware impossibility check (`exact4`), the structure check, and the layout fillability score.
+
+| Strategy | Test themes with a passing layout (of 4) | Best passing score, themes 1/2/4/5 | Mean |
+|---|---|---|---|
+| S0 annealing generator, final layout only | 3 | 1.08 / 1.76 / – / −1.35 | – |
+| **S0+F**: generator + filter on every snapshot + restarts (`scripts/laygen.py S0F`) | **4** | 1.05 / 3.49 / −0.77 / 1.93 | 1.43 |
+| **S5+F**: generator optimizing a crossing-support proxy (`src/layout_fillopt.c`) + filter | **4** | 0.00 / 2.42 / 1.83 / 1.96 | **1.55** |
+| S6+F: band-template seed (10 longest) + annealing (`src/layout_seeded.c`) | 1 | – / – / −14.2 / – | – |
+| Band template alone (`scripts/band.py`, `band2.py`) | 0 | fits at most 9–14 of 20 words | – |
+
+Findings:
+- **Theme density is the core constraint.** The test themes are about 37% theme letters, far above typical published themes. Clean band layouts (theme words on evenly spaced lines, as constructors do) can't hold all 20 words even with full backtracking.
+- **Filtering every snapshot plus restarts** is the most reliable improvement. S0+F and S5+F win on different themes, so running both and keeping the best is recommended.
+- **Real theme** (27 groups with approved alternates), 4 min per generator: S0+F checked 30 layouts (25 passing), S5+F checked 30 (19 passing), best score 1.15 (`examples/real_theme_best_layout_S5F.txt`). Of the top 10 passing layouts, the exact search (12-letter filler cap) proved 3 impossible and left 7 undecided; 90s annealing fills on those 7 did not reach a valid pattern (12–36 run-length violations remained).
