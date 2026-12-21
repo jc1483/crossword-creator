@@ -123,7 +123,7 @@ int crowd(){ int n=0;
 int divpen(){ int p=0; for(int i=0;i<NT;i++) if(U[i]){ int L=strlen(G[i][W[i]]); if(L<LONGL) continue; int line=D[i]?C[i]:R[i]; int lines[3]={N/4,N/2,(3*N)/4}; int best=99; for(int k=0;k<3;k++){int dd=abs(line-lines[k]); if(dd<best)best=dd;} int mid=(D[i]?R[i]:C[i])+L/2; p+=best*2+abs(mid-N/2); } return p; }
 int lastunx=0;
 int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen();}
-Cand cs[40000];
+Cand cs[200000];
 int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
  for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>=XMIN){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
  return n;}

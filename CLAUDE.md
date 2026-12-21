@@ -25,8 +25,11 @@ Format: `must|low word alt1 alt2 ...`; the first word is the original/preferred,
 All 27 groups are now required. Key decisions:
 
 - STOCKINGSTUFFERS (16) is preferred; STOCKING is approved.
-- **BLUESTRIPES is required with no alternates** (the user said to prioritize it over BLUELINES etc.).
-- **DANDELION: no swapping.**
+- **BLUESTRIPES** (preferred) can now be any {BLUE, AZUL, COBALT, INDIGO, NAVY, SAPPHIRE} × {STRIPES, STROKES, TRACKS,
+  STREAK, BANDS, STRIATIONS, VEINS, GROOVES, CHANNELS} combination (54 options, approved 2026-12-21). Best word scores:
+  BLUEBANDS 0.918, BLUESTRIPES 0.908, INDIGOBANDS 0.902; the AZUL ones are the weakest (around 0.77–0.78).
+- **DANDELION** (preferred) can now be CHOCOLATES, CONFECTIONS, CARAMELS or TRUFFLES (approved 2026-12-21; the user typed
+  "carmels", assumed to mean CARAMELS; confirm if in doubt). Word scores: DANDELION 0.946, CARAMELS 0.935.
 - Approved new alternates: SCOPE (telescope), HOTHOUSE (greenhouse), APPAREL / ATTIRE / OUTFITS (clothing),
   HEADPHONES (headset), BLUEFERN / NAVYFERN (blueferns), ALLGOLD (solidgold), PAD (treadmill), plus the shortenings
   PLANTSHOP, EMBROIDER, NAVYFLORA and HALARA.
@@ -58,7 +61,8 @@ All 27 groups are now required. Key decisions:
   - compiled tools under `ac/` (`ac/exact4`, `ac/exact_struct`, `ac/exact_pat`, `ac/runsearch`, `ac/runsearch12`, `ac/patac4`, `ac/patac5`)
   - layout sources `lay14.c` (= `src/layout.c`), `lay15.c` (= `src/layout_fillopt.c`), `lay16.c` (= `src/layout_seeded.c`)
   - `mkth.py`, `uncross.py`, `layscore.py`, `lharness.py`, `bench.py`, `band.py`, `band2.py` (all in `scripts/` or `bench/`)
-  - `ac/groups27.txt` (= `groups.txt`) and `groups_real.h` (a C header generated from groups.txt; see `laygen.py`)
+  - `ac/groups27.txt` (= `groups.txt`) and `groups_real.h` (a C header generated from groups.txt with `M[][64]` / `LOW[][64]`, since
+    groups can now have up to 64 alternates; the layout generators' candidate buffer was raised to 200000 for the same reason)
   When resuming, recreate that layout (copy files, compile into `ac/`) or adjust the paths.
 
 ### Build commands (as used)
@@ -83,6 +87,7 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
 
 ## Pipeline (current best)
 
+0. **Theme config:** `groups.txt` (copy to `ac/groups27.txt`), and regenerate `groups_real.h` after any change.
 1. **Layout** (place the theme words): `scripts/laygen.py STRATEGY SEED`. Use seed `0` for the real theme; 1..6 are benchmark themes.
    - It runs the annealing layout generator with periodic restarts (default 40s runs inside a 120s or `BUDGET` budget).
      Every improved layout snapshot is checked with `lharness.evaluate`:

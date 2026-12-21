@@ -1,0 +1,32 @@
+const char* M[][64]={
+{"stockingstuffers","stocking",0},
+{"bluestripes","bluestrokes","bluetracks","bluestreak","bluebands","bluestriations","blueveins","bluegrooves","bluechannels","azulstripes","azulstrokes","azultracks","azulstreak","azulbands","azulstriations","azulveins","azulgrooves","azulchannels","cobaltstripes","cobaltstrokes","cobalttracks","cobaltstreak","cobaltbands","cobaltstriations","cobaltveins","cobaltgrooves","cobaltchannels","indigostripes","indigostrokes","indigotracks","indigostreak","indigobands","indigostriations","indigoveins","indigogrooves","indigochannels","navystripes","navystrokes","navytracks","navystreak","navybands","navystriations","navyveins","navygrooves","navychannels","sapphirestripes","sapphirestrokes","sapphiretracks","sapphirestreak","sapphirebands","sapphirestriations","sapphireveins","sapphiregrooves","sapphirechannels",0},
+{"goldlines","goldenlines","aurumlines","goldhexes","goldstrokes","goldgeometry",0},
+{"solidgold","puregold","unmixedgold","solidgolden","solidaurum","pureaurum","allgold",0},
+{"blueferns","navyferns","navyflora","bluefronds","navyfronds","blueleaves","navyleaves","blueplants","navyplants","blueflora","bluefern","navyfern",0},
+{"telescope","telescopic","spyglass","optics","scope",0},
+{"exit","game","escape",0},
+{"dandelion","chocolates","confections","caramels","truffles",0},
+{"embroidery","embroider","needlework","needlepoint",0},
+{"stickerbook","stickers","stickerscenes",0},
+{"carve","carving","whittling","whittle","chisels","knives","carvingtools","carvingknives",0},
+{"headset","gamingheadset","microphone","gamingmic","headphones",0},
+{"diamond","diamondart","gemart","gemcoasters",0},
+{"needlepunch","punchneedle","tufting",0},
+{"sakura","train","trainpuzzle","cherrytree","cherryblossom","blossom","jtrain","japanesetrain","cherrypuzzle",0},
+{"greenhouse","plantshop","woodpuzzle","threedpuzzle","woodenpuzzle","hothouse",0},
+{"booknook","bookpuzzle","woodnook","puzzlenook","nookpuzzle",0},
+{"clothing","halara","clothes","cuteclothing","cuteclothes","apparel","attire","outfits",0},
+{"hedgehog","hedge",0},
+{"steamers","steam","showersteam","steamy",0},
+{"wafers","cookies","wafer","piroulines",0},
+{"tractor","metalpuzzle","metal","farming","farmpuzzle",0},
+{"stitch","crossstitch","stitchery",0},
+{"adhesives","stickies",0},
+{"felt","felted","felting","feltneedle","feltneedling","tufting",0},
+{"bookshelf","shelf","cubbies","cubes","cubicles",0},
+{"treadmill","walkingpad","runningpad","pad",0},
+};
+const char* LOW[][64]={
+};
+int NG=27, NL=0;

@@ -1,11 +1,11 @@
 must stockingstuffers stocking
-must bluestripes
+must bluestripes bluestrokes bluetracks bluestreak bluebands bluestriations blueveins bluegrooves bluechannels azulstripes azulstrokes azultracks azulstreak azulbands azulstriations azulveins azulgrooves azulchannels cobaltstripes cobaltstrokes cobalttracks cobaltstreak cobaltbands cobaltstriations cobaltveins cobaltgrooves cobaltchannels indigostripes indigostrokes indigotracks indigostreak indigobands indigostriations indigoveins indigogrooves indigochannels navystripes navystrokes navytracks navystreak navybands navystriations navyveins navygrooves navychannels sapphirestripes sapphirestrokes sapphiretracks sapphirestreak sapphirebands sapphirestriations sapphireveins sapphiregrooves sapphirechannels
 must goldlines goldenlines aurumlines goldhexes goldstrokes goldgeometry
 must solidgold puregold unmixedgold solidgolden solidaurum pureaurum allgold
 must blueferns navyferns navyflora bluefronds navyfronds blueleaves navyleaves blueplants navyplants blueflora bluefern navyfern
 must telescope telescopic spyglass optics scope
 must exit game escape
-must dandelion
+must dandelion chocolates confections caramels truffles
 must embroidery embroider needlework needlepoint
 must stickerbook stickers stickerscenes
 must carve carving whittling whittle chisels knives carvingtools carvingknives
