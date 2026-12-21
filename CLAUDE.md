@@ -232,6 +232,13 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      The remaining slots are in the lower-left (column 2/3 downs from row 10, plus a row-19 across).
    - patac6 was the step that worked here (5 → 3 in 4 min); longer patac6 runs with more seeds are the obvious next try.
 
+19. **Longer patac6 on the 23×23 best** (`scripts/p6round.sh PREFIX START SEED SECS TAG`, `p6roundT.sh` takes env TEMP; GN/TB env):
+   - Round 1 (5 min, from the 3-slot patterns, seeds 51/52): no gain on either layout.
+   - Round 2 (5 min): layout 4_1 **restarted from its earlier 5-slot pattern** with seed 61 → **0 dead / 2 wiped-out slots**, 413 white
+     (`examples/g23_4_1_pattern_dead0_wipe2.txt`). Layout 5_2 at TEMP=8 from 3 slots: no gain.
+   - Lesson: **diverse restarts beat longer runs from the same state**. Next: many short restarts (different seeds, from the 5-slot and
+     2-slot patterns) on layout 4_1.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
