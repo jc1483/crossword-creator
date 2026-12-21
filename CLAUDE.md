@@ -179,6 +179,13 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    Fill check (`scripts/realrun.sh`): the 2.07 and 1.90 layouts had no word-feasible start in 10s; a 1.82 one reached 0 dead / 9 wiped-out
    slots, the same as before. **Higher layscore isn't translating into fewer wiped-out slots**, so layscore is a weak guide at the top end.
 
+13. **Fill-attempt ranking + more layouts** (`bench/layouts/real_v5/`; `scripts/pool.py` collects distinct passing layouts with score > 1,
+   `scripts/rankfill.sh` = 10s `exact_pat2` start + 30s patac6, scored by pateval; `rank_all.txt` is the combined ranking):
+   - Existing 34 layouts: 9 had a start (all from the 1.76 family); best 9 wiped-out slots (S5F_0_9_32, S7b_0_2_2).
+   - New elite-seeded runs (S7c from S0F 1.71, S7d from S7b 1.70, S7e from S7d 2.065; 2 rounds of 5 min): **43 new distinct
+     layouts above 1**, best score 2.085. 21 of 43 had a start, but the best reached 14 wiped-out slots; the 2.0+ ones got 21–27.
+   - Layscore does not predict fill-attempt results; the 1.76 family is still the closest. No fills.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

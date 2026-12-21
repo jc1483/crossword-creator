@@ -1,0 +1,43 @@
+2.085 /tmp/lg_lbench_S7e_0r6_7_1 struct 0 conn 1 dead 2 wipeouts 23 white 345
+2.065 /tmp/lg_lbench_S7e_0r6_1_0 struct 0 conn 1 dead 2 wipeouts 23 white 344
+2.06 /tmp/lg_lbench_S7d_0r6_7_4 struct 0 conn 1 dead 2 wipeouts 21 white 347
+2.009 /tmp/lg_lbench_S7e_0r6_7_4 struct 0 conn 1 dead 3 wipeouts 27 white 344
+2.009 /tmp/lg_lbench_S7e_0r6_7_3 struct 0 conn 1 dead 2 wipeouts 22 white 350
+1.799 /tmp/lg_lbench_S7e_0r6_7_2 struct 0 conn 1 dead 1 wipeouts 24 white 346
+1.789 /tmp/lg_lbench_S7d_0r6_5_3 struct 0 conn 1 dead 7 wipeouts 28 white 345
+1.735 /tmp/lg_lbench_S7d_0r6_7_5 struct 0 conn 1 dead 2 wipeouts 22 white 347
+1.722 /tmp/lg_lbench_S7c_0r5_6_0 nostart
+1.723 /tmp/lg_lbench_S7d_0r6_5_2 struct 0 conn 1 dead 7 wipeouts 28 white 352
+1.709 /tmp/lg_lbench_S7d_0r5_2_6 nostart
+1.716 /tmp/lg_lbench_S7d_0r6_1_1 struct 0 conn 1 dead 2 wipeouts 24 white 347
+1.65 /tmp/lg_lbench_S7e_0r6_3_3 nostart
+1.62 /tmp/lg_lbench_S7e_0r6_3_2 nostart
+1.62 /tmp/lg_lbench_S7e_0r6_3_1 nostart
+1.67 /tmp/lg_lbench_S7d_0r5_6_4 struct 0 conn 1 dead 2 wipeouts 28 white 346
+1.619 /tmp/lg_lbench_S7e_0r6_5_2 nostart
+1.585 /tmp/lg_lbench_S7d_0r5_3_6 nostart
+1.55 /tmp/lg_lbench_S7e_0r6_2_6 nostart
+1.533 /tmp/lg_lbench_S7c_0r5_6_2 nostart
+1.52 /tmp/lg_lbench_S7d_0r5_6_3 struct 0 conn 1 dead 2 wipeouts 27 white 345
+1.505 /tmp/lg_lbench_S7d_0r6_1_2 struct 0 conn 1 dead 2 wipeouts 23 white 345
+1.475 /tmp/lg_lbench_S7e_0r6_1_3 nostart
+1.475 /tmp/lg_lbench_S7e_0r6_1_2 nostart
+1.457 /tmp/lg_lbench_S7d_0r6_3_1 nostart
+1.44 /tmp/lg_lbench_S7e_0r6_5_1 nostart
+1.414 /tmp/lg_lbench_S7d_0r6_3_2 nostart
+1.399 /tmp/lg_lbench_S7d_0r5_3_2 nostart
+1.359 /tmp/lg_lbench_S7d_0r5_2_7 nostart
+1.32 /tmp/lg_lbench_S7d_0r6_4_6 nostart
+1.31 /tmp/lg_lbench_S7e_0r6_1_1 nostart
+1.339 /tmp/lg_lbench_S7d_0r5_2_5 struct 0 conn 1 dead 2 wipeouts 30 white 347
+1.288 /tmp/lg_lbench_S7d_0r5_6_6 struct 0 conn 1 dead 2 wipeouts 30 white 347
+1.249 /tmp/lg_lbench_S7e_0r6_6_4 struct 0 conn 1 dead 0 wipeouts 14 white 344
+1.17 /tmp/lg_lbench_S7d_0r5_3_4 nostart
+1.134 /tmp/lg_lbench_S7e_0r6_5_3 nostart
+1.097 /tmp/lg_lbench_S7d_0r5_6_7 struct 0 conn 1 dead 2 wipeouts 30 white 345
+1.084 /tmp/lg_lbench_S7d_0r6_7_3 struct 0 conn 1 dead 2 wipeouts 22 white 346
+1.08 /tmp/lg_lbench_S7d_0r6_5_0 struct 0 conn 1 dead 0 wipeouts 14 white 344
+1.074 /tmp/lg_lbench_S7d_0r6_5_1 struct 0 conn 1 dead 2 wipeouts 31 white 344
+1.048 /tmp/lg_lbench_S7e_0r6_4_1 nostart
+1.044 /tmp/lg_lbench_S7d_0r6_2_3 nostart
+1.074 /tmp/lg_lbench_S7d_0r5_4_3 struct 0 conn 1 dead 2 wipeouts 27 white 347

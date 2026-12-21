@@ -45,7 +45,7 @@ if __name__=='__main__':
         hdr='const char* M[][24]={\n'+''.join('{"%s",0},\n'%w for w in words)+'};\nconst char* LOW[][24]={{"zzzdummy",0}};\nint NG=%d, NL=0;\n'%len(words)
         open(f'{d}/groups.h','w').write(open('groups_real.h').read() if real else hdr)
         global GROUPS; GROUPS=groups if real else None
-        flags={'S0F':'lay14.c','S5F':'lay15.c -DXSW=20 -lm','S6F':'lay16.c -DXSW=20 -lm','S7a':'lay17.c -DXSW=20 -lm','S7b':'lay17.c -DXSW=20 -lm'}[strat]
+        flags=(lambda d: d.get(strat,'lay17.c -DXSW=20 -lm'))({'S0F':'lay14.c','S5F':'lay15.c -DXSW=20 -lm','S6F':'lay16.c -DXSW=20 -lm','S7a':'lay17.c -DXSW=20 -lm','S7b':'lay17.c -DXSW=20 -lm'})
         if strat=='S6F':
             import band2, random
             T=[([1,4,7,10,13,16,19],[2,6,10,14,18]),([2,6,10,14,18],[1,4,7,10,13,16,19]),([1,4,7,10,13,16,19],[1,4,7,10,13,16,19])]
