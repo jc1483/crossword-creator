@@ -199,6 +199,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      the lowest probe cost. Test (5 min each, S7b/S7d elites): 23 of 29 probed layouts had a start (vs about 40% before), best probe
      cost 10. Still not better than S5F_0_9_32 (probe cost 9).
 
+15. **New layout families** (`bench/layouts/real_v7/`): the generators now take an edge-need penalty (`-DEDW=30`;
+   `src/layout_edge.c` = lay14e → strategy `S0E`, `src/layout_fillopt_edge.c` = lay15e → `S5E`, `src/layout_elite_edge.c` = lay17e → elite `S8a`/`S8b`).
+   `laygen.py` also accepts `RUN_S` (seconds per restart).
+   - Fresh runs with `PROBE=1` (5 min each): 7 of 10 restarts had a layout with a start. New families: S5E restart 1 (probe cost 12),
+     S0E restart 4 (14), S5E restart 5 (16). v2 scores rose to about −15 to −25, but the probe cost did not follow closely.
+   - Elite refinement (5 min each): S8b (from S0E_0r8_4_29) reached **probe cost 8, and 0 dead / 8 wiped-out slots in the 40s attempt**.
+     That is a new best family, slightly better than the 1.76 family (9). Files: `examples/real_v7_newfamily_*`.
+     S8a (from S5E_0r8_1_15) got 23. It probed only 3 snapshots because v2 jumped early; consider a larger `PROBE_MARGIN` with EDW runs.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
