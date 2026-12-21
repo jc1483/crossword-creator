@@ -5,7 +5,7 @@ sys.path.insert(0,'.')
 import layscore
 layscore.load('xw6.txt')
 XW6=set(open('xw6.txt').read().split())
-TB=97
+TB=int(os.environ.get('TB','97'))
 def runs_of(g):
     N=len(g); out=[]
     for d in (0,1):

@@ -10,10 +10,10 @@ P0, PAT0, OUT, BUDGET = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]
 PER = int(sys.argv[5]) if len(sys.argv) > 5 else 15
 R = int(sys.argv[6]) if len(sys.argv) > 6 else 3
 MAXC = int(sys.argv[7]) if len(sys.argv) > 7 else 12
-N = 21
+N = int(os.environ.get('GN', '21')); TB = int(os.environ.get('TB', '97')); MINW = -(-78 * N * N // 100)
 GROUPS = [l.split()[1:] for l in open('ac/groups27.txt') if l.strip()]
 XW6 = lharness.XW6
-rowre = re.compile(r'^([A-Z_.#?] ){20}[A-Z_.#?] ?$')
+rowre = re.compile(r'^([A-Z_.#?] ){%d}[A-Z_.#?] ?$' % (N - 1))
 
 def cells(w, r, c, d): return [(r + d * i, c + (1 - d) * i) for i in range(len(w))]
 
@@ -99,7 +99,7 @@ def try_cand(args):
     _, w, a, pos, new, g, changed = cand
     pre = f'/tmp/ts_{os.getpid()}_{idx}'
     lharness.write_layout(g, pre)
-    o = subprocess.run(f'timeout 1 ac/exact4 {pre}g.txt {pre}_theme.txt {pre}_dict.txt 97 5 300000 100000 1 23',
+    o = subprocess.run(f'timeout 1 ac/exact4 {pre}g.txt {pre}_theme.txt {pre}_dict.txt {TB} 5 300000 100000 1 23',
                        shell=True, capture_output=True, text=True).stdout
     if 'INFEASIBLE' in o: return None, f'{w}->{a} {pos}: provably impossible'
     P = [l.split() for l in open(pat) if l.strip()][:N]
@@ -113,7 +113,7 @@ def try_cand(args):
             else: row.append('#' if P[x][y] in '.#' else '_')
         st.append(row)
     open(pre + '_state.txt', 'w').write('\n'.join(' '.join(r) for r in st) + '\n')
-    o = subprocess.run(f'timeout {PER} ac/lnsrepair {pre}g.txt {pre}_theme.txt {pre}_dict.txt 97 20 300000 1000000 {idx} {pre}_state.txt 1000',
+    o = subprocess.run(f'timeout {PER} ac/lnsrepair {pre}g.txt {pre}_theme.txt {pre}_dict.txt {TB} 20 300000 1000000 {idx} {pre}_state.txt 1000',
                        shell=True, capture_output=True, text=True).stdout.split('\n')
     if any(l.startswith('SOLVED') for l in o):
         open(pre + '_SOLVED.txt', 'w').write('\n'.join(o)); return (0, pre, pre + '_SOLVED.txt'), f'{w}->{a} {pos}: SOLVED'
@@ -130,7 +130,7 @@ def try_cand(args):
             sc2, _ = pateval(pre, pre + '_rep.txt')
             if sc2 and sc2[3] < sc[3]:
                 os.system(f'cp {pre}_rep.txt {pre}_pat.txt'); sc = sc2; msg += f' -> after repair {sc[3]}'
-    if sc[0] == 0 and sc[1] == 1 and sc[2] == 0 and sc[4] >= 344 and sc[3] < cur: return (sc[3], pre, pre + '_pat.txt'), msg
+    if sc[0] == 0 and sc[1] == 1 and sc[2] == 0 and sc[4] >= MINW and sc[3] < cur: return (sc[3], pre, pre + '_pat.txt'), msg
     return None, msg
 
 cur_pre, cur_pat = P0, PAT0

@@ -222,6 +222,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      because crossing theme words pin its letters). Results: WOODNOOK 9, BLUEFERN 10, SOLIDGOLD 11, the rest no pattern / impossible.
      After 75s of repair each: 8, 9, 9. **No swap beats 7.**
 
+18. **23×23 trial** (user asked 2026-12-21; 78% → at most 116 black squares, at least 413 white). All drivers take env `GN` (grid size) and `TB`
+   (black budget): `GN=23 TB=116`. `lnsdrive.py` now uses per-process temp files, so it can run in parallel. Data: `bench/layouts/g23/`.
+   - Fresh S0E/S5E with PROBE (5 min each): best probe cost 10 / 11. Elite refinement (5 min, S8a from S5E_0g23_5_75, S8b from S0E_0g23_1_55):
+     best probe cost **6** (S8a_0g23r_4_1), and 7, 7.
+   - 40s fill attempt: S8a_0g23r_4_1 and 5_2 → 0 dead / **5** wiped-out slots. patac6 for 4 min → **0 dead / 3 wiped-out slots** on both
+     (413 / 414 white = 78.1% / 78.3%, every letter crossed). `examples/g23_*`. **Best result so far by a wide margin.**
+   - lnsdrive (200s, radius 4): no gain. themeswap with SWAP_REPAIR=60 (360s): no gain (BLUEBANDS and CUBES swaps tie at 3).
+     The remaining slots are in the lower-left (column 2/3 downs from row 10, plus a row-19 across).
+   - patac6 was the step that worked here (5 → 3 in 4 min); longer patac6 runs with more seeds are the obvious next try.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

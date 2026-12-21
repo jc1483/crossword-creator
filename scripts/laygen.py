@@ -12,7 +12,7 @@ def snapshots(txt,N):
         grid=[l.split() for l in lines[i+1:i+1+N+60] if pat.match(l)][:N]
         if len(grid)==N: out.append([[None if ch=='.' else ch.lower() for ch in row] for row in grid])
     return out
-def run(binary,words,tag,budget=120,run_s=int(os.environ.get('RUN_S','40')),max_eval=5,N=21,seed0=1):
+def run(binary,words,tag,budget=120,run_s=int(os.environ.get('RUN_S','40')),max_eval=5,N=int(os.environ.get('GN','21')),seed0=1):
     t0=time.time(); best=None; log=[]; k=0
     while time.time()-t0<budget-5:
         k+=1; rs=min(run_s,budget-(time.time()-t0))
@@ -63,7 +63,7 @@ if __name__=='__main__':
             open(f'{d}/seed.txt','w').write('\n'.join(f'{w} {r} {c} {dd}' for w,r,c,dd in bestp)+'\n')
 
         src=flags.split()[0]; extra=' '.join(flags.split()[1:])
-        subprocess.run(f'gcc -O3 -march=native -DN=21 -DCRW=8 -DSWW=60 -DXMIN=0 -DXW=0 -DCONNREQ=0 -DGROUPS_H=\'"{d}/groups.h"\' -o {d}/lay {src} {extra}',shell=True)
+        subprocess.run(f'gcc -O3 -march=native -DN={os.environ.get('GN','21')} -DCRW=8 -DSWW=60 -DXMIN=0 -DXW=0 -DCONNREQ=0 -DGROUPS_H=\'"{d}/groups.h"\' -o {d}/lay {src} {extra}',shell=True)
         binary=f'env SEEDFILE={d}/seed.txt {d}/lay' if strat=='S6F' else (f'env NOFIX=1 SEEDFILE='+os.environ['ELITE_'+strat]+f' {d}/lay' if strat[:2] in ('S7','S8') else f'{d}/lay')
         best,log=run(binary,words,d.replace('/','_')+os.environ.get('TAGSUF',''),budget=int(os.environ.get('BUDGET','120')),seed0=seed)
         return {'strategy':strat,'seed':seed,'best':best,'evaluated':log}
