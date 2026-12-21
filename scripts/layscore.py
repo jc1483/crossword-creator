@@ -70,12 +70,24 @@ def features(gridfile,themefile):
                 for k in (2,3):
                     if letter(r-dr*k,c-dc*k): near+=1
                     if letter(r+dr*k,c+dc*k): near+=1
+    # v2: theme letters that still need a crossing word and sit within 2 squares of the edge in that direction
+    edge_need=0
+    for r in range(N):
+        for c in range(N):
+            if not fx[r][c]: continue
+            for dr,dc in ((0,1),(1,0)):
+                if letter(r-dr,c-dc) or letter(r+dr,c+dc): continue
+                if (dr==1 and (r<=1 or r>=N-2)) or (dc==1 and (c<=1 or c>=N-2)): edge_need+=1
     supports.sort()
     f=dict(N=N,density=round(letters/(N*N),3),caps=len(cap),sandwich=sandw,crowd=near,
            cross_min=round(supports[0],2) if supports else 0, cross_p10=round(supports[len(supports)//10],2) if supports else 0,
            cross_mean=round(sum(supports)/len(supports),2) if supports else 0, weak_letters=sum(1 for s in supports if s<2.0))
     # combined score (higher = more fillable)
-    f['score']=round(f['cross_mean']+0.5*f['cross_p10']-0.15*f['weak_letters']-0.02*f['sandwich']-0.005*f['crowd']-3.0*max(0,f['density']-0.30),3)
+    f['edge_need']=edge_need
+    f['score_v1']=round(f['cross_mean']+0.5*f['cross_p10']-0.15*f['weak_letters']-0.02*f['sandwich']-0.005*f['crowd']-3.0*max(0,f['density']-0.30),3)
+    # v2 (2026-12-21): refit on 77 real-theme layouts against actual fill attempts (leave-one-family-out validated):
+    # Spearman with fill outcome 0.11 -> 0.43, AUC for getting a word-feasible start 0.54 -> 0.70
+    f['score']=round(f['score_v1']-0.94*edge_need-2.08*sandw,3)
     return f
 if __name__=='__main__':
     load(sys.argv[1])

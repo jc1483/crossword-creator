@@ -10,7 +10,7 @@ for f,tag in src.items():
     for l in lines:
         if not l.strip(): continue
         for e in json.loads(l)['evaluated']:
-            if len(e)==5 and e[3]=='pass' and e[2]>1:
+            if len(e)>=5 and e[3]=='pass' and e[2]>1:
                 p=f'/tmp/lg_{tag}_{e[0]}_{e[1]}'
                 try: h=hashlib.md5(''.join(sorted(open(p+'_theme.txt').read().split('\n'))).encode()).hexdigest()
                 except: continue

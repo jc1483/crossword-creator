@@ -27,9 +27,14 @@ def run(binary,words,tag,budget=120,run_s=40,max_eval=5,N=21,seed0=1):
                 present={e.split()[0] for e in open(f'/tmp/lg_{tag}_{k}_{j}_theme.txt') if e.strip()}
                 if not all(any(w in present for w in g) for g in GROUPS): continue
             elif r['placed']<len(words): continue
-            log.append((k,j,r['score'],r['m0'],r['struct']))
-            if r['m0']=='pass' and r['struct']!='impossible' and (best is None or r['score']>best[0]):
-                best=(r['score'],k,j); os.system(f'cp /tmp/lg_{tag}_{k}_{j}g.txt {tag}_bestg.txt; cp /tmp/lg_{tag}_{k}_{j}_theme.txt {tag}_best_theme.txt')
+            pc=None
+            if os.environ.get('PROBE') and r['m0']=='pass' and r['struct']!='impossible' and (best is None or r['score']>=best[0]-float(os.environ.get('PROBE_MARGIN','3'))):
+                po=subprocess.run(f'./probe.sh /tmp/lg_{tag}_{k}_{j}',shell=True,capture_output=True,text=True).stdout.split()
+                pc=int(po[8])+5*int(po[6]) if len(po)>8 and po[1]=='struct' else 999   # fill-probe cost (lower is better; 999 = no start)
+            log.append((k,j,r['score'],r['m0'],r['struct'],pc))
+            key=(-(pc if pc is not None else 1000),r['score'])
+            if r['m0']=='pass' and r['struct']!='impossible' and (best is None or key>best[3]):
+                best=(r['score'],k,j,key); os.system(f'cp /tmp/lg_{tag}_{k}_{j}g.txt {tag}_bestg.txt; cp /tmp/lg_{tag}_{k}_{j}_theme.txt {tag}_best_theme.txt')
     return best,log
 if __name__=='__main__':
     import bench

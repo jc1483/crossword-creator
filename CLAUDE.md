@@ -186,6 +186,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      layouts above 1**, best score 2.085. 21 of 43 had a start, but the best reached 14 wiped-out slots; the 2.0+ ones got 21–27.
    - Layscore does not predict fill-attempt results; the 1.76 family is still the closest. No fills.
 
+14. **Layout score v2 + fill probe** (`bench/lsdata.py`, `bench/lsfeat2.py`, `bench/lsfit.py`; data in `bench/layouts/real_v6/`):
+   - Target: actual fill attempt on 77 layouts (no start = worst; else wiped-out slots + 5 × dead squares). Validation leaves out
+     whole layout families. Old score: Spearman 0.11, AUC (gets a start) 0.54.
+   - Best new signal: **edge_need**, the number of theme letters still needing a crossing within 2 squares of the edge in that direction.
+     Density and long words matter once a start exists.
+   - **`layscore.py` `score` is now v2** = v1 − 0.94·edge_need − 2.08·sandwich (v1 kept as `score_v1`). Held-out: Spearman 0.43, AUC 0.70.
+     **New scale:** v2 values are around −35 to −55, so the old "score above 1" threshold no longer applies.
+   - **Fill probe** (`scripts/probe.sh`: 2s `exact_pat2` + 8s patac6, about 10s): finds starts on exactly the same 30 layouts as the 10s search
+     and ranks like the 40s attempt (Spearman 0.95 among layouts with a start). It is the reliable ranker; v2 is the cheap pre-filter.
+   - `laygen.py` with `PROBE=1` probes passing snapshots within `PROBE_MARGIN` (default 3) of the best v2 score and keeps the layout with
+     the lowest probe cost. Test (5 min each, S7b/S7d elites): 23 of 29 probed layouts had a start (vs about 40% before), best probe
+     cost 10. Still not better than S5F_0_9_32 (probe cost 9).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
