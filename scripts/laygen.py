@@ -45,7 +45,7 @@ if __name__=='__main__':
         hdr='const char* M[][24]={\n'+''.join('{"%s",0},\n'%w for w in words)+'};\nconst char* LOW[][24]={{"zzzdummy",0}};\nint NG=%d, NL=0;\n'%len(words)
         open(f'{d}/groups.h','w').write(open('groups_real.h').read() if real else hdr)
         global GROUPS; GROUPS=groups if real else None
-        flags={'S0F':'lay14.c','S5F':'lay15.c -DXSW=20 -lm','S6F':'lay16.c -DXSW=20 -lm'}[strat]
+        flags={'S0F':'lay14.c','S5F':'lay15.c -DXSW=20 -lm','S6F':'lay16.c -DXSW=20 -lm','S7a':'lay17.c -DXSW=20 -lm','S7b':'lay17.c -DXSW=20 -lm'}[strat]
         if strat=='S6F':
             import band2, random
             T=[([1,4,7,10,13,16,19],[2,6,10,14,18]),([2,6,10,14,18],[1,4,7,10,13,16,19]),([1,4,7,10,13,16,19],[1,4,7,10,13,16,19])]
@@ -59,7 +59,7 @@ if __name__=='__main__':
 
         src=flags.split()[0]; extra=' '.join(flags.split()[1:])
         subprocess.run(f'gcc -O3 -march=native -DN=21 -DCRW=8 -DSWW=60 -DXMIN=0 -DXW=0 -DCONNREQ=0 -DGROUPS_H=\'"{d}/groups.h"\' -o {d}/lay {src} {extra}',shell=True)
-        binary=f'env SEEDFILE={d}/seed.txt {d}/lay' if strat=='S6F' else f'{d}/lay'
+        binary=f'env SEEDFILE={d}/seed.txt {d}/lay' if strat=='S6F' else (f'env NOFIX=1 SEEDFILE='+os.environ['ELITE_'+strat]+f' {d}/lay' if strat.startswith('S7') else f'{d}/lay')
         best,log=run(binary,words,d.replace('/','_')+os.environ.get('TAGSUF',''),budget=int(os.environ.get('BUDGET','120')),seed0=seed)
         return {'strategy':strat,'seed':seed,'best':best,'evaluated':log}
     with ThreadPoolExecutor(2) as ex:

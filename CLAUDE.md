@@ -173,6 +173,12 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    S0F 27 of 35 passing, best 0.61; S5F 9 of 35 passing, best -0.64. Nothing beat the 2.00 from run 10. Scores vary a lot
    between seeds, so high scorers are rare (2.00 and 1.76 both came from one S5F restart, run 9).
 
+12. **Elite-seeded layout search** (`src/layout_elite.c` = lay17, strategies `S7a`/`S7b` in `laygen.py`; each restart starts from an
+   elite layout via `NOFIX=1 SEEDFILE=` / env `ELITE_S7a`, words free to move; 5 min each; `bench/layouts/real_v4/`):
+   2.00 → 2.07 and 1.76 → 1.90. Later snapshots drift lower (the generator's internal score ≠ layscore).
+   Fill check (`scripts/realrun.sh`): the 2.07 and 1.90 layouts had no word-feasible start in 10s; a 1.82 one reached 0 dead / 9 wiped-out
+   slots, the same as before. **Higher layscore isn't translating into fewer wiped-out slots**, so layscore is a weak guide at the top end.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
