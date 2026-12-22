@@ -1,0 +1,23 @@
+# Layout #1434 from user export 2026-12-22 15:06; 21x21, 327 white (74.1%), every letter crossed, all fill words scored 50+.
+# Found by patac6 with the clean-pattern fill check (1 s solve per clean state), 60 s from the unfillable 0/0 pattern, seed 11.
+W I F E . . T H E N . . . R S S . . . . . 
+A R O D . S E E P A S T . A A H . . . . . 
+F E L T . T R A I N P U Z Z L E . T W A . 
+E L K . L I N T . . A F O O T . B A H T . 
+R E D H O T . S A N . T O R . . E X I T . 
+. S U M A C . . D O R I S . P L A I T . . 
+. S O O T H E . H A H N . T R O U . T M C 
+. . . . H E D G E H O G . R I O T . L E A 
+M C S . E R I E S . . . C E O . S H E L F 
+L A C Y . Y E T I . H A L A R A . E S T E 
+S T E A M . . . V O I C E D . T H E . . . 
+. A N Y A . E X E R T S . M I L E . P H D 
+A C E . C O M E S A S . . I K E A . L O U 
+M O B S . N B D . L U G . L E A D . A T L 
+E M O H A I R . . S P Y G L A S S . N H L 
+. B O O K N O O K . O R E . S T E . E O E 
+. . K O A . I P O . N O M E . . T I T U S 
+. . . . . . D A D S . . A W E . . T E S T 
+. . D A N D E L I O N . R E L E A S E E . 
+. . U P F O R S A L E . T R A C T O R . . 
+. . A R C H . . K O S . . S L O A N . . . 

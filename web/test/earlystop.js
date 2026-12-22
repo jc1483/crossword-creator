@@ -1,4 +1,5 @@
-// Checks that a layout stage with stopOnClean ends soon after a clean pattern appears and cancels its jobs.
+// Checks early stop: a 0/0 target needs a real fill (a clean pattern alone, or one proven unfillable, does not stop the stage);
+// a 0 dead / 2 failing target stops soon after such a pattern appears and cancels the stage's jobs.
 const { Worker } = require('worker_threads'); const fs = require('fs'); const E = require('../js/engine.js');
 const N = 23, TB = 116, minWhite = 413;
 const wl = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'utf8'));
@@ -11,11 +12,14 @@ const pool = new E.Pool(2, makeWorker, mods, { 'xw.txt': enc.encode(words.join('
 const t0 = Date.now();
 const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words), layscore: new E.LayScore(words), log: m => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${m}`) });
 (async () => {
-  // pretend a clean pattern appears 25 s into a 3-minute stage
-  setTimeout(() => { eng.layouts.push({ id: 999, family: 'fake', g: [], ents: [], patterns: [], best: { dead: 0, wipe: 0, wipes: [] }, score: 0 }); console.log('injected clean pattern at', ((Date.now() - t0) / 1000).toFixed(0), 's'); }, 25000);
-  await eng.layoutStage({ minutes: 3, stopOnClean: true });
-  console.log('stage ended at', ((Date.now() - t0) / 1000).toFixed(1), 's; busy workers', pool.busy, 'queued', pool.queue.length);
-  const r = await eng.eliteStage({ minutes: 1, stopOnClean: true });
+  const unsat = { dead: 0, wipe: 0, wipes: [], fill: 'unsat' }, two = { dead: 0, wipe: 2, wipes: [] };
+  eng.layouts.push({ id: 998, family: 'fake0', g: [], ents: [], patterns: [unsat], best: unsat, score: 0 });
+  console.log('0/0 target, only an unfillable clean pattern:', eng.hasClean(0, 0), '| 0/2 target:', eng.hasClean(0, 2), '(both should be false)');
+  setTimeout(() => { eng.layouts.push({ id: 999, family: 'fake', g: [], ents: [], patterns: [two], best: two, score: 0 }); console.log('injected a 0 dead / 2 failing pattern at', ((Date.now() - t0) / 1000).toFixed(0), 's'); }, 25000);
+  await eng.layoutStage({ minutes: 1.5, stopAt: { dead: 0, wipe: 2 } });
+  console.log('stage ended at', ((Date.now() - t0) / 1000).toFixed(1), 's (expected about 26 s); busy workers', pool.busy, 'queued', pool.queue.length);
+  console.log('0/0 target now:', eng.hasClean(0, 0), '(false: no fill yet)');
+  const r = await eng.eliteStage({ minutes: 1, stopAt: { dead: 0, wipe: 2 } });
   console.log('elite stage:', JSON.stringify(r));
   pool.stop(); process.exit(0);
 })();

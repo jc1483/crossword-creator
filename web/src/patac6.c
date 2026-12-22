@@ -74,6 +74,15 @@ void dumpbest(){
  fflush(stdout); }
 void onterm(int sig){ dumpbest(); _exit(0); }
 static double fl_slack=0;
+// fill results for clean patterns (0 dead, 0 failing): 1 solved, 2 proven unfillable, 3 timed out. A clean pattern that cannot be
+// filled is penalised like UNSATP failing slots so the search moves on instead of sitting on it (two user patterns were 0/0 but unfillable).
+#define MH (1<<16)
+static uint64_t mk[MH]; static unsigned char mv[MH]; static long n_unsat=0,n_tout=0,n_solved=0;
+static uint64_t blkhash(){ uint64_t h=1469598103934665603ULL; for(int k=0;k<nf;k++){ h^=(uint64_t)blk[fr[k][0]][fr[k][1]]+1+k*3ULL; h*=1099511628211ULL; } return h|1; }
+static int memo_get(uint64_t h){ unsigned i=(unsigned)(h&(MH-1)); while(mk[i]){ if(mk[i]==h) return mv[i]; i=(i+1)&(MH-1);} return 0; }
+static void memo_put(uint64_t h,int v){ static int used=0; if(used>MH/2){ memset(mk,0,sizeof mk); used=0; } unsigned i=(unsigned)(h&(MH-1)); while(mk[i]&&mk[i]!=h) i=(i+1)&(MH-1); if(!mk[i]) used++; mk[i]=h; mv[i]=(unsigned char)v; }
+static double envd(const char*k,double d){ const char*v=getenv(k); return v?atof(v):d; }
+static double slack_now(double w){ double sl_=0; for(int s=0;s<ns;s++) sl_+=log10(1.0+cnt[s]); return sl_*w; }
 #define EVALF(dd,ww) ((dd)*DW + ((dd)?99:(ww))*WP - ((dd)?0:fl_slack))
 
 // ---------------- FLIP mode: steepest-descent black-square flipping around the failing slots ----------------
@@ -89,7 +98,8 @@ static int st_eval(int*dd,int*ww){ // full evaluation of blk; returns 1 if valid
  int w=ac_deadcount(); *ww=w;
  { double sl_=0; for(int s=0;s<ns;s++) sl_+=log10(1.0+cnt[s]); fl_slack=sl_*(getenv("FLIPSLACK")?atof(getenv("FLIPSLACK")):0.02); }
  if(w==0){ setup_grid(); double ls; if(root_ac(&ls)){ int L=0; for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) L+=!blk[rr][cc];
-    int res=solve(fl_solsec); fprintf(stderr,"flip: AC ok -> %s\n",res==1?"SOLVED":res<0?"timeout":"unsat");
+    uint64_t hh=blkhash(); int res, mm=memo_get(hh); if(mm) res=(mm==1?1:mm==2?0:-1); else { res=solve(fl_solsec); memo_put(hh,res==1?1:res==0?2:3); }
+    fprintf(stderr,"flip: AC ok -> %s\n",res==1?"SOLVED":res<0?"timeout":"unsat"); if(res==0){ *ww=1; n_unsat++; } else if(res<0) n_tout++;
     if(res==1&&L>fl_bestL){ fl_bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } } else *ww=1; }
  return 1; }
 static void set_focus(int R){ // cells within R of a wiped-out slot (needs ac_deadcount state from the last st_eval)
@@ -157,14 +167,14 @@ int main(int argc,char**argv){
  int dc=deadcells(); double cur=TOT(dc,nb0,structural(),connected()), best=1e18; int bestL=0;
  if(argc<=9){ fprintf(stderr,"patac6 needs a structurally valid start pattern (arg 9)\n"); return 1; }
  { int st0=structural(); if(st0||!connected()){ fprintf(stderr,"start pattern not structurally valid (struct %d)\n",st0); return 1; } }
- long rejected=0, wipeevals=0; int lastwipe=-1;
+ long rejected=0, wipeevals=0; int lastwipe=-1; double SLK=envd("ASLACK",0.02), UNSATP=envd("UNSATP",WP);
  #define EVAL(dd,wp,nb) ((dd)*DW + (wp)*WP + ((nb)>TBF?1000.0:0))
  int nbl0=0; for(int k=0;k<nf;k++) nbl0+=blk[fr[k][0]][fr[k][1]];
  int d0=deadcells(); int w0=99; if(!d0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.'); if(setup_grid()) w0=ac_deadcount(); }
  cur=EVAL(d0,d0?99:w0,nbl0); best=1e18;
  fprintf(stderr,"start: dead %d wipeouts %d blacks %d (budget %d)\n",d0,d0?-1:w0,nbl0,TBF);
  double wall_end=getenv("WALL")?now_s()+atof(getenv("WALL")):0; long itdone=0;
- if(getenv("FLIP")){ wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); dumpbest(); return 0; }
+ if(getenv("FLIP")){ wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
  for(long it=0;it<iters;it++){ itdone=it;
   if(wall_end>0 && (it&63)==0 && now_s()>wall_end) break;
   double T=T0*(1-(double)it/iters)+0.02;
@@ -174,18 +184,21 @@ int main(int argc,char**argv){
   for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
   int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
   if(nbl>TBF||structural()||!connected()){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }
-  int d2=deadcells(); int wipe=99; int acpass=0;
+  int d2=deadcells(); int wipe=99; int acpass=0; double slk=0;
   if(d2==0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
-     if(setup_grid()){ wipe=ac_deadcount(); wipeevals++; if(wipe==0){ setup_grid(); double ls; if(root_ac(&ls)) acpass=1; else wipe=1; } } }
-  double nc=EVAL(d2,wipe,nbl);
+     if(setup_grid()){ wipe=ac_deadcount(); wipeevals++; slk=slack_now(SLK); if(wipe==0){ setup_grid(); double ls; if(root_ac(&ls)) acpass=1; else wipe=1; } } }
+  double nc=EVAL(d2,wipe,nbl)-slk;
+  if(acpass){ uint64_t hh=blkhash(); int mm=memo_get(hh); int L=0; for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) L+=!blk[rr][cc];
+    if(!mm){ int res=solve(solsec); acoks++; mm=res==1?1:res==0?2:3; memo_put(hh,mm);
+      if(mm==1) n_solved++; else if(mm==2) n_unsat++; else n_tout++;
+      fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,mm==1?"SOLVED":mm==3?"timeout":"unsat",nodes);
+      if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } }
+    if(mm==2) nc+=UNSATP; else if(mm==3) nc+=UNSATP*0.5; }
   if(nc<=cur||exp((cur-nc)/T)>(double)rand()/RAND_MAX){ cur=nc; lastwipe=wipe;
-    if(acpass){ int L=0; for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) L+=!blk[rr][cc];
-      int res=solve(solsec); acoks++;
-      fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,res==1?"SOLVED":res<0?"timeout":"unsat",nodes);
-      if(res==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } }
   } else for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
+  if(bestL) break;
   if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld cost %.2f dead %d wipeouts %d blacks %d (rejected %ld)\n",it,cur,d2,wipe==99?-1:wipe,nbl,rejected);}
  }
- fprintf(stderr,"ITERS %ld\n",itdone);
+ fprintf(stderr,"ITERS %ld\n",itdone); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout);
  dumpbest();
  return 0; }

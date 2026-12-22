@@ -32,7 +32,8 @@ treadmill walkingpad runningpad pad`;
 
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopd-layout', 'stopw-layout',
-  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip', 'gen-v3'];
+  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip', 'gen-v3',
+  'ab-test', 'st-swap', 'st-fallback', 'al-notify', 'al-sound'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -195,11 +196,12 @@ function startNewSession(name) { session = { id: newId(), name: name || `Session
 function bestSummary(e) {
   if (!e) return '–'; if (e.solution) return 'Filled';
   const L = e.ranked ? e.ranked()[0] : null;
-  return L && L.best ? (L.best.wipe >= 999 ? `${L.best.dead} dead, a slot has no word` : `${L.best.dead} dead, ${L.best.wipe} failing`) : (L ? 'layouts only' : '–');
+  const fb = e.fallbacks && e.fallbacks.length ? ` (fallback fill at ${e.fallbacks[0].score}+)` : '';
+  return L && L.best ? resultText(L.best) + fb : (L ? 'layouts only' : '–');
 }
 async function saveSession(reason) {
   if (!engine || !session.id) return;
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings: getSettings(), engine: engine.toJSON(),
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings: getSettings(), engine: engine.toJSON(), clues, pzMeta,
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -209,7 +211,7 @@ async function loadSession(rec) {
   if (running) { log('Stop the run before loading another session.'); return; }
   if (engine && session.id && session.id !== rec.id) await saveSession('before switching');
   applySettings(rec.settings);
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine); render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
@@ -258,7 +260,7 @@ $('importsess').addEventListener('click', async () => {
 });
 function resetView() {
   selected = null; for (const s of STAGES) stationState(s, '', false);
-  $('rows').innerHTML = ''; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
+  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
   $('status').textContent = 'Ready'; ui();
 }
 
@@ -352,7 +354,7 @@ async function loadAssets() {
   if (window.ENGLISH_GZ_B64) ENGLISH = new Set((await new Response(new Blob([b64bytes(window.ENGLISH_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).split('\n'));
   renderFams();
   $('wlinfo').textContent = `Word list: Crossword Nexus collaborative list (MIT licence), ${WORDS.size.toLocaleString()} entries scored 30+.`;
-  log(`Engine ready in ${((performance.now() - t0) / 1000).toFixed(1)}s: 7 WebAssembly tools, ${WORDS.size.toLocaleString()} words.`);
+  log(`Engine ready in ${((performance.now() - t0) / 1000).toFixed(1)}s: ${Object.keys(MODULES).length} WebAssembly tools, ${WORDS.size.toLocaleString()} words.`);
 }
 $('wlfile').addEventListener('change', async () => {
   const f = $('wlfile').files[0]; if (!f) return;
@@ -390,7 +392,11 @@ function wordsFor(minScore) {
 }
 function newEngine(c, id, name) {
   const W = wordsFor(c.minScore);
-  engine = new Engine({ pool: null, N: c.N, TB: c.TB, minWhite: c.minWhite, groups: c.groups, wordSet: W.set, layscore: W.layscore, log, onUpdate: scheduleRender });
+  engine = new Engine({ pool: null, N: c.N, TB: c.TB, minWhite: c.minWhite, groups: c.groups, wordSet: W.set, layscore: W.layscore, log, onUpdate: scheduleRender,
+    minScore: c.minScore, dictFor: s => wordsFor(s).bytes, wordScore: WORDS, fillCheckSecs: 60,
+    onSolved: () => alertUser('Crossword filled!', 'A complete fill was found.'),
+    onFallback: fb => alertUser('Fallback fill found', `A fill with words scored ${fb.score}+ (${fb.weak.length} weak entries).`) });
+  clues = {}; pzMeta = { title: '', author: '' };
   sessKey = keyOf(c); selected = null;
   if (id) { session = { id, name }; $('sessname').value = name; }
   return engine;
@@ -410,10 +416,11 @@ async function run() {
   const W = wordsFor(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
   engine.genWeights = val('gen-v3') ? { GPW: 30, RMW: 38 } : { GPW: 0, RMW: 0 };
+  engine.ab = val('ab-test') && val('gen-v3'); engine.fallbackScores = val('st-fallback') ? [45, 40] : [];
   engine.pool = pool; engine.stopFlag = !!engine.solution; running = true; ui(); renderSessions();
   if (pendingImport) {
     if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');
-    else { const L = await engine.importLayout(pendingImport.g, pendingImport.pattern); selected = L.id; render(); }
+    else { const L = await engine.importLayout(pendingImport.g, pendingImport.pattern, pendingImport.label || 'pasted', pendingImport.ents); selected = L.id; render(); }
     pendingImport = null;
   }
   log(`Run started: ${c.N}×${c.N}, at most ${c.TB} black squares (${c.minWhite}+ white), fill words scored ${c.minScore}+, ${c.workers} workers.`);
@@ -431,22 +438,29 @@ async function run() {
       if (s === 'layout') r = await engine.layoutStage({ minutes: mins, runSecs: layoutSecs(), stopAt: stopAt('layout') });
       if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: layoutSecs(), stopAt: stopAt('elite') });
       if (s === 'full') r = await engine.fullAttempt({ topK: +val('full-k') });
-      if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip') });
+      if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip'), swap: val('st-swap') });
       stationState(s, r && r.skipped ? `Skipped: ${r.skipped}.` : `Done in ${fmt((Date.now() - start) / 1000)}. ` + stageSummary(s), false);
     }
   } catch (e) { log('Error: ' + e.message); console.error(e); }
   clearInterval(saver); clearInterval(ticker); if (pool) pool.stop(); pool = null; running = false; currentStage = null;
   log(engine.solution ? 'Finished: the crossword is filled.' : `Run finished after ${fmt((Date.now() - t0) / 1000)}.`);
+  if (!engine.solution) alertUser('Crossword run finished', `Best: ${bestSummary(engine)}.`);
   await saveSession('run ended'); render();
+}
+function resultText(b) {
+  if (!b) return '–';
+  if (b.wipe >= 999) return `${b.dead} dead, a slot has no word`;
+  const base = `${b.dead} dead, ${b.wipe} failing`;
+  return base + (b.fill === 'unsat' ? ' (no fill exists at this quality)' : b.fill === 'checking' ? ' (checking for a fill…)' : b.fill === 'unknown' ? ' (no fill found in time)' : '');
 }
 const fmt = s => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`;
 function stageSummary(s) {
   const st = engine.stats, best = engine.ranked()[0];
-  const clean = engine.hasClean() ? ' Found a pattern with 0 dead squares and 0 failing slots.' : '';
-  const fl = engine.stats.flipRuns ? `, ${engine.stats.flipRuns} flipping repairs` : '';
+  const clean = engine.solution ? ' Found a complete fill.' : '';
+  const extra = [st.freshRuns && `${st.freshRuns} fresh starts`, st.flipRuns && `${st.flipRuns} flipping repairs`, st.repairRuns && `${st.repairRuns} window repairs`, st.swapRuns && `${st.swapRuns} theme-word swaps`, st.fillChecks && `${st.fillChecks} full fill checks`].filter(Boolean).join(', ');
   if (s === 'layout' || s === 'elite') return `${st.layoutRuns} generator runs, ${st.passing} layouts kept, ${st.withStart} with a starting pattern.` + clean;
-  if (s === 'full') return best && best.best ? `Best: ${best.best.dead} dead, ${best.best.wipe} failing slots.` : 'No pattern found yet.';
-  return engine.solution ? 'Filled!' : best && best.best ? `Best: ${best.best.dead} dead, ${best.best.wipe} failing slots${fl}.` : '';
+  if (s === 'full') return best && best.best ? `Best: ${resultText(best.best)}.` : 'No pattern found yet.';
+  return engine.solution ? 'Filled!' : best && best.best ? `Best: ${resultText(best.best)}${extra ? '; ' + extra : ''}.` : '';
 }
 function statusText() {
   if (!engine) return 'Ready';
@@ -469,36 +483,337 @@ function render() {
   const ranked = engine.ranked();
   if (running && currentStage) $('s-' + currentStage).textContent = 'Running… ' + stageSummary(currentStage);
   $('rows').innerHTML = ranked.slice(0, 20).map(L => {
-    const best = L.best ? (L.best.wipe >= 999 ? `${L.best.dead} dead, a slot has no word` : `${L.best.dead} dead, ${L.best.wipe} failing`) : '–';
+    const best = L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–';
     const sol = (engine.solution && engine.solution.layout === L.id ? ' (filled)' : '') + (engine.focus === L.id ? ' (your layout, run first)' : '');
     return `<tr data-id="${L.id}" tabindex="0" aria-selected="${selected === L.id}"${selected === L.id ? ' class="sel"' : ''}><td>${L.id}</td><td>${esc(L.family)}</td><td>${best}${sol}</td><td>${L.probe ? (L.probe.cost >= 999 ? 'no start' : L.probe.cost) : '–'}</td><td>${L.score.toFixed(1)}</td><td>${L.feat ? Math.round(L.feat.density * 100) : '–'}%</td></tr>`;
   }).join('');
-  drawGrid(currentLayout());
+  drawGrid(currentLayout()); renderFallback(); renderPuzzle(); drawChart();
 }
 const currentLayout = () => engine && ((selected && engine.layouts.find(x => x.id === selected)) || (engine.solution && engine.layouts.find(x => x.id === engine.solution.layout)) || engine.ranked()[0]);
+
+// ---------------------------------------------------------------- grid view: what is shown, cursor, slot details
+let view = 'best';          // 'best' (pattern or filled grid) or 'fallback'
+let cursor = [0, 0], shown = null;    // shown: {N, cells[r][c] = {black, ch, kind}, wipes, weak, L}
+const byLen = new Map();    // word lists by length, for slot details
+function wordsOfLen(n) {
+  if (!engine) return [];
+  if (!byLen.has(engine.wordSet) ) byLen.clear(), byLen.set(engine.wordSet, new Map());
+  const m = byLen.get(engine.wordSet); if (!m.has(n)) m.set(n, [...engine.wordSet, ...engine.themeSet].filter(w => w.length === n));
+  return m.get(n);
+}
+function slotAt(cells, N, r, c, d) {   // the run through (r,c) in direction d: {r0,c0,len,pat}
+  if (cells[r][c].black) return null;
+  let a = d ? r : c; while (a > 0 && !(d ? cells[a - 1][c] : cells[r][a - 1]).black) a--;
+  let pat = '', k = a; while (k < N && !(d ? cells[k][c] : cells[r][k]).black) { const x = d ? cells[k][c] : cells[r][k]; pat += x.ch ? x.ch.toLowerCase() : '?'; k++; }
+  return { r0: d ? a : r, c0: d ? c : a, len: k - a, pat, d };
+}
+const fitCount = pat => { if (pat.length < 3) return 0; const ws = wordsOfLen(pat.length); let n = 0; for (const w of ws) { let ok = true; for (let i = 0; i < pat.length; i++) if (pat[i] !== '?' && pat[i] !== w[i]) { ok = false; break; } if (ok) n++; } return n; };
+const deadCache = new Map();
+function deadCells(cells, N, key) {   // white squares where no across word and down word agree on a letter
+  if (deadCache.has(key)) return deadCache.get(key);
+  const lettersFor = new Map(), out = new Set();
+  const slotLetters = sl => { const k = sl.d + ':' + sl.r0 + ':' + sl.c0; if (lettersFor.has(k)) return lettersFor.get(k);
+    const sets = Array.from({ length: sl.len }, () => new Set());
+    if (sl.len >= 3) for (const w of wordsOfLen(sl.len)) { let ok = true; for (let i = 0; i < sl.len; i++) if (sl.pat[i] !== '?' && sl.pat[i] !== w[i]) { ok = false; break; } if (ok) for (let i = 0; i < sl.len; i++) sets[i].add(w[i]); }
+    lettersFor.set(k, sets); return sets; };
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const x = cells[r][c]; if (x.black || x.ch) continue;
+    const A = slotAt(cells, N, r, c, 0), D = slotAt(cells, N, r, c, 1);
+    if (!A || !D || A.len < 3 || D.len < 3) { out.add(r * N + c); continue; }
+    const sa = slotLetters(A)[c - A.c0], sd = slotLetters(D)[r - D.r0];
+    let any = false; for (const ch of sa) if (sd.has(ch)) { any = true; break; }
+    if (!any) out.add(r * N + c);
+  }
+  if (deadCache.size > 50) deadCache.clear(); deadCache.set(key, out); return out;
+}
+function viewCells(L) {   // build what the grid shows for layout L
+  const N = engine.N, solved = engine.solution && engine.solution.layout === L.id;
+  const fb = view === 'fallback' && engine.fallbacks.length ? engine.fallbacks[0] : null;
+  const useFb = fb && fb.layout === L.id;
+  const P = solved ? engine.solution.grid : useFb ? fb.grid : (L.best ? L.best.pattern : null);
+  const rows = P ? P.trim().split('\n').map(r => r.trim().split(/\s+/)) : null;
+  const cells = [];
+  for (let r = 0; r < N; r++) { cells.push([]); for (let c = 0; c < N; c++) {
+    const t = L.g[r][c], p = rows ? rows[r][c] : null;
+    if (p === '.' || p === '#') { cells[r].push({ black: true }); continue; }
+    const filled = (solved || useFb) && p && /^[A-Za-z]$/.test(p);
+    cells[r].push({ black: false, ch: t ? t.toUpperCase() : (filled ? p.toUpperCase() : (p && /^[A-Z]$/.test(p) ? p : '')), kind: t && engine.themeSet.size && isThemeCell(L, r, c) ? 't' : (t ? 'lk' : '') });
+  } }
+  const wipes = (!solved && !useFb && L.best && L.best.wipes) ? L.best.wipes : [];
+  const weak = new Set(); if (useFb) for (const e of fb.weak) for (let i = 0; i < e.w.length; i++) weak.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
+  const dead = (!solved && !useFb && L.best && L.best.dead > 0) ? deadCells(cells, N, L.id + '|' + L.best.pattern) : new Set();
+  return { N, cells, wipes, weak, dead, L, solved, fb: useFb ? fb : null };
+}
+function isThemeCell(L, r, c) { return L.ents.some(e => engine.themeSet.has(e.w) && (e.d ? (c === e.c && r >= e.r && r < e.r + e.w.length) : (r === e.r && c >= e.c && c < e.c + e.w.length))); }
 function drawGrid(L) {
   const N = engine ? engine.N : +val('size'), el = $('grid');
   el.style.gridTemplateColumns = `repeat(${N},minmax(0,1fr))`;
-  if (!L) { el.innerHTML = Array(N * N).fill('<div></div>').join(''); el.setAttribute('aria-label', 'Empty grid'); return; }
-  const solved = engine.solution && engine.solution.layout === L.id;
-  const P = solved ? engine.solution.grid : (L.best ? L.best.pattern : null);
-  const rows = P ? P.trim().split('\n').map(r => r.split(' ')) : null;
-  const bad = new Set();
-  if (!solved && L.best) for (const [r, c, d, len] of L.best.wipes) for (let i = 0; i < len; i++) bad.add(d ? (r + i) * N + c : r * N + c + i);
+  if (editing) { drawEdit(); return; }
+  if (!L) { shown = null; el.innerHTML = Array(N * N).fill('<div></div>').join(''); el.setAttribute('aria-label', 'Empty grid'); return; }
+  shown = viewCells(L);
+  const bad = new Set(); for (const [r, c, d, len] of shown.wipes) for (let i = 0; i < len; i++) bad.add(d ? (r + i) * N + c : r * N + c + i);
   let h = '';
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    const t = L.g[r][c], p = rows ? rows[r][c] : null;
-    if (p === '.' || p === '#') { h += '<div class="b"></div>'; continue; }
-    const cls = [t ? 't' : '', bad.has(r * N + c) ? 'x' : ''].filter(Boolean).join(' ');
-    const ch = t ? t.toUpperCase() : (solved && p && p !== '_' ? p : '');
-    h += `<div${cls ? ` class="${cls}"` : ''}>${ch}</div>`;
+    const x = shown.cells[r][c], k = r * N + c, cur = cursor[0] === r && cursor[1] === c && document.activeElement === el ? ' cur' : '';
+    if (x.black) { h += `<div class="b${cur}" data-k="${k}"></div>`; continue; }
+    const cls = [x.kind, bad.has(k) ? 'x' : '', shown.dead.has(k) ? 'dead' : '', shown.weak.has(k) ? 'weak' : ''].filter(Boolean).join(' ') + cur;
+    h += `<div data-k="${k}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${x.ch || ''}</div>`;
   }
   el.innerHTML = h;
-  const res = solved ? 'Filled crossword' : L.best ? (L.best.wipe >= 999 ? `${L.best.dead} dead squares, and a slot with no possible word` : `${L.best.dead} dead squares, ${L.best.wipe} failing slot${L.best.wipe === 1 ? '' : 's'}`) : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
-  const white = L.best ? ` · ${L.best.white} white (${(100 * L.best.white / (N * N)).toFixed(1)}%)` : '';
+  const solved = shown.solved, fbv = shown.fb;
+  const res = solved ? 'Filled crossword' : fbv ? `Fallback fill at ${fbv.score}+ (${fbv.weak.length} entries below ${engine.minScore}, underlined)` : L.best ? resultText(L.best) + (L.best.dead ? ` (dead squares shown in red)` : '') : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
+  const wc = shown.cells.flat().filter(x => !x.black).length, white = (L.best || solved || fbv) ? ` · ${wc} white (${(100 * wc / (N * N)).toFixed(1)}%)` : '';
   $('gridcap').innerHTML = `${esc(res)}<small>Layout #${L.id} · ${esc(L.family)} · ${L.placed ? L.placed.length : ''} theme words${white}</small>`;
   el.setAttribute('aria-label', `${N} by ${N} grid, layout ${L.id}: ${res}`);
 }
+function cellInfo() {
+  const box = $('cellinfo'), [r, c] = cursor;
+  const S = editing ? editView() : shown; if (!S) { box.textContent = ''; return; }
+  const x = S.cells[r][c], where = `Row ${r + 1}, column ${c + 1}`;
+  if (x.black) { box.innerHTML = `<b>${where}</b>: black square.`; return; }
+  const parts = [];
+  for (const d of [0, 1]) {
+    const sl = slotAt(S.cells, S.N, r, c, d); if (!sl) continue;
+    const name = d ? 'Down' : 'Across', show = sl.pat.toUpperCase().replace(/\?/g, '_');
+    if (sl.len < 3) { parts.push(`${name}: ${sl.len === 1 ? 'no word (the letter is not crossed this way)' : 'only 2 squares (too short)'}`); continue; }
+    const failing = S.wipes && S.wipes.some(([a, b, dd, len]) => dd === d && (d ? (b === c && r >= a && r < a + len) : (a === r && c >= b && c < b + len)));
+    const n = sl.pat.includes('?') ? fitCount(sl.pat) : null;
+    parts.push(`${name} <b>${esc(show)}</b>${n === null ? '' : `: ${n.toLocaleString()} word${n === 1 ? '' : 's'} fit`}${failing ? ' (failing slot: no fill works with its crossings)' : ''}`);
+  }
+  const dead = S.dead && S.dead.has(r * S.N + c) ? ' Dead square: no across word and down word agree on a letter here.' : '';
+  box.innerHTML = `<b>${where}</b>: ${parts.join(' · ')}.${dead}`;
+}
+$('grid').addEventListener('mousemove', e => { const d = e.target.closest('[data-k]'); if (!d) return; const k = +d.dataset.k, N = engine ? engine.N : 0; if (!N) return; const nc = [Math.floor(k / N), k % N]; if (nc[0] !== cursor[0] || nc[1] !== cursor[1]) { cursor = nc; cellInfo(); } });
+$('grid').addEventListener('focus', () => { drawGrid(currentLayout()); cellInfo(); });
+$('grid').addEventListener('blur', () => { if (!editing) drawGrid(currentLayout()); });
+$('grid').addEventListener('click', e => {
+  const d = e.target.closest('[data-k]'); if (!d || !engine) return; const k = +d.dataset.k; cursor = [Math.floor(k / engine.N), k % engine.N];
+  if (editing) editClick(); else { $('grid').focus(); drawGrid(currentLayout()); } cellInfo();
+});
+$('grid').addEventListener('keydown', e => {
+  if (!engine) return; const N = engine.N, mv = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+  if (editing && editKey(e)) { e.preventDefault(); return; }
+  if (mv) { e.preventDefault(); cursor = [Math.max(0, Math.min(N - 1, cursor[0] + mv[0])), Math.max(0, Math.min(N - 1, cursor[1] + mv[1]))]; editing ? drawEdit() : drawGrid(currentLayout()); cellInfo(); }
+});
+
+// ---------------------------------------------------------------- fallback fill panel
+function renderFallback() {
+  const box = $('fallbackbox');
+  if (!engine || engine.solution || !engine.fallbacks.length) { box.hidden = true; if (view === 'fallback') view = 'best'; return; }
+  const fb = engine.fallbacks[0]; box.hidden = false;
+  const list = fb.weak.slice(0, 40).map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ');
+  box.innerHTML = `<b>No fill at ${engine.minScore}+ yet.</b> A fallback fill with words scored ${fb.score}+ exists on layout #${fb.layout}, with ${fb.weak.length} entries below ${engine.minScore}: ${esc(list)}${fb.weak.length > 40 ? ', …' : ''}.
+    <div class="runbar"><button class="sm" id="fbshow" aria-pressed="${view === 'fallback'}">${view === 'fallback' ? 'Show the best pattern' : 'Show the fallback fill'}</button><button class="sm" id="fbedit">Edit from the fallback fill</button></div>`;
+  $('fbshow').onclick = () => { view = view === 'fallback' ? 'best' : 'fallback'; if (view === 'fallback') selected = fb.layout; render(); };
+  $('fbedit').onclick = () => { view = 'fallback'; selected = fb.layout; startEdit(); };
+}
+
+// ---------------------------------------------------------------- alerts (browser notification, sound)
+function beep() {
+  try { const A = new (window.AudioContext || window.webkitAudioContext)(); const t = A.currentTime;
+    [[660, 0], [880, 0.18]].forEach(([f, d]) => { const o = A.createOscillator(), g = A.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.16); o.connect(g).connect(A.destination); o.start(t + d); o.stop(t + d + 0.2); });
+    setTimeout(() => A.close(), 800); } catch (e) {}
+}
+function alertUser(title, body) {
+  document.title = (title.startsWith('Crossword filled') ? '✓ ' : '• ') + 'Crossword generator';
+  if (val('al-sound')) beep();
+  if (val('al-notify') && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(title, { body }); } catch (e) {} }
+}
+window.addEventListener('focus', () => { document.title = 'Crossword generator'; });
+$('al-notify').addEventListener('change', async () => {
+  if (!$('al-notify').checked) return;
+  if (!('Notification' in window)) { $('al-notify').checked = false; saveSettings(); log('This browser page cannot show notifications; use the sound instead.'); return; }
+  let p = Notification.permission;
+  if (p === 'default') { try { p = await Notification.requestPermission(); } catch (e) { p = 'denied'; } }
+  if (p !== 'granted') { $('al-notify').checked = false; saveSettings(); log('Notifications are blocked for this page (the browser or the page that hosts it did not allow them). The sound still works.'); }
+});
+$('al-test').addEventListener('click', () => { const s = val('al-sound'), n = val('al-notify'); if (!s && !n) { beep(); log('Played the sound (tick a box to get alerts during runs).'); return; } alertUser('Test alert', 'Alerts are working.'); log('Sent a test alert.'); setTimeout(() => { document.title = 'Crossword generator'; }, 3000); });
+
+// ---------------------------------------------------------------- presets
+const PRESETS = {
+  quick: { label: 'Quick check (5 min)', 'min-layout': 2, 'min-elite': 1, 'min-fill': 2 },
+  balanced: { label: 'Balanced (30 min)', 'min-layout': 8, 'min-elite': 6, 'min-fill': 15 },
+  long: { label: 'Long (2 hours)', 'min-layout': 30, 'min-elite': 20, 'min-fill': 70 },
+  overnight: { label: 'Overnight (8 hours)', 'min-layout': 90, 'min-elite': 60, 'min-fill': 330 },
+};
+document.querySelector('.presets').addEventListener('click', e => {
+  const b = e.target.closest('[data-preset]'); if (!b) return; const P = PRESETS[b.dataset.preset];
+  for (const [k, v] of Object.entries(P)) if (k !== 'label') setVal(k, v);
+  for (const st of ['st-layout', 'st-elite', 'st-full', 'st-fill', 'stop-layout', 'stop-elite']) setVal(st, true);
+  setVal('layout-run', 'auto'); setVal('fill-run', 'auto'); saveSettings(); drawTrack(); autoLabels();
+  $('presetinfo').textContent = `${P.label}: layout search ${P['min-layout']} min, refine ${P['min-elite']} min, full fill attempt, black-square search ${P['min-fill']} min; all stages on, Auto restart lengths, stop at a complete fill.`;
+  log(`Preset: ${P.label}.`);
+});
+
+// ---------------------------------------------------------------- progress chart
+function drawChart() {
+  const svg = $('chart'); if (!engine) { svg.innerHTML = ''; $('chartinfo').textContent = ''; return; }
+  const tl = engine.timeline || [], W = 600, H = 160, pad = { l: 34, r: 8, t: 10, b: 22 };
+  const now = (Date.now() - engine.t0) / 1000, T = Math.max(60, now, ...tl.map(p => p.t / 1000));
+  const vals = tl.map(p => Math.min(p.cost, 60)), Y = Math.max(5, ...vals);
+  const x = t => pad.l + (W - pad.l - pad.r) * t / T, y = v => pad.t + (H - pad.t - pad.b) * (1 - v / Y);
+  let d = ''; tl.forEach((p, i) => { const v = Math.min(p.cost, 60); d += i ? `H${x(p.t / 1000).toFixed(1)}V${y(v).toFixed(1)}` : `M${x(p.t / 1000).toFixed(1)} ${y(v).toFixed(1)}`; });
+  if (tl.length) d += `H${x(now).toFixed(1)}`;
+  const ticks = [0, Math.round(Y / 2), Math.round(Y)];
+  svg.innerHTML = `<g class="ax">${ticks.map(v => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end" fill="var(--mute)" font-size="12">${v}</text>`).join('')}
+    <text x="${pad.l}" y="${H - 4}" fill="var(--mute)" font-size="12">0</text><text x="${W - pad.r}" y="${H - 4}" text-anchor="end" fill="var(--mute)" font-size="12">${fmt(T)}</text></g>
+    ${d ? `<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>` : ''}`;
+  const st = engine.stats, rate = st.probed ? Math.round(100 * st.withStart / st.probed) : 0, last = tl[tl.length - 1];
+  const txt = last ? `Best cost ${last.cost >= 999 ? '(a slot has no word)' : last.cost} (failing slots + 5 × dead squares; lower is better), reached at ${fmt(last.t / 1000)}. ${st.withStart} of ${st.probed} probes found a starting pattern (${rate}%).${engine.solution ? ' Filled at ' + fmt((engine.solution.t || 0) / 1000) + '.' : ''}`
+    : 'The best result over time appears here once a run finds a pattern.';
+  $('chartinfo').textContent = txt; svg.setAttribute('aria-label', 'Best result over time. ' + txt);
+}
+setInterval(() => { if (running) drawChart(); }, 5000);
+
+// ---------------------------------------------------------------- hand editing
+// draft: {N, ents:[{w,r,c,d}] theme words, black:Set(k), locked:Map(k -> letter), sel: index into ents or -1}
+let editing = null;
+function startEdit() {
+  const L = currentLayout(); if (!engine || !L) { log('Nothing to edit yet: run a stage or paste a layout first.'); return; }
+  if (running) { log('Stop the run before editing.'); return; }
+  const S = viewCells(L), N = engine.N, black = new Set(), locked = new Map();
+  const ents = L.ents.filter(e => engine.themeSet.has(e.w)).map(e => ({ ...e }));
+  const themeK = new Set(); for (const e of ents) for (let i = 0; i < e.w.length; i++) themeK.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const x = S.cells[r][c], k = r * N + c; if (x.black) black.add(k); else if (L.g[r][c] && !themeK.has(k)) locked.set(k, L.g[r][c]); }
+  editing = { N, ents, black, locked, sel: -1, from: L.id };
+  $('editbox').hidden = false; $('editbtn').setAttribute('aria-pressed', 'true'); $('editbtn').textContent = 'Stop editing'; $('grid').classList.add('editing');
+  $('editmsg').textContent = `Editing layout #${L.id}${S.solved || S.fb ? ' (fill letters are not kept: lock the ones you want)' : ''}.`;
+  drawEdit(); $('grid').focus(); cellInfo();
+}
+function stopEdit() { editing = null; $('editbox').hidden = true; $('editbtn').setAttribute('aria-pressed', 'false'); $('editbtn').textContent = 'Edit grid'; $('grid').classList.remove('editing'); render(); cellInfo(); }
+$('editbtn').addEventListener('click', () => editing ? stopEdit() : startEdit());
+$('editcancel').addEventListener('click', stopEdit);
+function themeLetters(ents, N) {   // k -> letter for theme words, or null on a clash
+  const m = new Map();
+  for (const e of ents) for (let i = 0; i < e.w.length; i++) {
+    const r = e.r + e.d * i, c = e.c + (1 - e.d) * i; if (r < 0 || c < 0 || r >= N || c >= N) return null;
+    const k = r * N + c; if (m.has(k) && m.get(k) !== e.w[i]) return null; m.set(k, e.w[i]);
+  }
+  return m;
+}
+function editView() {
+  const E = editing, N = E.N, T = themeLetters(E.ents, N) || new Map(), cells = [];
+  for (let r = 0; r < N; r++) { cells.push([]); for (let c = 0; c < N; c++) { const k = r * N + c;
+    if (T.has(k)) cells[r].push({ black: false, ch: T.get(k).toUpperCase(), kind: 't' });
+    else if (E.black.has(k)) cells[r].push({ black: true });
+    else cells[r].push({ black: false, ch: E.locked.has(k) ? E.locked.get(k).toUpperCase() : '', kind: E.locked.has(k) ? 'lk' : '' }); } }
+  return { N, cells, wipes: [], dead: new Set(), weak: new Set() };
+}
+function drawEdit() {
+  const E = editing, N = E.N, V = editView(), el = $('grid'), selK = new Set();
+  if (E.sel >= 0) { const e = E.ents[E.sel]; for (let i = 0; i < e.w.length; i++) selK.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i); }
+  let h = '';
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const x = V.cells[r][c], k = r * N + c, cur = cursor[0] === r && cursor[1] === c ? ' cur' : '';
+    if (x.black) { h += `<div class="b${cur}" data-k="${k}"></div>`; continue; }
+    const cls = [x.kind, selK.has(k) ? 'sw' : ''].filter(Boolean).join(' ') + cur;
+    h += `<div data-k="${k}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${x.ch || ''}</div>`;
+  }
+  el.innerHTML = h;
+  const blacks = E.black.size, white = N * N - blacks;
+  $('gridcap').innerHTML = `Editing<small>${E.ents.length} theme words · ${blacks} black squares · ${white} white (${(100 * white / (N * N)).toFixed(1)}%) · ${E.locked.size} locked letters</small>`;
+  el.setAttribute('aria-label', `${N} by ${N} grid, editing`);
+  const e = E.sel >= 0 ? E.ents[E.sel] : null;
+  $('selword').textContent = e ? `Selected: ${e.w.toUpperCase()} (${e.d ? 'down' : 'across'}, row ${e.r + 1}, column ${e.c + 1})` : 'No theme word selected.';
+  const fam = e ? engine.groups.filter(g => g.words.includes(e.w)).flatMap(g => g.words).filter(w => w !== e.w && !E.ents.some(x => x.w === w)) : [];
+  $('swapsel').innerHTML = '<option value="">–</option>' + [...new Set(fam)].sort().map(w => `<option value="${w}">${w.toUpperCase()}</option>`).join('');
+  $('swapsel').disabled = !e; for (const b of document.querySelectorAll('[data-mv],#rotword')) b.disabled = !e;
+}
+function editTry(ents, msg) {   // apply a theme-word change if letters still agree and nothing leaves the grid
+  const T = themeLetters(ents, editing.N); if (!T) { $('editmsg').textContent = 'That would clash with another theme word or leave the grid.'; return false; }
+  for (const k of T.keys()) { editing.black.delete(k); editing.locked.delete(k); }
+  editing.ents = ents; $('editmsg').textContent = msg; drawEdit(); cellInfo(); return true;
+}
+function moveSel(dr, dc) { const E = editing; if (E.sel < 0) return; const ents = E.ents.map((e, i) => i === E.sel ? { ...e, r: e.r + dr, c: e.c + dc } : e); const e = ents[E.sel]; editTry(ents, `Moved ${e.w.toUpperCase()} to row ${e.r + 1}, column ${e.c + 1}.`); }
+document.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', () => { const [dr, dc] = b.dataset.mv.split(',').map(Number); moveSel(dr, dc); }));
+$('rotword').addEventListener('click', () => { const E = editing; if (E.sel < 0) return; const ents = E.ents.map((e, i) => i === E.sel ? { ...e, d: 1 - e.d } : e); editTry(ents, `Turned ${ents[E.sel].w.toUpperCase()} to ${ents[E.sel].d ? 'down' : 'across'}.`); });
+$('swapsel').addEventListener('change', () => { const E = editing, w = $('swapsel').value; if (!w || E.sel < 0) return; const old = E.ents[E.sel].w; const ents = E.ents.map((e, i) => i === E.sel ? { ...e, w } : e); if (!editTry(ents, `Swapped ${old.toUpperCase()} for ${w.toUpperCase()}.`)) $('swapsel').value = ''; });
+function editClick() {
+  const E = editing, N = E.N, [r, c] = cursor, k = r * N + c;
+  const hits = E.ents.map((e, i) => [e, i]).filter(([e]) => e.d ? (c === e.c && r >= e.r && r < e.r + e.w.length) : (r === e.r && c >= e.c && c < e.c + e.w.length)).map(([, i]) => i);
+  if (hits.length) { const at = hits.indexOf(E.sel); E.sel = hits[(at + 1) % hits.length]; } else E.sel = -1;
+  $('grid').focus(); drawEdit();
+}
+function editKey(e) {
+  const E = editing, N = E.N, [r, c] = cursor, k = r * N + c, T = themeLetters(E.ents, N) || new Map();
+  const mv = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+  if (mv && e.altKey) { moveSel(mv[0], mv[1]); return true; }
+  if (e.key === 'Escape') { E.sel = -1; drawEdit(); return true; }
+  if (e.key === 'Enter') { editClick(); return true; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (T.has(k)) { if (e.key === ' ' || e.key === '.' || /^[a-z]$/i.test(e.key) || e.key === 'Backspace' || e.key === 'Delete') { $('editmsg').textContent = 'That square belongs to a theme word: select the word to move or swap it.'; return true; } return false; }
+  if (e.key === ' ' || e.key === '.' || e.key === '#') { if (E.black.has(k)) E.black.delete(k); else { E.black.add(k); E.locked.delete(k); } drawEdit(); cellInfo(); return true; }
+  if (/^[a-z]$/i.test(e.key)) { E.black.delete(k); E.locked.set(k, e.key.toLowerCase()); cursor = [r, Math.min(N - 1, c + 1)]; drawEdit(); cellInfo(); return true; }
+  if (e.key === 'Backspace' || e.key === 'Delete') { E.black.delete(k); E.locked.delete(k); drawEdit(); cellInfo(); return true; }
+  return false;
+}
+$('editrun').addEventListener('click', () => {
+  const E = editing, N = E.N, T = themeLetters(E.ents, N);
+  if (!T) { $('editmsg').textContent = 'Two theme words clash: fix that first.'; return; }
+  const g = Array.from({ length: N }, () => Array(N).fill(null));
+  for (const [k, ch] of T) g[Math.floor(k / N)][k % N] = ch;
+  const themeOnly = g.map(r => r.slice());
+  for (const [k, ch] of E.locked) g[Math.floor(k / N)][k % N] = ch;
+  const words = new Set(E.ents.map(e => e.w)), bad = runsOf(themeOnly, N).filter(x => !words.has(x.w) && !engine.wordSet.has(x.w)).map(x => x.w.toUpperCase());
+  const fams = engine.groups.filter(f => f.required), used = new Set(), missing = [];
+  fams.forEach(f => { const w = [...words].find(x => f.words.includes(x) && !used.has(x)); if (w) used.add(w); else missing.push(f.words[0].toUpperCase()); });
+  const pattern = Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => { const k = r * N + c; return E.black.has(k) ? '.' : (g[r][c] ? g[r][c].toUpperCase() : '_'); }).join(' ')).join('\n') + '\n';
+  pendingImport = { N, g, pattern: E.black.size ? pattern : null, ents: E.ents.map(e => ({ ...e })), label: 'edited' };
+  setVal('st-layout', false); drawTrack(); saveSettings();
+  const warn = [bad.length && `letters next to each other spell non-words: ${bad.join(', ')}`, missing.length && `required families without a word: ${missing.join(', ')}`].filter(Boolean);
+  log(`Edited grid ready: ${E.ents.length} theme words, ${E.black.size} black squares, ${E.locked.size} locked letters. Press Run selected stages (layout search is turned off).` + (warn.length ? ' Warning: ' + warn.join('; ') + '.' : ''));
+  $('layoutinfo').textContent = 'The edited grid will be used for the next run.';
+  stopEdit();
+});
+
+// ---------------------------------------------------------------- finished puzzle: clues and exports
+let clues = {}, pzMeta = { title: '', author: '' };
+function finishedGrid() {   // the filled grid shown in the puzzle section: the solution, else the fallback fill
+  if (!engine) return null;
+  const src = engine.solution ? { grid: engine.solution.grid, kind: 'fill' } : (engine.fallbacks.length ? { grid: engine.fallbacks[0].grid, kind: 'fallback', fb: engine.fallbacks[0] } : null);
+  if (!src) return null;
+  const L = engine.layouts.find(x => x.id === (engine.solution ? engine.solution.layout : src.fb.layout));
+  const rows = src.grid.trim().split('\n').map(r => r.trim().split(/\s+/));
+  const g = rows.map((row, r) => row.map((t, c) => t === '.' || t === '#' ? null : ((L && L.g[r][c]) || t).toUpperCase()));
+  return Object.assign(src, { g });
+}
+const clueKey = e => e.w;
+function renderPuzzle() {
+  const F = finishedGrid(), sec = $('puzzle');
+  if (!F) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const { across, down } = numberGrid(F.g), weak = new Set(F.fb ? F.fb.weak.map(w => w.w.toUpperCase()) : []);
+  $('puzzleinfo').textContent = F.kind === 'fill' ? `Filled grid, ${across.length} across and ${down.length} down entries. Write a clue for each; they are saved with the session.`
+    : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
+  const row = e => `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><input type="text" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}"></div>`;
+  $('clues-a').innerHTML = across.map(row).join(''); $('clues-d').innerHTML = down.map(row).join('');
+  if (document.activeElement !== $('pz-title')) $('pz-title').value = pzMeta.title || session.name || '';
+  if (document.activeElement !== $('pz-author')) $('pz-author').value = pzMeta.author || '';
+}
+let clueSave = null;
+$('puzzle').addEventListener('input', e => {
+  if (e.target.dataset.key) clues[e.target.dataset.key] = e.target.value;
+  if (e.target.id === 'pz-title') pzMeta.title = e.target.value;
+  if (e.target.id === 'pz-author') pzMeta.author = e.target.value;
+  clearTimeout(clueSave); clueSave = setTimeout(() => saveSession(), 1500);
+});
+const meta = () => ({ title: pzMeta.title || session.name || 'Crossword', author: pzMeta.author || '' });
+const clueOf = e => clues[clueKey(e)] || '';
+const fileBase = () => (meta().title || 'crossword').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, ' ') || 'crossword';
+$('ex-puz').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + '.puz', buildPuz(F.g, meta(), clueOf), 'application/x-crossword'); });
+$('ex-ipuz').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + '.ipuz', new TextEncoder().encode(JSON.stringify(buildIpuz(F.g, meta(), clueOf), null, 1)), 'application/json'); });
+$('ex-print').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' puzzle.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, false)), 'text/html'); });
+$('ex-key').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' answers.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, true)), 'text/html'); });
+const missingClues = () => { const F = finishedGrid(); if (!F) return 0; const { across, down } = numberGrid(F.g); return [...across, ...down].filter(e => !clueOf(e).trim()).length; };
+async function saveBytes(name, bytes, type) {
+  const m = missingClues(); if (m) log(`Note: ${m} entries have no clue yet; they are saved with empty clues.`);
+  const blob = new Blob([bytes], { type });
+  const d = await Promise.race([dlNS, new Promise(r => setTimeout(() => r(null), 3000))]);
+  if (d) { try { await d.save({ filename: name, data: blob }); log(`Saved ${name}.`); return; } catch (e) { if (e && e.code === 'declined') { log('Save cancelled.'); return; } } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); log(`Downloaded ${name}.`);
+}
+
 const pick = tr => { if (!tr) return; selected = +tr.dataset.id; render(); const again = $('rows').querySelector(`tr[data-id="${selected}"]`); if (again) again.focus(); };
 $('rows').addEventListener('click', e => pick(e.target.closest('tr')));
 $('rows').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e.target.closest('tr')); } });

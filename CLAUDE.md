@@ -332,6 +332,17 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    Web app Auto: layout restarts 15 s (≤23×23) / 20 s (larger), was 30/40/60; fill restarts 60 s, was 120/90 (300 s restarts improved 0 of 150).
    Drop-downs now offer 10/15/20/30/40/60 s for layouts and 30–300 s for fill; a saved value no longer offered falls back to Auto.
 
+28. **First full fill + big web app update (2026-12-22).**
+   - **Filled grid at 50+**: layout #1434 from the user's export (22-family theme, 21×21, 74%): its clean pattern is unfillable at 50+, but
+     patac6 with the new clean-pattern fill check (1 s solve per clean state, penalty for unfillable ones) found a fillable neighbour in 60 s
+     native: 327 white (74.1%), every letter crossed, all fill 50+ (`examples/user_21x21_74pct_FILLED_50plus.txt`). The web build of the
+     new fill stage also filled it, in 178 s with 2 workers (passing over 34 unfillable clean patterns).
+   - Web app changes (see `web/README.md`): acsolve in the browser for a real fill check of clean patterns, fallback fill at 45+/40+,
+     fill stage with fresh starts and repairs (window, flip, theme-word swap), streaming layout restarts, family time allocation (UCB) in
+     refine, A/B toggle, presets, progress chart, notifications/sound, grid problem highlights + slot details, hand editing, clue editor,
+     .puz/ipuz/printable/answer-key exports. 0/0 early stop now means a complete fill.
+   - The canonical patac6 is `web/src/patac6.c` (native `src/ac/patac6.c` is older: no fill memo, slack or UNSATP).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

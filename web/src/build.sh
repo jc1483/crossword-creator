@@ -8,3 +8,4 @@ $Z -DSTRUCT=2 -DPRINTPAT=1 -o ../wasm/exact_pat2.wasm exact_pat2.c -lm
 $Z -DPREFLONG=2 -DMAXFILL=12 -o ../wasm/lnsrepair.wasm lnsrepair.c -lm
 $Z -DDW=60.0 -DSW=60.0 -o ../wasm/patac6.wasm patac6.c -lm
 $Z -o ../wasm/pateval.wasm pateval.c -lm
+$Z -o ../wasm/acsolve.wasm acsolve.c -lm

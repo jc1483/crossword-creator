@@ -50,3 +50,23 @@ WebAssembly speed is about 88% of native (patac6, 20s run, SIMD build). Memory i
 - **Run on your own layout**: paste a grid (letters, `#` black, `_` or `.` empty). Letters in theme words become the layout, other
   letters are ignored, black squares are tried as the starting pattern. The layout is run first in the refine, full fill and
   black-square stages (layout search is switched off for that run).
+
+## Fill check, finished puzzles, editing (2026-12-22)
+
+- **Real fill check.** `acsolve` (the complete fill solver) is now a WebAssembly tool. Every pattern with 0 dead squares and 0 failing
+  slots gets a full fill attempt at the chosen word score (60 s). Filled: the run stops with the solution. Proven unfillable: the pattern is
+  marked (`fill: 'unsat'`, ranked like one failing slot) and the search moves on. A 0/0 early-stop target now means a complete fill.
+- **patac6** gives every clean state a 1 s fill try inside the search and penalises clean states that can't be filled (`UNSATP`, default
+  one failing slot; memo of results), plus a slack tie-breaker (`ASLACK`, 0.02 × Σlog10(1+domain)). Prints `CLEANCHECK solved/unsat/timeout`.
+- **Fallback fill**: when a clean pattern can't be filled, try 45+ then 40+ and list the entries below the chosen score.
+- **Fill stage**: 40% fresh starting patterns on the top 3k layouts, 30% repairs (window, flipping, theme-word swaps), the rest restarts from
+  the best patterns of the top k.
+- **Layout stage**: snapshots are checked while the generator runs; a restart ends 3 s after its first layout with a starting pattern.
+- **Refine stage**: picks the family for each restart by upper confidence bound on its track record (starts, new family bests).
+- **Theme-word swaps** (port of `scripts/themeswap.py`), **A/B test** toggle for the generator setting (report in the log and the export).
+- **UI**: presets (5 min, 30 min, 2 h, 8 h); grid shows failing slots, dead squares and weak fallback words, with per-square slot details
+  (hover or arrow keys); hand editing (black squares, locked letters, move/turn/swap theme words) feeding the next run; progress chart;
+  browser notification and sound; finished-puzzle section with clue editor (saved per answer word in the session) and exports:
+  `.puz` (Across Lite, checksums verified with puzpy), ipuz, printable puzzle and answer key (HTML). `js/puzzle.js` holds the builders.
+- Tests: `test/fillcheck.js` (fill check, fallback, fill stage on the user's layout #1434), `test/stages.js` (all stages), `test/earlystop.js`,
+  `test/browser5.py` (puzzle section, downloads, editing, presets, chart, axe-core in both themes).
