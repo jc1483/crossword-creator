@@ -34,7 +34,7 @@ treadmill walkingpad runningpad pad`;
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopd-layout', 'stopw-layout',
   'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip', 'gen-v3'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
-const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
+const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 
 // ---------------------------------------------------------------- theme families (preferred word + alternates)
@@ -368,10 +368,12 @@ function config() {
     groups: famGroups(), workers: Math.max(1, +val('workers') || 1) };
 }
 const keyOf = c => JSON.stringify([c.N, c.fill, c.minScore, c.groups]);
-// "Auto" restart lengths: layout generator restarts plateau after ~30-40 s (longer on bigger grids);
-// fill restarts: many short, varied restarts beat long runs from the same state, more so with many workers.
-const autoLayoutSecs = () => { const N = +val('size'); return N <= 17 ? 30 : N <= 23 ? 40 : 60; };
-const autoFillSecs = () => (+val('workers') >= 8 ? 90 : 120);
+// "Auto" restart lengths, from two user exports (2026-12-22): within a layout restart the first snapshot gets a
+// starting pattern most often (50%) and later ones steadily less (16-18% for the last), and most seeds place every
+// family within ~7 s, so short layout restarts win. Fill restarts from the current best (300 s) improved nothing
+// in 150 tries; gains came from fresh attempts, so fill restarts are kept short too.
+const autoLayoutSecs = () => (+val('size') <= 23 ? 15 : 20);
+const autoFillSecs = () => 60;
 const layoutSecs = () => val('layout-run') === 'auto' ? autoLayoutSecs() : +val('layout-run');
 const fillSecs = () => val('fill-run') === 'auto' ? autoFillSecs() : +val('fill-run');
 function autoLabels() {

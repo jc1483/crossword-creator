@@ -326,6 +326,12 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      (300 s each), flip 0/16**. Suggests fill-stage time is better spent on fresh word-feasible starts and more layouts than on long
      restarts from the current best.
 
+27. **Shorter restart recommendations (2026-12-22).** Both user exports (20 s layout restarts): the first snapshot of a layout restart gets a
+   starting pattern 50% of the time, the second 39–43%, middle ones 27–33%, the last 16–18%. Time to the first complete layout (22-family theme,
+   native): 0.1–0.8 s on 23×23; on 21×21 with GPW/RMW on, median ~3 s but 3 of 10 seeds took 24 s+ or never finished in 45 s.
+   Web app Auto: layout restarts 15 s (≤23×23) / 20 s (larger), was 30/40/60; fill restarts 60 s, was 120/90 (300 s restarts improved 0 of 150).
+   Drop-downs now offer 10/15/20/30/40/60 s for layouts and 30–300 s for fill; a saved value no longer offered falls back to Auto.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
