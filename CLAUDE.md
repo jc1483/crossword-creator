@@ -363,6 +363,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    78% fill is much harder (6–7% start rate vs 24–32% at 74%). Fill stage: full 6/16 improvements, fresh 2/90, anneal 0/65, flip 0/26,
    swap 1/7 (`analyze_export.py` now compares a swap with the layout it came from). No clean pattern.
 
+31. **Regions + joint black/letter window repair (2026-12-22, research ideas #1/#2; `web/src/jointrep.c`, aclib gained `wild` cells,
+   `sdrop` slots and `sheat` per-slot wipeout counts).**
+   - Regions (open cells linked by slots, theme letters fixed): #1434's clean pattern splits into 4 (56/109/11/8 cells; region 0 is the
+     unfillable one, found in seconds), but #519 and most near misses are one region (slots run through theme letters).
+   - Joint window repair (fill outside a window with window cells "wild", then search black squares + letters inside): step A needed
+     conflict-driven window growth (`sheat`) to succeed; step B is correct (with the true solution's outside letters it repairs a moved black
+     square in 106 layouts) but with any computed outside fill it found nothing on #519, #1434 or the perturbed fill (thousands of black
+     layouts per round, ring of 1–3 open letters): these grids' fills are globally coupled, so fixing the outside kills the window. Kept as
+     `JOINT=1` (experimental), not wired into the app.
+   - Useful part: `jointrep` default mode = diagnose: REGIONS, REGIONFAIL, and HOT slots (most wipeouts in a fill attempt) for a clean pattern.
+     lnsrepair windows around #1434's hot slots gave ~29 clean alternative patterns per minute, but nearly every 2 s fill attempt **timed out**
+     (not proven either way): the bottleneck on tight grids is fill-check speed, which motivates the propagation speedups (#3).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

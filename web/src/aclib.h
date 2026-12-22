@@ -13,6 +13,7 @@
 #define MAXS 400
 #define MAXL 25
 int N; char grid[MAXN][MAXN];
+char wild[MAXN][MAXN]; char sdrop[MAXS]; long sheat[MAXS];   // sheat: how often each slot ran out of words during search   // optional: cells the search leaves open; slots that constrain nothing
 // dictionary
 char **W; int nw;
 int lwn[MAXL+1]; int *lw[MAXL+1]; int nbk[MAXL+1]; uint64_t *bits[MAXL+1][MAXL][26];
@@ -39,10 +40,10 @@ int propagate(int *q,int nq){ // q: initial changed slots
  for(int i=0;i<nq;i++) inq[q[i]]=1;
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0; props++;
   int s=best;
-  for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ for(int u=0;u<ns;u++) inq[u]=0; return 0;} if(r>0) inq[t]=1; }
+  for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ sheat[t]++; for(int u=0;u<ns;u++) inq[u]=0; return 0;} if(r>0) inq[t]=1; }
   // uniqueness: if singleton, remove that word from other same-length slots
   if(cnt[s]==1){ int L=sl[s].L,nb=nbk[L],k=0; while(!dom[s][k])k++; uint64_t bit=dom[s][k]&-dom[s][k];
-    for(int u=0;u<ns;u++) if(u!=s&&sl[u].L==L&&(dom[u][k]&bit)){ save(u); dom[u][k]&=~bit; cnt[u]--; if(!cnt[u]){ for(int v=0;v<ns;v++) inq[v]=0; return 0;} inq[u]=1; } }
+    if(!sdrop[s]) for(int u=0;u<ns;u++) if(u!=s&&!sdrop[u]&&sl[u].L==L&&(dom[u][k]&bit)){ save(u); dom[u][k]&=~bit; cnt[u]--; if(!cnt[u]){ sheat[u]++; for(int v=0;v<ns;v++) inq[v]=0; return 0;} inq[u]=1; } }
  }
  return 1; }
 int cellmask(int r,int c){ int m=0x3ffffff; for(int d=0;d<2;d++){int s=slotAt[r][c][d]; if(s>=0) m&=letmask(s,posAt[r][c][d]);} return m; }
@@ -55,6 +56,7 @@ int search(){
  int br=-1,bc=-1; double bscore=1e300; int bmask=0;
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(grid[r][c]=='#') continue; int a=slotAt[r][c][0],d=slotAt[r][c][1];
    int m=cellmask(r,c); if(!m) return 0; if(!(m&(m-1))) continue; // determined
+   if(wild[r][c]) continue;
    double sc=0; for(int l=0;l<26;l++) if(m>>l&1){ double pa=1,pd=1;
      if(a>=0){int L=sl[a].L,nb=nbk[L]; uint64_t*b=bits[L][posAt[r][c][0]][l]; int n=0; for(int k=0;k<nb;k++) n+=__builtin_popcountll(dom[a][k]&b[k]); pa=n;}
      if(d>=0){int L=sl[d].L,nb=nbk[L]; uint64_t*b=bits[L][posAt[r][c][1]][l]; int n=0; for(int k=0;k<nb;k++) n+=__builtin_popcountll(dom[d][k]&b[k]); pd=n;}
@@ -81,7 +83,7 @@ int dom_alloc=0;
 // build slots + domains from grid[][]; returns 0 if some slot has no words initially
 int setup_grid(){
  while(ntr>0){ntr--; free(trail[ntr].save);} level=0; if(stamp) memset(stamp,-1,sizeof(int)*MAXS);
- memset(slotAt,-1,sizeof slotAt); ns=0;
+ memset(slotAt,-1,sizeof slotAt); ns=0; memset(sdrop,0,sizeof sdrop); memset(sheat,0,sizeof sheat);
  for(int d=0;d<2;d++)for(int a=0;a<N;a++){int bb=0; while(bb<N){int r=d?bb:a,c=d?a:bb; if(grid[r][c]=='#'){bb++;continue;} int s0=bb; while(bb<N&&grid[d?bb:a][d?a:bb]!='#') bb++; int L=bb-s0; if(L<2) continue;
    Slot*S=&sl[ns]; S->r=d?s0:a; S->c=d?a:s0; S->d=d; S->L=L; for(int i=0;i<L;i++){S->cr[i]=S->r+d*i; S->cc[i]=S->c+(1-d)*i; slotAt[S->cr[i]][S->cc[i]][d]=ns; posAt[S->cr[i]][S->cc[i]][d]=i;} ns++; }}
  for(int s=0;s<ns;s++) for(int i=0;i<sl[s].L;i++){ int o=slotAt[sl[s].cr[i]][sl[s].cc[i]][1-sl[s].d]; sl[s].xs[i]=o; sl[s].xp[i]=o>=0?posAt[sl[s].cr[i]][sl[s].cc[i]][1-sl[s].d]:0; }
