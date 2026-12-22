@@ -375,6 +375,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Useful part: `jointrep` default mode = diagnose: REGIONS, REGIONFAIL, and HOT slots (most wipeouts in a fill attempt) for a clean pattern.
      lnsrepair windows around #1434's hot slots gave ~29 clean alternative patterns per minute, but nearly every 2 s fill attempt **timed out**
      (not proven either way): the bottleneck on tight grids is fill-check speed, which motivates the propagation speedups (#3).
+   - **Pushed further (user asked):** aclib now has per-slot word tables (`Slot.kind/nb/nwd/bt`, `init_dom`; whole-word slots behave
+     exactly as before: same node counts on the 1434 fill), and jointrep's step A replaces edge-crossing slots by **length-bounded
+     prefix/suffix slots** (affix tables built on demand). Step A then succeeds without growing the window, but step B still finds nothing:
+     with the true solution's black squares in the window, runs still fail (e.g. row 10 needs VOICED but the outside fill gave `V??LAD`),
+     because the parts of a line on both sides of the window belong to one word unless the window splits it. Encoding that exactly is
+     the full joint problem (window black squares x all letters), which lnsrepair already does (exhaustive window layouts + full fill at
+     clean leaves). Conclusion: on these grids the fill cannot be fixed outside first; progress depends on fill-check speed (#3) and on
+     where windows go (hot slots). Debug env in jointrep: `ORACLE`/`ORACLEB` (feed a known solution), `DBG`.
 
 ## Where to pick up (suggested next steps)
 

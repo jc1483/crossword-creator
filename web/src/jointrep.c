@@ -14,7 +14,29 @@
 static double now_s(){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec+ts.tv_nsec*1e-9; }
 static double envd(const char*k,double d){ const char*v=getenv(k); return v?atof(v):d; }
 char fixedc[MAXN][MAXN], capm[MAXN][MAXN], blk[MAXN][MAXN], fillc[MAXN][MAXN];
-int TB; int RING=1;
+int TB; int RING=1, AFFIX=1;
+// affix tables, built on demand: kind 1 = first Lo letters of a word of length in [max(Lo,3), maxLen]; kind 2 = last Lo letters
+typedef struct{ int kind,Lo,maxLen,n,nb; uint64_t *bt[MAXL][26]; } Affix; Affix *affs[512]; int naff=0;
+Affix *get_affix(int kind,int Lo,int maxLen){ if(maxLen>N) maxLen=N; if(maxLen>MAXL) maxLen=MAXL;
+  for(int i=0;i<naff;i++) if(affs[i]->kind==kind&&affs[i]->Lo==Lo&&affs[i]->maxLen==maxLen) return affs[i];
+  if(naff>=512) return NULL;
+  Affix*A=calloc(1,sizeof(Affix)); A->kind=kind; A->Lo=Lo; A->maxLen=maxLen;
+  int cap=1<<19; char (*hs)[MAXL+1]=calloc(cap,MAXL+1); char *used=calloc(cap,1); int *lst=malloc(sizeof(int)*cap); int n=0;
+  for(int i=0;i<nw;i++){ int L=strlen(W[i]); if(L<Lo||L<3||L>maxLen) continue; const char*src=kind==1?W[i]:W[i]+L-Lo;
+    unsigned long h=1469598103934665603UL; for(int k=0;k<Lo;k++){ h^=(unsigned char)src[k]; h*=1099511628211UL; } h&=cap-1;
+    while(used[h]&&memcmp(hs[h],src,Lo)) h=(h+1)&(cap-1);
+    if(!used[h]){ if(n>=cap/2) break; used[h]=1; memcpy(hs[h],src,Lo); lst[n++]=(int)h; } }
+  A->n=n; A->nb=(n+63)/64?(n+63)/64:1;
+  for(int i=0;i<Lo;i++) for(int c=0;c<26;c++) A->bt[i][c]=calloc(A->nb,8);
+  for(int k=0;k<n;k++) for(int i=0;i<Lo;i++) A->bt[i][hs[lst[k]][i]-'a'][k/64]|=1ULL<<(k%64);
+  free(hs); free(used); free(lst); affs[naff++]=A; return A; }
+void build_affix_tables(){}
+// add a slot over cells (r0,c0).. of length len in direction d whose words come from table `kind`, linked to its crossing slots
+int add_part(int r0,int c0,int d,int len,int kind,int maxLen){ if(ns>=MAXS||len<1) return -1; Affix*A=get_affix(kind,len,maxLen); if(!A) return -1; int s=ns++; Slot*S=&sl[s];
+  S->r=r0; S->c=c0; S->d=d; S->L=len; S->kind=kind; S->nb=A->nb; S->nwd=A->n; S->bt=A->bt;
+  for(int i=0;i<len;i++){ int r=r0+d*i,c=c0+(1-d)*i; S->cr[i]=r; S->cc[i]=c; slotAt[r][c][d]=s; posAt[r][c][d]=i;
+    int o=slotAt[r][c][1-d]; S->xs[i]=o; S->xp[i]=o>=0?posAt[r][c][1-d]:0; if(o>=0){ sl[o].xs[posAt[r][c][1-d]]=s; sl[o].xp[posAt[r][c][1-d]]=i; } }
+  stamp[s]=0; init_dom(s); return s; }
 void drop_slot(int s){ sdrop[s]=1; for(int i=0;i<sl[s].L;i++){ int r=sl[s].cr[i],c=sl[s].cc[i]; slotAt[r][c][sl[s].d]=-1; int t=sl[s].xs[i]; if(t>=0){ int j=sl[s].xp[i]; sl[t].xs[j]=-1; } sl[s].xs[i]=-1; } }
 // grid from blk + fixed letters (+ optional filled letters outside the window)
 void build_grid(int usefill){ for(int r=0;r<N;r++)for(int c=0;c<N;c++){ grid[r][c]=blk[r][c]?'#':(fixedc[r][c]?fixedc[r][c]:(usefill&&fillc[r][c]?fillc[r][c]:'.')); } }
@@ -41,9 +63,10 @@ int runok(int r,int c,int d){ if(isB(r,c)||isU(r,c)) return 1;
  int L=b-a+1; if(L<3) return 0; char p[MAXN+1]; int touched=0;
  for(int k=a;k<=b;k++){ int rr=d?k:r,cc=d?c:k; p[k-a]=letterAt(rr,cc); if(win[rr][cc]) touched=1; } p[L]=0;
  return touched? fits(p,L) : 1; }
+long rejc[MAXN][MAXN][2]; char rejp[MAXN][MAXN][2][MAXN+2];
 int localok(int r,int c){ // runs that may have become decided by setting (r,c)
  const int dd[5][2]={{0,0},{0,1},{0,-1},{1,0},{-1,0}};
- for(int k=0;k<5;k++){ int rr=r+dd[k][0],cc=c+dd[k][1]; if(rr<0||cc<0||rr>=N||cc>=N) continue; if(!runok(rr,cc,0)||!runok(rr,cc,1)) return 0; }
+ for(int k=0;k<5;k++){ int rr=r+dd[k][0],cc=c+dd[k][1]; if(rr<0||cc<0||rr>=N||cc>=N) continue; for(int d=0;d<2;d++) if(!runok(rr,cc,d)){ rejc[rr][cc][d]++; return 0; } }
  return 1; }
 int connected_all(){ static int seen[MAXN][MAXN]; memset(seen,0,sizeof seen); int q[MAXN*MAXN][2],h=0,t=0,tot=0;
  for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!isB(r,c)){ tot++; if(!t){ q[t][0]=r;q[t][1]=c;t++;seen[r][c]=1; } }
@@ -75,11 +98,11 @@ int ac_wipes(){ int q[MAXS]; for(int s=0;s<ns;s++){ q[s]=s; inq[s]=1; wiped[s]=!
 int main(int argc,char**argv){
  if(argc<8){ fprintf(stderr,"usage: jointrep layout theme dict pattern TB seed secs\n"); return 1; }
  TB=atoi(argv[5]); srand(atoi(argv[6])); double secs=atof(argv[7]); double T0=now_s(); double T_all=T0+secs;
- int DROPALL=(int)envd("DROPALL",1); int CHECKEDGE=(int)envd("CHECKEDGE",1); RING=(int)envd("RING",1); int WR0=(int)envd("WR",2), WMAX=(int)envd("WMAX",44); solvesecs=envd("SOLVESECS",0.3);
+ int DROPALL=(int)envd("DROPALL",1); int CHECKEDGE=(int)envd("CHECKEDGE",1); RING=(int)envd("RING",1); AFFIX=(int)envd("AFFIX",1); int WR0=(int)envd("WR",2), WMAX=(int)envd("WMAX",44); solvesecs=envd("SOLVESECS",0.3);
  FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1) tok[nt++]=b[0]; fclose(f); N=(int)(sqrt(nt)+0.5);
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){ char ch=tok[r*N+c]; fixedc[r][c]=(ch>='A'&&ch<='Z')?ch+32:((ch>='a'&&ch<='z')?ch:0); }
  f=fopen(argv[2],"r"); char w[64]; int R,C,D; while(fscanf(f,"%63s %d %d %d",w,&R,&C,&D)==4){ int L=strlen(w),dr=D,dc=1-D; int a=R-dr,bb=C-dc; if(a>=0&&bb>=0) capm[a][bb]=1; a=R+dr*L; bb=C+dc*L; if(a<N&&bb<N) capm[a][bb]=1; } fclose(f);
- load_dict(argv[3]);
+ load_dict(argv[3]); build_affix_tables();
  f=fopen(argv[4],"r"); for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(fscanf(f,"%63s",b)!=1){ fprintf(stderr,"bad pattern\n"); return 1; } blk[r][c]=(b[0]=='.'||b[0]=='#')&&!fixedc[r][c]; } fclose(f);
  // 1. regions
  regions(); printf("REGIONS %d",nreg); for(int i=0;i<nreg;i++) printf(" %d",regsz[i]); printf("\n");
@@ -144,8 +167,22 @@ int main(int argc,char**argv){
      // slots wholly inside the window (outside the fixed letters) are dropped; slots crossing the window's edge stay as checks,
      // so outside letters remain compatible with some word through the window (CHECKEDGE=0 drops them too)
      for(int s=0;s<ns;s++){ int touch=0, inside=1; for(int i=0;i<sl[s].L;i++){ int r=sl[s].cr[i],c=sl[s].cc[i]; if(win[r][c]) touch=1; else if(!fixedc[r][c]) inside=0; }
-       if(touch&&(inside||!CHECKEDGE)) dropl[ndl++]=s; }
-     for(int i=0;i<ndl;i++) drop_slot(dropl[i]);
+       if(touch&&(inside||!CHECKEDGE||AFFIX)) dropl[ndl++]=s; }
+     // AFFIX (default): a slot crossing the window's edge is replaced by its outside parts: the part before the window must start
+     // some word, the part after it must end some word (true whatever black squares the window gets); parts between two window
+     // stretches are left free
+     int partsAt[MAXS][4], nparts=0; (void)partsAt;
+     for(int i=0;i<ndl;i++){ int s=dropl[i]; int L=sl[s].L,d=sl[s].d; int cr[MAXL],cc[MAXL]; for(int k=0;k<L;k++){ cr[k]=sl[s].cr[k]; cc[k]=sl[s].cc[k]; }
+       drop_slot(s);
+       if(!AFFIX) continue;
+       int k=0; while(k<L){ if(win[cr[k]][cc[k]]){ k++; continue; } int a=k; while(k<L&&!win[cr[k]][cc[k]]) k++; int b=k-1;
+         // how far a run through this part could reach on each side (through window cells, up to a fixed black or the edge)
+         int ra=cr[a],ca=cc[a],rb=cr[b],cb=cc[b], left=0,right=0;
+         for(int q=1;;q++){ int rr=ra-d*q,c2=ca-(1-d)*q; if(rr<0||c2<0) break; if(!win[rr][c2]&&blk[rr][c2]) break; left++; }
+         for(int q=1;;q++){ int rr=rb+d*q,c2=cb+(1-d)*q; if(rr>=N||c2>=N) break; if(!win[rr][c2]&&blk[rr][c2]) break; right++; }
+         int Lo=b-a+1;
+         if(left==0&&right>0){ if(add_part(ra,ca,d,Lo,1,Lo+right)>=0) nparts++; }
+         else if(right==0&&left>0){ if(add_part(ra,ca,d,Lo,2,Lo+left)>=0) nparts++; } } }
      int okA=root_ac(&ls); resA=okA? solve(fmin(2.0,fmax(0.2,T_all-now_s()))) : 0;
      if(resA==1) break;
      // hottest active slot (most wipeouts), else any wiped one
@@ -169,8 +206,14 @@ int main(int argc,char**argv){
    // step B: letters and black squares together inside the window
    outside_black=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!win[r][c]&&blk[r][c]) outside_black++;
    for(int r=0;r<N;r++)for(int c=0;c<N;c++) st[r][c]=0; nblack_win=0;
+   if(getenv("ORACLEB")){ FILE*of=fopen(getenv("ORACLEB"),"r"); char tk[8]; for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(fscanf(of,"%7s",tk)!=1) break; if(win[r][c]) st[r][c]=(tk[0]=='.')?2:1; } fclose(of);
+     for(int r=0;r<N;r++)for(int c=0;c<N;c++)for(int d=0;d<2;d++){ if(!win[r][c]) continue; if(!runok(r,c,d)){ char p2[MAXN+1]; int a=d?r:c; while(a>0&&!isB(d?a-1:r,d?c:a-1)) a--; int bb=d?r:c; while(bb<N-1&&!isB(d?bb+1:r,d?c:bb+1)) bb++; int n2=0; for(int q=a;q<=bb;q++){ int rr=d?q:r,cc=d?c:q; p2[n2++]=letterAt(rr,cc); } p2[n2]=0; fprintf(stderr,"oracle blacks: run through r%d c%d %s fails: %s\n",r,c,d?"down":"across",p2); } }
+     for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(win[r][c]) st[r][c]=0; }
    double tB=fmin(T_all, now_s()+fmax(2.0,secs/6)); t_end=tB; leaves=0;
    int res=dfs(0); totleaves+=leaves;
+   if(getenv("DBG")){ for(int k=0;k<6;k++){ long bm=0; int br=-1,bc=-1,bd=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++)for(int d=0;d<2;d++) if(rejc[r][c][d]>bm){bm=rejc[r][c][d];br=r;bc=c;bd=d;} if(br<0) break;
+       char p2[MAXN+1]; int a=bd?br:bc; while(a>0&&!isB(bd?a-1:br,bd?bc:a-1)) a--; int bb=bd?br:bc; while(bb<N-1&&!isB(bd?bb+1:br,bd?bc:bb+1)) bb++; int n2=0; for(int q=a;q<=bb;q++){ int rr=bd?q:br,cc=bd?bc:q; p2[n2++]=win[rr][cc]?'*':letterAt(rr,cc); } p2[n2]=0;
+       fprintf(stderr,"  reject %ld at r%d c%d %s run(orig blacks) %s\n",bm,br,bc,bd?"down":"across",p2); rejc[br][bc][bd]=0; } memset(rejc,0,sizeof rejc); }
    printf("JOINT round %d: %ld black-square layouts of the window tried, %ld fills attempted -> %s\n",round,leaves,fillcalls,res==1?"SOLVED":res<0?"time":"none");
    fflush(stdout);
    if(res==1) return 0;
