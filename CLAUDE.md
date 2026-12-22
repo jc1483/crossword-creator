@@ -343,6 +343,17 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      .puz/ipuz/printable/answer-key exports. 0/0 early stop now means a complete fill.
    - The canonical patac6 is `web/src/patac6.c` (native `src/ac/patac6.c` is older: no fill memo, slack or UNSATP).
 
+29. **Third user export (2026-12-22 17:14; `bench/fit_v3/user_run_20261222-1714.json`).** 21×21, 74%, **min score 55** (an earlier
+   session that day used 60), 16 workers on an 8-core machine (`cores` 8): oversubscribed, so every timed job got about half a core.
+   - **Bug found and fixed:** changing the grid size and pressing Run saved the *old* session with the *new* form settings; loading it
+     later built a 19×19 engine around 21×21 layouts. The 54 s fill run that followed accounts for nearly all of the 1,467 "fresh starts"
+     (only 16 produced patterns); natively, exact_pat2 finds a start on the top layouts in about 0.2 s for 10 of 10 seeds. Fix: the app
+     keeps `sessSettings` (the settings the session's engine was made with) and saves those when the form differs; loading takes the grid
+     size from the session's layouts and fill/score from its key; `engine.loadJSON` skips layouts of another size. Test: `web/test/browser6.py`.
+   - Results (contaminated by the bug for the fill-stage counts): 394 layouts, 145 with a start (37%); best 0 dead / 6 failing at 55+; no clean pattern.
+     Generator setting on vs off (mixed with refine): start rate 0.35 vs 0.40, best 6 vs 8: inconclusive. Improvements: full 3/16, swap 1/1,
+     fresh 1/16, anneal 1/16, flip 0/4.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

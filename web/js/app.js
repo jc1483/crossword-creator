@@ -190,6 +190,7 @@ const DB = (() => {
 
 let engine = null, pool = null, running = false, selected = null, sessKey = null;
 let session = { id: null, name: '' };            // the current session's id and name
+let sessSettings = null;                          // the settings the current session's engine was made with (saved with it)
 const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const stamp = () => new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 function startNewSession(name) { session = { id: newId(), name: name || `Session ${stamp()}` }; $('sessname').value = session.name; }
@@ -201,7 +202,9 @@ function bestSummary(e) {
 }
 async function saveSession(reason) {
   if (!engine || !session.id) return;
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings: getSettings(), engine: engine.toJSON(), clues, pzMeta,
+  // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
+  const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta,
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -211,6 +214,14 @@ async function loadSession(rec) {
   if (running) { log('Stop the run before loading another session.'); return; }
   if (engine && session.id && session.id !== rec.id) await saveSession('before switching');
   applySettings(rec.settings);
+  const L0 = rec.engine && rec.engine.layouts && rec.engine.layouts[0];
+  if (L0 && L0.rows) {
+    const N = L0.rows.length; let k = null; try { k = JSON.parse(rec.key); } catch (e) {}
+    if (String(N) !== val('size') || (k && k[0] !== N)) log(`Session “${rec.name}” was saved with ${val('size')}×${val('size')} settings but holds ${N}×${N} layouts; restored ${N}×${N}.`);
+    setVal('size', N);
+    if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
+    groupInfo(); autoLabels(); saveSettings();
+  }
   const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
@@ -397,7 +408,7 @@ function newEngine(c, id, name) {
     onSolved: () => alertUser('Crossword filled!', 'A complete fill was found.'),
     onFallback: fb => alertUser('Fallback fill found', `A fill with words scored ${fb.score}+ (${fb.weak.length} weak entries).`) });
   clues = {}; pzMeta = { title: '', author: '' };
-  sessKey = keyOf(c); selected = null;
+  sessKey = keyOf(c); selected = null; sessSettings = getSettings();
   if (id) { session = { id, name }; $('sessname').value = name; }
   return engine;
 }
@@ -412,6 +423,7 @@ async function run() {
     if (!session.id) startNewSession();
     newEngine(c);
   }
+  sessSettings = getSettings();
   await saveSession('run started');
   const W = wordsFor(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });

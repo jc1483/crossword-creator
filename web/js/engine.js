@@ -758,7 +758,9 @@ class Engine {
         patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes, fill: p.fill === 'checking' ? undefined : p.fill })) })) };
   }
   loadJSON(j) {
+    let skipped = 0;
     for (const s of j.layouts) {
+      if (!s.rows || s.rows.length !== this.N || s.rows.some(r => r.length !== this.N)) { skipped++; continue; }   // never mix grid sizes
       const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
       const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
       const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, gen: s.gen || null, probe: s.probe, full: s.full || null, fresh: s.fresh || null, parent: s.parent || null, swap: s.swap || null, patterns: s.patterns, best: null };
@@ -767,6 +769,7 @@ class Engine {
       L.best = [...L.patterns].sort((a, b) => costOf(a) - costOf(b))[0] || null;
       this.layouts.push(L); this.seen.add(s.rows.join('').toUpperCase().replace(/\./g, '.'));
     }
+    if (skipped && this.log) this.log(`${skipped} saved layouts were left out because they are not ${this.N}×${this.N}.`);
     if (j.solution) this.solution = j.solution;
     if (j.focus) this.focus = j.focus;
     if (j.rejected) this.rejected = j.rejected;
