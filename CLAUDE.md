@@ -112,7 +112,11 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
 - **Word score** (`scripts/wordscore.py`): letter crossability (share of 3–8-letter words containing the letter;
   E=1.00 … Q=0.63), 0.7·mean + 0.3·weakest − rare-letter and length penalties. It orders a group's alternates after the original.
   Weakest current theme words: EXIT 0.815, STICKERBOOK 0.824, WALKINGPAD 0.825, BOOKNOOK 0.837.
-- **Layout fillability score** (`scripts/layscore.py`): for each theme letter needing a crossing, log10 of the number of real
+- **Layout score v3 (current, 2026-12-22)** = 0.4054·room_mean − 0.3174·gap1 − 1.1347 (higher is better, typical −5…+2).
+  room_mean = average span available for the crossing run of each theme letter that needs one; gap1 = pairs of theme letters in a
+  row/column with exactly one square between them. In `scripts/layscore.py` and `web/js/engine.js` (v2 kept as `score_v2`).
+  Note: `laygen.py PROBE_MARGIN` (default 3) was in v2 units; on the v3 scale 3 is very wide.
+- **Layout fillability score (v1/v2, history)** (`scripts/layscore.py`): for each theme letter needing a crossing, log10 of the number of real
   3–9-letter words that fit some valid crossing run. It combines the mean, the 10th percentile, weak-letter count, sandwiched squares,
   crowding and theme density. Validated: provably impossible layouts cluster at the bottom; it is a ranking aid, not a verdict.
 
@@ -282,6 +286,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    are now stored in `L.full` (no longer overwrite `L.probe`). Sessions keep layout ids, focus, rejected, events and stats.
    "Copy all families" / "Paste families…" (clipboard, falls back to the text box). "Run on your own layout": paste a grid; theme-word
    letters become the layout, black squares the starting pattern; engine.importLayout + engine.focus (ranked first in refine, full, fill).
+
+24. **Layout score v3 from the user's run (2026-12-22)** (`bench/fit_v3/`: the export, feature extraction `feats.py`, fits).
+   - Export: 1,160 layouts (21×21, **74% fill / 114 blacks**, min score 50, 16 workers), 564 with a start; events/rejected were empty
+     (the session predates that logging). Outcome = min(probe, full, best) cost, no start = worst.
+   - Current v2 on it: Spearman 0.13, AUC 0.57, and its top 10% averaged cost 44.4 vs 42.1 overall (worse than random: the "usually off").
+   - Best model fit on this run alone (cross_mean, long9, meanlen, cong5, density): held-out-family Spearman 0.31, but **−0.25 on the
+     old 77-layout dataset** (78% fill): which features matter depends on fill % and on what the generator already optimizes
+     (density, edge_need, crowd, long9 flip sign between datasets). Gradient boosting: no held-out skill (memorizes families).
+     Family membership alone predicts 0.37: siblings resemble each other more than features capture.
+   - Features with the same sign in both: gap1 (−), sandwich (−, ≈ gap1), room_p10/room_mean (+), weak_letters (−), cross_mean (+).
+     Pooled fit (both datasets, z-scored targets, equal weight, sign-checked) → v3 = room_mean + gap1: new Spearman 0.21 / AUC 0.62 /
+     top-10% cost 33.9 (vs 44.4), old Spearman 0.42 / AUC 0.73. A static score explains only part of the outcome; probes decide.
+   - Ideas: penalize gap1 in the layout generator; more exports at other fill % and sizes, then refit with fill % as an input.
 
 ## Where to pick up (suggested next steps)
 

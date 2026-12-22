@@ -187,7 +187,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 </style>
 <section class="res wrap">
   <h2>Best layouts</h2>
-  <p class="help">Ranked by the best fill result: failing slots + 5 × dead squares (lower is better). Probe cost comes from the 10-second fill attempt. Select a row to show it.</p>
+  <p class="help">Ranked by the best fill result: failing slots + 5 × dead squares (lower is better). Probe cost comes from the 10-second fill attempt. Layout score is a quick prediction from the layout alone (higher is better: more room for crossing words, fewer one-square gaps between theme letters); it explains only part of the outcome, so the fill results decide the ranking. Select a row to show it.</p>
   <div class="scroll" tabindex="0" role="region" aria-label="Best layouts table"><table class="stack"><thead><tr><th>#</th><th>Family</th><th>Best result</th><th>Probe cost</th><th>Layout score</th><th>Theme letters</th></tr></thead><tbody id="rows"></tbody></table></div>
 
   <div class="addrow" style="margin-top:12px"><button id="export" class="sm">Export run results (.json)</button><span class="help" style="margin:0">Everything this session learned: every layout checked (with its scoring features), why rejected ones failed, probe and fill results, and a timeline of which method improved what. Upload the file in a chat for analysis.</span></div>

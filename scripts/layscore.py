@@ -30,7 +30,7 @@ def features(gridfile,themefile):
         for rr,cc in ((r-d,c-(1-d)),(r+d*L,c+(1-d)*L)):
             if 0<=rr<N and 0<=cc<N: cap.add((rr,cc))
     def letter(r,c): return fx[r][c] if 0<=r<N and 0<=c<N else None
-    supports=[]
+    supports=[]; room=[]
     for r in range(N):
         for c in range(N):
             if not fx[r][c]: continue
@@ -48,6 +48,7 @@ def features(gridfile,themefile):
                     rr,cc=r+dr*(hi+1),c+dc*(hi+1)
                     if not(0<=rr<N and 0<=cc<N) or (rr,cc) in cap: break
                     hi+=1
+                room.append(lo+hi+1)
                 tot=0
                 for s in range(-lo,1):
                     for e in range(0,hi+1):
@@ -87,7 +88,19 @@ def features(gridfile,themefile):
     f['score_v1']=round(f['cross_mean']+0.5*f['cross_p10']-0.15*f['weak_letters']-0.02*f['sandwich']-0.005*f['crowd']-3.0*max(0,f['density']-0.30),3)
     # v2 (2026-12-21): refit on 77 real-theme layouts against actual fill attempts (leave-one-family-out validated):
     # Spearman with fill outcome 0.11 -> 0.43, AUC for getting a word-feasible start 0.54 -> 0.70
-    f['score']=round(f['score_v1']-0.94*edge_need-2.08*sandw,3)
+    f['score_v2']=round(f['score_v1']-0.94*edge_need-2.08*sandw,3)
+    # v3 (2026-12-22): refit on 1,160 layouts from a web-app run (21x21, 74% fill) plus the earlier 77 (78% fill), using only
+    # features that predict the same way in both. Higher is better; typical range about -5 to +2. See bench/fit_v3/.
+    gap1=0
+    for d in (0,1):
+        for a in range(N):
+            prev=-9
+            for b in range(N):
+                if (fx[a][b] if d==0 else fx[b][a]):
+                    if b-prev==2: gap1+=1
+                    prev=b
+    f['gap1']=gap1; f['room_mean']=round(sum(room)/len(room),3) if room else 0
+    f['score']=round(0.4054*f['room_mean']-0.3174*gap1-1.1347,3)
     return f
 if __name__=='__main__':
     load(sys.argv[1])

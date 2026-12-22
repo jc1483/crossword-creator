@@ -178,7 +178,7 @@ class LayScore {
     const cap = new Set();
     for (const e of ents) { const L = e.w.length; for (const [rr, cc] of [[e.r - e.d, e.c - (1 - e.d)], [e.r + e.d * L, e.c + (1 - e.d) * L]]) if (rr >= 0 && rr < N && cc >= 0 && cc < N) cap.add(rr * N + cc); }
     const letter = (r, c) => (r >= 0 && r < N && c >= 0 && c < N) ? g[r][c] : null;
-    const sup = []; let edge = 0;
+    const sup = []; let edge = 0; const room = [];
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
       if (!g[r][c]) continue;
       for (let d = 0; d < 2; d++) {
@@ -187,6 +187,7 @@ class LayScore {
         if ((dr === 1 && (r <= 1 || r >= N - 2)) || (dc === 1 && (c <= 1 || c >= N - 2))) edge++;
         let lo = 0; for (;;) { const rr = r - dr * (lo + 1), cc = c - dc * (lo + 1); if (!(rr >= 0 && rr < N && cc >= 0 && cc < N) || cap.has(rr * N + cc)) break; lo++; }
         let hi = 0; for (;;) { const rr = r + dr * (hi + 1), cc = c + dc * (hi + 1); if (!(rr >= 0 && rr < N && cc >= 0 && cc < N) || cap.has(rr * N + cc)) break; hi++; }
+        room.push(lo + hi + 1);
         let tot = 0;
         for (let s = -lo; s <= 0; s++) for (let e = 0; e <= hi; e++) {
           const L = e - s + 1; if (L < 3 || L > 9) continue;
@@ -216,7 +217,18 @@ class LayScore {
       cross_mean: sup.length ? rd(sup.reduce((a, b) => a + b, 0) / sup.length, 2) : 0,
       weak_letters: sup.filter(s => s < 2.0).length };
     f.score_v1 = rd(f.cross_mean + 0.5 * f.cross_p10 - 0.15 * f.weak_letters - 0.02 * f.sandwich - 0.005 * f.crowd - 3.0 * Math.max(0, f.density - 0.30), 3);
-    f.score = rd(f.score_v1 - 0.94 * edge - 2.08 * sandw, 3);
+    f.score_v2 = rd(f.score_v1 - 0.94 * edge - 2.08 * sandw, 3);
+    // one-square gaps: two theme letters in a row or column with exactly one square between them
+    let gap1 = 0;
+    for (let d = 0; d < 2; d++) for (let a = 0; a < N; a++) {
+      let prev = -9;
+      for (let b = 0; b < N; b++) if (d === 0 ? g[a][b] : g[b][a]) { if (b - prev === 2) gap1++; prev = b; }
+    }
+    f.gap1 = gap1; f.room_mean = room.length ? rd(room.reduce((a, b) => a + b, 0) / room.length, 3) : 0;
+    // v3 (2026-12-22): refit on 1,160 layouts from a user run (21x21, 74% fill) plus the earlier 77 (78% fill), keeping only
+    // features that predict the same way in both (held-out: Spearman 0.21 / 0.42, AUC 0.62 / 0.73; top-10% picks average
+    // cost 33.9 vs 44.4 for v2). Higher is better; typical range about -5 to +2.
+    f.score = rd(0.4054 * f.room_mean - 0.3174 * gap1 - 1.1347, 3);
     return f;
   }
 }
@@ -526,7 +538,7 @@ class Engine {
       const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
       const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
       const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, probe: s.probe, full: s.full || null, patterns: s.patterns, best: null };
-      L.feat = this.layscore.features(g, this.N, L.ents);
+      L.feat = this.layscore.features(g, this.N, L.ents); L.score = L.feat.score;   // always the current score version
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
       L.best = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead))[0] || null;
       this.layouts.push(L); this.seen.add(s.rows.join('').toUpperCase().replace(/\./g, '.'));
