@@ -24,12 +24,13 @@ def auc(x, y):
     return sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg))
 
 rows, events, rejected = [], [], collections.Counter()
-gen = collections.defaultdict(list)
-for f in sys.argv[1:]:
+gen = collections.defaultdict(list); lays = {}
+for fi, f in enumerate(sys.argv[1:]):
     d = json.load(open(f)); r = d['results']
-    print(f"{f}: {r['N']}x{r['N']}, {len(r['layouts'])} layouts, {len(r['rejected'])} rejected, {len(r['events'])} events, min score {d['config']['minScore']}, {d.get('cores')} cores")
+    print(f"{f}: {r['N']}x{r['N']}, {len(r['layouts'])} layouts, {len(r['rejected'])} rejected, {len(r['events'])} events, min score {d['config']['minScore']} (session: {r['minWhite']} white min), {d.get('cores')} cores")
     for x in r['rejected']: rejected[x['reason'].split(':')[0]] += 1
-    events += r['events']
+    events += [dict(e, _f=fi, layout=(fi, e['layout'])) for e in r['events']]
+    lays.update({(fi, L['id']): L for L in r['layouts']})
     for L in r['layouts']:
         if not L.get('features') or L.get('src') == 'pasted': continue
         costs = [c['cost'] for c in (L.get('probe'), L.get('full')) if c]
@@ -57,5 +58,14 @@ if gen:
 if events:
     print('\nimprovements by method (source: improvements / patterns evaluated):')
     by = collections.defaultdict(lambda: [0, 0])
-    for e in events: by[e['source']][1] += 1; by[e['source']][0] += bool(e.get('improved'))
-    for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}")
+    # a theme-word swap makes a new layout, so its first pattern is compared with the parent layout's best at that time
+    best_at = collections.defaultdict(list)                   # layout -> [(t, cost)] of its patterns
+    for e in events: best_at[e['layout']].append((e['t'], e['wipe'] + 5 * e['dead']))
+    def parent_best(pid, t): cs = [c for tt, c in best_at.get(pid, []) if tt <= t]; return min(cs) if cs else None
+    for e in events:
+        imp = bool(e.get('improved'))
+        if e['source'] == 'swap' and e.get('prev') is None:
+            par = (lays.get(e['layout']) or {}).get('parent'); pb = parent_best((e['_f'], par), e['t']) if par else None
+            imp = pb is not None and e['wipe'] + 5 * e['dead'] < pb
+        by[e['source']][1] += 1; by[e['source']][0] += imp
+    for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it was swapped from)' if k == 'swap' else ''))

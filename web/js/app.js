@@ -346,7 +346,10 @@ $('export').addEventListener('click', () => {
   const d = new Date(), pad = n => String(n).padStart(2, '0');
   const name = `crossword-results-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
   const data = { app: 'crossword-generator', format: 1, exportedAt: d.toISOString(), session: { id: session.id, name: session.name },
-    settings: getSettings(), familiesText: famToText(), config: (({ N, fill, TB, minWhite, minScore, workers }) => ({ N, fill, TB, minWhite, minScore, workers }))(config()),
+    // the session's own settings (the form may show different ones by now)
+    settings: keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings || {}),
+    familiesText: famToText(), config: (() => { let k = null; try { k = JSON.parse(sessKey); } catch (e) {}
+      return { N: engine.N, fill: k ? k[1] : +val('fill') / 100, TB: engine.TB, minWhite: engine.minWhite, minScore: engine.minScore, workers: +val('workers') }; })(),
     cores: navigator.hardwareConcurrency || null, log: logLines.slice(), results: engine.exportJSON() };
   saveFile(name, JSON.stringify(data), 'the run results');
 });

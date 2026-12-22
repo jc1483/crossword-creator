@@ -354,6 +354,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      Generator setting on vs off (mixed with refine): start rate 0.35 vs 0.40, best 6 vs 8: inconclusive. Improvements: full 3/16, swap 1/1,
      fresh 1/16, anneal 1/16, flip 0/4.
 
+30. **A/B export (2026-12-22 18:14; `bench/fit_v3/user_run_20261222-1814.json`).** 16 cores, 16 workers. Several sessions in one log;
+   the exported session is 21×21, **74%, 50+** (the export header said 78%/55+ because it read the form; fixed: the export now records the
+   session's own settings). Generator setting (GPW/RMW) A/B, layout search, all sessions in the log: old 136 starts from 898 layouts,
+   new 100 from 543. The new setting has a slightly higher start rate per layout (18% vs 15%; this session 0.32 vs 0.27, not significant)
+   but makes ~40% fewer layouts in the same time (some restarts fail to place every family), so **old gives ~36% more starting patterns
+   per minute**, and the best results came from old (layout search 4 vs 5 failing; refine 1 vs 3; best overall 0 dead / 1 failing, #519, old).
+   78% fill is much harder (6–7% start rate vs 24–32% at 74%). Fill stage: full 6/16 improvements, fresh 2/90, anneal 0/65, flip 0/26,
+   swap 1/7 (`analyze_export.py` now compares a swap with the layout it came from). No clean pattern.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
