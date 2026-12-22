@@ -51,6 +51,16 @@ class Pool {
       this.queue.push(Object.assign({ id: this.nextId++, priority: 0, lines: [], resolve }, job)); this._pump();
     });
   }
+  cancel(tag) {   // stop every running and queued job with this tag (running ones: terminate + respawn the worker)
+    this.queue = this.queue.filter(j => { if (j.tag !== tag) return true; j.resolve({ code: -3, stdout: '', stderr: 'cancelled', timedOut: true }); return false; });
+    for (const slot of this.workers) {
+      const j = slot.job; if (!j || j.tag !== tag) continue;
+      if (j.timer) clearTimeout(j.timer);
+      slot.w.terminate(); this._spawn(slot.i); this.jobs.delete(j.id); this.busy--;
+      j.resolve({ code: -3, stdout: j.lines.join('\n'), stderr: 'cancelled', timedOut: true });
+    }
+    this._pump();
+  }
   idle() { return this.workers.filter(s => s.ready && !s.job).length - this.queue.length; }
   stop() {
     this.stopped = true;
@@ -180,10 +190,13 @@ class Engine {
     Object.assign(this, opts);
     this.themeSet = new Set(this.groups.flatMap(g => g.words));
     this.layouts = []; this.lastId = 0;            // evaluated layouts {id, family, src, g, ents, score, m0, struct, probe, patterns:[], best:{wipe,dead,pattern}}
-    this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
+    this.tag = 'stage'; this.abort = false; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
     this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0 };
   }
   nextSeed() { return this.seed++; }
+  run(job) { return this.pool.run(Object.assign({ tag: this.tag }, job)); }
+  halted() { return this.stopFlag || this.abort; }
+  hasClean() { return this.layouts.some(L => L.best && L.best.dead === 0 && L.best.wipe === 0); }
   update() { if (this.onUpdate) this.onUpdate(this); }
   stop() { this.stopFlag = true; }
 
@@ -215,15 +228,17 @@ class Engine {
     const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null };
     L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
-    const m0 = await this.pool.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
+    if (this.halted()) return null;
+    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
     L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
+    if (this.halted()) return null;
     if (L.m0 === 'pass') {
-      const st = await this.pool.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 2500, priority: 5 });
+      const st = await this.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 2500, priority: 5 });
       L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
     }
-    if (L.m0 !== 'pass' || L.struct === 'impossible') return null;
+    if (L.m0 !== 'pass' || L.struct === 'impossible' || this.halted()) return null;
     this.stats.passing++; L.id = ++this.lastId; this.layouts.push(L);
-    if (probe) await this.probe(L, probeCfg);
+    if (probe && !this.halted()) await this.probe(L, probeCfg);
     this.update();
     return L;
   }
@@ -231,13 +246,15 @@ class Engine {
   // --- 10s fill probe (or longer "full attempt"): word-feasible start + short black-square anneal
   async probe(L, cfg) {
     const N = this.N, files = this.layoutFiles(L), extra = this.dictExtra(L);
-    const st = await this.pool.run({ tool: 'exact_pat2', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1, 300000, 100000, this.nextSeed() % 1000 + 1, 23],
+    const st = await this.run({ tool: 'exact_pat2', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1, 300000, 100000, this.nextSeed() % 1000 + 1, 23],
       files, dictExtra: extra, timeoutMs: cfg.startSecs * 1000, priority: 4 });
+    if (this.halted() && st.timedOut) return L.probe;
     const lines = st.stdout.split('\n'); this.stats.probed++;
     const at = lines.indexOf('PATTERN');
     if (at < 0) { if (!L.probe) L.probe = { cost: 999 }; return L.probe; }
     const start = parsePattern(lines.slice(at + 1, at + 1 + N), N); if (!start) { L.probe = { cost: 999 }; return L.probe; }
     this.stats.withStart++;
+    if (this.halted()) { L.probe = L.probe || { cost: 999 }; return L.probe; }
     const r = await this.anneal(L, start, cfg.annealSecs, 4);
     L.probe = { cost: r ? r.wipe + 5 * r.dead : 999 };
     return L.probe;
@@ -246,7 +263,7 @@ class Engine {
   // --- one black-square annealing run (patac6) from a start pattern; registers the result
   async anneal(L, start, secs, priority = 2, temp = 3.0) {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
-    const res = await this.pool.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1000000000, 20, this.nextSeed(), temp, 's.txt'],
+    const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1000000000, 20, this.nextSeed(), temp, 's.txt'],
       env: { WALL: secs }, files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
@@ -262,7 +279,7 @@ class Engine {
   }
 
   async evalPattern(L, pat) {
-    const res = await this.pool.run({ tool: 'pateval', args: ['g.txt', 't.txt', 'd.txt', 'p.txt'], env: { WIPES: 1 },
+    const res = await this.run({ tool: 'pateval', args: ['g.txt', 't.txt', 'd.txt', 'p.txt'], env: { WIPES: 1 },
       files: Object.assign(this.layoutFiles(L), { 'p.txt': pat }), dictExtra: this.dictExtra(L), timeoutMs: 20000, priority: 6 });
     const m = res.stdout.match(/struct (\d+) conn (\d) dead (\d+) wipeouts (\d+) white (\d+)/);
     if (!m) return null;
@@ -308,7 +325,7 @@ class Engine {
     const r1 = d ? r0 + Ln - 1 : r0, c1 = d ? c0 : c0 + Ln - 1;
     const G = cur.pattern.trim().split('\n').map(r => r.split(' ').map(t => t === '.' ? '#' : t));
     const st = G.map((row, a) => row.map((t, b) => (a >= r0 - radius && a <= r1 + radius && b >= c0 - radius && b <= c1 + radius && !/[A-Z]/.test(t)) ? '?' : t).join(' ')).join('\n') + '\n';
-    const res = await this.pool.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.TB, 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', cur.wipe],
+    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.TB, 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', cur.wipe],
       files: Object.assign(this.layoutFiles(L), { 's.txt': st }), dictExtra: this.dictExtra(L), timeoutMs: secs * 1000, priority: 2 });
     this.stats.repairRuns++;
     const lines = res.stdout.split('\n');
@@ -322,7 +339,7 @@ class Engine {
 
   // ======================= stages =======================
   // Layout search: keep `gens` generator runs going (fresh or elite-seeded), evaluate + probe snapshots.
-  async layoutStage({ minutes, runSecs = 40, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search' }) {
+  async layoutStage({ minutes, runSecs = 40, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search', stopOnClean = false }) {
     const until = Date.now() + minutes * 60000, pending = new Set(); let k = 0;
     const gens = Math.max(1, Math.floor(this.pool.n / 2));
     const startRun = () => {
@@ -333,7 +350,7 @@ class Engine {
       let family = `${strat}-${this.seed}`;
       if (elite) { const E = elite[kk % elite.length]; env.SEEDFILE = 'seed.txt'; env.NOFIX = 1; files['seed.txt'] = themeText(E.ents); family = E.family; }
       const snaps = [];
-      const p = this.pool.run({ tool: 'layout', args: [this.nextSeed(), 1000000000], env, files, onLine: this.snapshotParser(s => snaps.push(s)),
+      const p = this.run({ tool: 'layout', args: [this.nextSeed(), 1000000000], env, files, onLine: this.snapshotParser(s => snaps.push(s)),
         timeoutMs: (env.WALL + 30) * 1000, priority: 1 }).then(async () => {
           this.stats.layoutRuns++; this.stats.snapshots += snaps.length;
           const pick = new Set([snaps.length - 1]); const step = Math.max(1, Math.floor(snaps.length / 5));
@@ -345,11 +362,17 @@ class Engine {
       pending.add(p); p.then(() => pending.delete(p));
     };
     this.log(`${label}: ${minutes} min, ${gens} generator(s) at a time${elite ? `, seeded from ${elite.length} layout(s)` : ''}`);
+    this.abort = false;
     while (!this.stopFlag && Date.now() < until - 4000) {
+      if (stopOnClean && this.hasClean()) {
+        this.log(`${label}: found a pattern with 0 dead squares and 0 failing slots, ending this stage early.`);
+        this.abort = true; this.pool.cancel(this.tag); break;
+      }
       while (pending.size < gens && Date.now() < until - 4000 && !this.stopFlag) startRun();
       await Promise.race([...pending, new Promise(r => setTimeout(r, 1000))]);
     }
     await Promise.all(pending);
+    this.abort = false;
   }
 
   ranked() {   // best layouts first: probe/fill cost, then score
@@ -358,16 +381,18 @@ class Engine {
   }
 
   // Elite refinement: restart the generator from the best few layouts (different families).
-  async eliteStage({ minutes, topK = 2, runSecs = 40 }) {
+  async eliteStage({ minutes, topK = 2, runSecs = 40, stopOnClean = false }) {
+    if (stopOnClean && this.hasClean()) { this.log('Refine best families: skipped, a pattern with 0 dead squares and 0 failing slots already exists.'); return { skipped: 'a pattern with 0 dead squares and 0 failing slots already exists' }; }
     const fams = new Set(), elite = [];
     for (const L of this.ranked()) { if (fams.has(L.family) || (L.probe && L.probe.cost >= 999)) continue; fams.add(L.family); elite.push(L); if (elite.length >= topK) break; }
-    if (!elite.length) { this.log('Elite refinement: no layout with a starting pattern yet, skipped'); return; }
-    await this.layoutStage({ minutes, runSecs, elite, label: 'Elite refinement' });
+    if (!elite.length) { this.log('Refine best families: skipped, no layout has a starting pattern yet.'); return { skipped: 'no layout has a starting pattern yet' }; }
+    await this.layoutStage({ minutes, runSecs, elite, label: 'Refine best families', stopOnClean });
   }
 
   // Full fill attempt (longer start search + anneal) on the top layouts.
   async fullAttempt({ topK = 3, startSecs = 10, annealSecs = 30 }) {
     const top = this.ranked().filter(L => !L.probe || L.probe.cost < 999).slice(0, topK);
+    if (!top.length) { this.log('Full fill attempt: skipped, no layout has a starting pattern yet.'); return { skipped: 'no layout has a starting pattern yet' }; }
     this.log(`Full fill attempt on ${top.length} layout(s)`);
     await Promise.all(top.map(L => this.probe(L, { startSecs, annealSecs })));
   }
@@ -376,7 +401,7 @@ class Engine {
   async fillStage({ minutes, topK = 2, restartSecs = 120, repair = true, repairShare = 0.3 }) {
     const until = Date.now() + minutes * 60000;
     const top = this.ranked().filter(L => L.patterns.length).slice(0, topK);
-    if (!top.length) { this.log('Black-square search: no layout has a pattern yet (run a probe or full attempt first)'); return; }
+    if (!top.length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
     this.log(`Black-square search: ${minutes} min on ${top.length} layout(s), ${this.pool.n} parallel runs`);
     const pending = new Set(); let k = 0;
     const one = () => {

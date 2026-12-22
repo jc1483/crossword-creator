@@ -252,6 +252,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Tests: `web/test/e2e.js` (Node, worker_threads) and `web/test/browser.py` (Playwright + /usr/bin/google-chrome). JS layscore matches Python exactly.
    - In a 2.5-min Chrome test with 2 workers on 23×23 it reached **0 dead / 1 failing slot** (best result so far; randomness helps, more cores help more).
 
+21. **User's own find + web app update (2026-12-22).**
+   - The user found a 21×21 pattern in the app with 0 dead / 0 failing slots. It fills only with the 30+ list (0.3s with `acsolve`); at 40+
+     the solver proves it impossible, at 45+ 13 slots wipe out, at 50+ the slot I_R (col 6, rows 4–6) has no word. That fill has 66 of 116
+     entries below score 50. It uses STUFFERS for the STOCKINGSTUFFERS family, which is **not** an approved alternate (asked the user). Files: `/home/claude/u1/` (not committed).
+     Lesson: "0 failing slots" means propagation passes, not that a fill exists; the min score in the app matters.
+   - Web app changes: theme families are rows of two boxes (preferred word + alternates, Optional tick, remove ×) with a "+ Add family"
+     button and a bulk text import/export; sessions are a list kept in IndexedDB (rename, save as copy, new, load, copy, delete with
+     confirm, import pasted), and the current session saves when a run starts, every 15s and when it ends; both layout stages have
+     "Stop early once a pattern has 0 dead squares and 0 failing slots" (engine `stopOnClean`, `Pool.cancel(tag)`, refine stage skipped
+     if a clean pattern exists; stages report why they were skipped); WCAG 2.2 AA colours (text ≥ 4.5:1, borders/graphics ≥ 3:1 in both
+     themes, grid is white/black in both themes), axe-core reports no violations in light or dark, before or after a run
+     (`web/test/browser2.py`; `web/test/earlystop.js` checks the early stop).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
