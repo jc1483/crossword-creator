@@ -105,6 +105,13 @@ $('fams').addEventListener('click', e => {
 });
 $('addfam').addEventListener('click', () => { families.push({ p: '', alts: '', opt: false, forms: false }); renderFams(true); saveSettings(); });
 $('bulkshow').addEventListener('click', () => { $('bulk').value = famToText(); });
+$('copyfams').addEventListener('click', () => copy(famToText() + '\n', `${families.length} families`));
+$('pastefams').addEventListener('click', async () => {
+  $('bulkbox').open = true;
+  try { const t = await navigator.clipboard.readText(); if (t && t.trim()) { $('bulk').value = t; log('Pasted families from the clipboard: check them, then press Replace families with this text.'); } }
+  catch (e) { /* reading the clipboard is often blocked: the person pastes into the box instead */ }
+  $('bulk').focus();
+});
 $('bulkload').addEventListener('click', () => {
   const f = famFromText($('bulk').value); if (!f.length) { log('No families found in the pasted text.'); return; }
   families = f; renderFams(); saveSettings(); log(`Loaded ${f.length} families from text.`);
@@ -188,7 +195,7 @@ function startNewSession(name) { session = { id: newId(), name: name || `Session
 function bestSummary(e) {
   if (!e) return '–'; if (e.solution) return 'Filled';
   const L = e.ranked ? e.ranked()[0] : null;
-  return L && L.best ? `${L.best.dead} dead, ${L.best.wipe} failing` : (L ? 'layouts only' : '–');
+  return L && L.best ? (L.best.wipe >= 999 ? `${L.best.dead} dead, a slot has no word` : `${L.best.dead} dead, ${L.best.wipe} failing`) : (L ? 'layouts only' : '–');
 }
 async function saveSession(reason) {
   if (!engine || !session.id) return;
@@ -254,6 +261,82 @@ function resetView() {
   $('rows').innerHTML = ''; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
   $('status').textContent = 'Ready'; ui();
 }
+
+// ---------------------------------------------------------------- pasted layout
+let pendingImport = null;
+function parseLayoutText(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const rows = lines.map(l => /\s/.test(l) ? l.split(/\s+/) : [...l]);
+  const N = rows.length;
+  if (N < 13 || N > 25) throw new Error(`the grid has ${N} rows; it must be between 13 and 25`);
+  rows.forEach((r, i) => { if (r.length !== N) throw new Error(`row ${i + 1} has ${r.length} squares, expected ${N}`); });
+  const all = rows.flat(), hasHash = all.includes('#'), dotIsBlack = !hasHash && all.includes('_') && all.includes('.');
+  const isBlack = t => t === '#' || (t === '.' && dotIsBlack);
+  const letter = (r, c) => /^[A-Za-z]$/.test(rows[r][c]) ? rows[r][c].toLowerCase() : null;
+  const theme = new Set(famGroups().flatMap(g => g.words));
+  const keep = rows.map(r => r.map(() => false)); const found = [], other = [];
+  for (let d = 0; d < 2; d++) for (let a = 0; a < N; a++) {
+    let b = 0;
+    while (b < N) {
+      const at = i => d ? letter(i, a) : letter(a, i);
+      if (!at(b)) { b++; continue; }
+      const s0 = b; let w = ''; while (b < N && at(b)) { w += at(b); b++; }
+      if (w.length < 2) continue;
+      if (theme.has(w)) { found.push(w); for (let i = s0; i < b; i++) keep[d ? i : a][d ? a : i] = true; } else other.push(w);
+    }
+  }
+  const g = rows.map((r, i) => r.map((t, j) => keep[i][j] ? letter(i, j) : null));
+  const dropped = rows.reduce((n, r, i) => n + r.filter((t, j) => letter(i, j) && !keep[i][j]).length, 0);
+  const blacks = all.filter(isBlack).length;
+  const pattern = blacks ? rows.map((r, i) => r.map((t, j) => isBlack(t) ? '.' : (g[i][j] ? g[i][j].toUpperCase() : '_')).join(' ')).join('\n') + '\n' : null;
+  // which required families are not covered (each family needs its own word)
+  const fams = famGroups(), used = new Set(), missing = [];
+  fams.forEach(f => { const w = found.find(x => f.words.includes(x) && !used.has(x)); if (w) used.add(w); else if (f.required) missing.push(f.words[0]); });
+  return { N, g, pattern, found: [...new Set(found)], other: [...new Set(other)], dropped, blacks, missing };
+}
+$('uselayout').addEventListener('click', () => {
+  if (running) { $('layoutinfo').textContent = 'Stop the current run first.'; return; }
+  try {
+    const P = parseLayoutText($('layoutin').value);
+    if (String(P.N) !== val('size')) { setVal('size', P.N); groupInfo(); autoLabels(); }
+    setVal('st-layout', false); drawTrack(); saveSettings();
+    pendingImport = P;
+    const parts = [`${P.N}×${P.N} grid, ${P.found.length} theme words recognised`];
+    if (P.missing.length) parts.push(`missing required families: ${P.missing.join(', ')}`);
+    if (P.dropped) parts.push(`${P.dropped} letters outside theme words ignored${P.other.length ? ` (${P.other.slice(0, 8).join(', ')}${P.other.length > 8 ? ', …' : ''})` : ''}`);
+    parts.push(P.blacks ? `${P.blacks} black squares will be tried as the starting pattern` : 'no black squares (the stages will find them)');
+    $('layoutinfo').textContent = parts.join('; ') + '. Press Run selected stages.';
+    log(`Layout ready to run: ${parts.join('; ')}.`);
+  } catch (e) { $('layoutinfo').textContent = 'Could not read that layout: ' + e.message + '.'; }
+});
+$('clearfocus').addEventListener('click', () => {
+  pendingImport = null; $('layoutin').value = ''; $('layoutinfo').textContent = '';
+  if (engine && engine.focus) { engine.focus = null; log('The pasted layout is no longer run first.'); render(); }
+});
+
+// ---------------------------------------------------------------- export for analysis
+const dlNS = (window.claude && window.claude.use) ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+async function saveFile(name, text, what) {
+  const blob = new Blob([text], { type: 'application/json' });
+  const d = await Promise.race([dlNS, new Promise(r => setTimeout(() => r(null), 3000))]);
+  if (d) {
+    try { await d.save({ filename: name, data: blob }); log(`Saved ${name}.`); return; }
+    catch (e) { if (e && e.code === 'declined') { log('Save cancelled.'); return; } if (e && e.code === 'rate_limited') { log('A save is already waiting for your answer.'); return; } }
+  }
+  try {   // opened from a file or another host: an ordinary download
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000); log(`Downloaded ${name} (if nothing appeared, use Copy session instead).`);
+  } catch (e) { copy(text, what); }
+}
+$('export').addEventListener('click', () => {
+  if (!engine) { log('Nothing to export yet: run a stage first.'); return; }
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const name = `crossword-results-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+  const data = { app: 'crossword-generator', format: 1, exportedAt: d.toISOString(), session: { id: session.id, name: session.name },
+    settings: getSettings(), familiesText: famToText(), config: (({ N, fill, TB, minWhite, minScore, workers }) => ({ N, fill, TB, minWhite, minScore, workers }))(config()),
+    cores: navigator.hardwareConcurrency || null, log: logLines.slice(), results: engine.exportJSON() };
+  saveFile(name, JSON.stringify(data), 'the run results');
+});
 
 // ---------------------------------------------------------------- engine assets
 let MODULES = null, WORDS = null, workerURL = null;
@@ -325,6 +408,11 @@ async function run() {
   const W = wordsFor(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
   engine.pool = pool; engine.stopFlag = !!engine.solution; running = true; ui(); renderSessions();
+  if (pendingImport) {
+    if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');
+    else { const L = await engine.importLayout(pendingImport.g, pendingImport.pattern); selected = L.id; render(); }
+    pendingImport = null;
+  }
   log(`Run started: ${c.N}×${c.N}, at most ${c.TB} black squares (${c.minWhite}+ white), fill words scored ${c.minScore}+, ${c.workers} workers.`);
   const t0 = Date.now(); const saver = setInterval(() => saveSession(), 15000);
   const ticker = setInterval(() => { $('status').innerHTML = statusText(); }, 1000);
@@ -378,8 +466,8 @@ function render() {
   const ranked = engine.ranked();
   if (running && currentStage) $('s-' + currentStage).textContent = 'Running… ' + stageSummary(currentStage);
   $('rows').innerHTML = ranked.slice(0, 20).map(L => {
-    const best = L.best ? `${L.best.dead} dead, ${L.best.wipe} failing` : '–';
-    const sol = engine.solution && engine.solution.layout === L.id ? ' (filled)' : '';
+    const best = L.best ? (L.best.wipe >= 999 ? `${L.best.dead} dead, a slot has no word` : `${L.best.dead} dead, ${L.best.wipe} failing`) : '–';
+    const sol = (engine.solution && engine.solution.layout === L.id ? ' (filled)' : '') + (engine.focus === L.id ? ' (your layout, run first)' : '');
     return `<tr data-id="${L.id}" tabindex="0" aria-selected="${selected === L.id}"${selected === L.id ? ' class="sel"' : ''}><td>${L.id}</td><td>${esc(L.family)}</td><td>${best}${sol}</td><td>${L.probe ? (L.probe.cost >= 999 ? 'no start' : L.probe.cost) : '–'}</td><td>${L.score.toFixed(1)}</td><td>${L.feat ? Math.round(L.feat.density * 100) : '–'}%</td></tr>`;
   }).join('');
   drawGrid(currentLayout());
@@ -403,7 +491,7 @@ function drawGrid(L) {
     h += `<div${cls ? ` class="${cls}"` : ''}>${ch}</div>`;
   }
   el.innerHTML = h;
-  const res = solved ? 'Filled crossword' : L.best ? `${L.best.dead} dead squares, ${L.best.wipe} failing slot${L.best.wipe === 1 ? '' : 's'}` : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
+  const res = solved ? 'Filled crossword' : L.best ? (L.best.wipe >= 999 ? `${L.best.dead} dead squares, and a slot with no possible word` : `${L.best.dead} dead squares, ${L.best.wipe} failing slot${L.best.wipe === 1 ? '' : 's'}`) : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
   const white = L.best ? ` · ${L.best.white} white (${(100 * L.best.white / (N * N)).toFixed(1)}%)` : '';
   $('gridcap').innerHTML = `${esc(res)}<small>Layout #${L.id} · ${esc(L.family)} · ${L.placed ? L.placed.length : ''} theme words${white}</small>`;
   el.setAttribute('aria-label', `${N} by ${N} grid, layout ${L.id}: ${res}`);

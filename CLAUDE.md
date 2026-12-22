@@ -274,6 +274,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    5 → 4 failing in under a minute (pure flips without the slack tie-breaker found nothing). Layout generator candidate buffer
    raised to 1,000,000 (forms make families bigger). axe-core: no WCAG violations in either theme.
 
+23. **Web app: export / families / pasted layouts (2026-12-22).** The artifact now declares the `downloads` capability.
+   "Export run results (.json)" (format 1: settings, families text, config, cores, log, `results` = engine.exportJSON(): layouts with
+   features, m0, struct, probe, full, best, patterns; rejected snapshots with reason; events {t, layout, source, dead, wipe, white, prev,
+   improved}). **When the user uploads an export, run `python3 bench/analyze_export.py FILE.json`** to see feature predictiveness and
+   which methods improve; refit `layscore` weights from it (see `bench/lsfit.py` for the leave-one-family-out method). Full-attempt results
+   are now stored in `L.full` (no longer overwrite `L.probe`). Sessions keep layout ids, focus, rejected, events and stats.
+   "Copy all families" / "Paste families…" (clipboard, falls back to the text box). "Run on your own layout": paste a grid; theme-word
+   letters become the layout, black squares the starting pattern; engine.importLayout + engine.focus (ranked first in refine, full, fill).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

@@ -38,3 +38,15 @@ compound words only get plural/singular forms of their last word. The added form
 - `test/` - Node harness (`e2e.js` runs the pipeline headless with worker_threads) and `browser.py` (Playwright + Chrome).
 
 WebAssembly speed is about 88% of native (patac6, 20s run, SIMD build). Memory is 35-55 MB per running tool.
+
+## Export, families, pasted layouts
+
+- **Export run results (.json)** saves everything a session learned: every layout checked with its scoring features, M0/structure
+  results, probe / full-attempt / best results and patterns, rejected snapshots with the reason, and an event timeline (which method:
+  probe, full, anneal, flip, window, pasted produced each pattern and whether it improved). In the hosted page this uses the
+  `downloads` capability; opened from a file it is an ordinary download. `bench/analyze_export.py FILE.json` reports how well each
+  layout-score feature predicts real fill outcomes and which repair methods produce improvements.
+- **Copy all families / Paste families…** move the family list between runs as text (`?` = optional, `+` = word forms).
+- **Run on your own layout**: paste a grid (letters, `#` black, `_` or `.` empty). Letters in theme words become the layout, other
+  letters are ignored, black squares are tried as the starting pattern. The layout is run first in the refine, full fill and
+  black-square stages (layout search is switched off for that run).

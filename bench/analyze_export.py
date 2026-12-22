@@ -1,0 +1,54 @@
+"""Analyse web-app result exports (crossword-results-*.json) to refine the layout score.
+usage: python3 bench/analyze_export.py FILE.json [FILE2.json ...]
+For every layout that passed the checks it takes the scoring features and the real fill outcome
+(no starting pattern = worst; else failing slots + 5 x dead squares of the best pattern found), then reports
+how well each feature and the current score predict that outcome, and which repair methods produced improvements."""
+import json, sys, collections
+
+def rank(v):
+    o = sorted(range(len(v)), key=lambda i: v[i]); r = [0] * len(v); i = 0
+    while i < len(o):
+        j = i
+        while j + 1 < len(o) and v[o[j + 1]] == v[o[i]]: j += 1
+        for k in range(i, j + 1): r[o[k]] = (i + j) / 2
+        i = j + 1
+    return r
+def spearman(a, b):
+    if len(a) < 3: return float('nan')
+    ra, rb = rank(a), rank(b); n = len(a); ma = sum(ra) / n; mb = sum(rb) / n
+    num = sum((x - ma) * (y - mb) for x, y in zip(ra, rb)); da = sum((x - ma) ** 2 for x in ra) ** .5; db = sum((y - mb) ** 2 for y in rb) ** .5
+    return num / (da * db) if da and db else float('nan')
+def auc(x, y):
+    pos = [a for a, b in zip(x, y) if b]; neg = [a for a, b in zip(x, y) if not b]
+    if not pos or not neg: return float('nan')
+    return sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg))
+
+rows, events, rejected = [], [], collections.Counter()
+for f in sys.argv[1:]:
+    d = json.load(open(f)); r = d['results']
+    print(f"{f}: {r['N']}x{r['N']}, {len(r['layouts'])} layouts, {len(r['rejected'])} rejected, {len(r['events'])} events, min score {d['config']['minScore']}, {d.get('cores')} cores")
+    for x in r['rejected']: rejected[x['reason'].split(':')[0]] += 1
+    events += r['events']
+    for L in r['layouts']:
+        if not L.get('features') or L.get('src') == 'pasted': continue
+        costs = [c['cost'] for c in (L.get('probe'), L.get('full')) if c]
+        if L.get('best') and L['best']['wipe'] < 999: costs.append(L['best']['wipe'] + 5 * L['best']['dead'])
+        if not costs: continue
+        cost = min(costs); start = cost < 999
+        rows.append(dict(L['features'], score=L['score'], cost=cost, start=start, family=L['family']))
+print(f"\nrejected before scoring: {dict(rejected)}")
+print(f"layouts with a fill outcome: {len(rows)} ({sum(r['start'] for r in rows)} got a starting pattern)")
+if rows:
+    worst = max([r['cost'] for r in rows if r['start']] or [0]) + 10
+    u = [-(r['cost'] if r['start'] else worst) for r in rows]
+    feats = ['score', 'score_v1', 'edge_need', 'sandwich', 'density', 'crowd', 'cross_mean', 'cross_p10', 'weak_letters']
+    print('\nfeature        Spearman vs outcome   AUC for getting a start   Spearman when a start exists   (higher = predicts better fill)')
+    S = [i for i, r in enumerate(rows) if r['start']]
+    for f in feats:
+        x = [r.get(f, 0) for r in rows]
+        print(f"{f:14s} {spearman(x, u):+.2f}                 {auc(x, [r['start'] for r in rows]):.2f}                      {spearman([x[i] for i in S], [u[i] for i in S]):+.2f}")
+if events:
+    print('\nimprovements by method (source: improvements / patterns evaluated):')
+    by = collections.defaultdict(lambda: [0, 0])
+    for e in events: by[e['source']][1] += 1; by[e['source']][0] += bool(e.get('improved'))
+    for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}")

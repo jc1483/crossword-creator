@@ -227,7 +227,7 @@ class Engine {
     // opts: {pool, N, TB, minWhite, groups, wordSet, layscore, log(msg), onUpdate(state)}
     Object.assign(this, opts);
     this.themeSet = new Set(this.groups.flatMap(g => g.words));
-    this.layouts = []; this.lastId = 0;            // evaluated layouts {id, family, src, g, ents, score, m0, struct, probe, patterns:[], best:{wipe,dead,pattern}}
+    this.layouts = []; this.lastId = 0; this.rejected = []; this.events = []; this.focus = null; this.t0 = Date.now();            // evaluated layouts {id, family, src, g, ents, score, m0, struct, probe, patterns:[], best:{wipe,dead,pattern}}
     this.tag = 'stage'; this.abort = false; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
     this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0 };
   }
@@ -260,9 +260,9 @@ class Engine {
     const key = snap.rows.map(r => r.join('')).join('');
     if (this.seen.has(key)) return null; this.seen.add(key);
     this.stats.evaluated++;
-    const placed = snap.words; if (new Set(placed).size !== placed.length) return null;        // a word may serve only one group
+    const placed = snap.words; if (new Set(placed).size !== placed.length) { this.reject(family, src, snap.rows, 'word used twice'); return null; }        // a word may serve only one group
     const ents = runsOf(g, N);
-    for (const e of ents) if (!this.themeSet.has(e.w) && !this.wordSet.has(e.w)) return null; // incidental runs must be real words
+    for (const e of ents) if (!this.themeSet.has(e.w) && !this.wordSet.has(e.w)) { this.reject(family, src, snap.rows, 'non-word run: ' + e.w); return null; } // incidental runs must be real words
     const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null };
     L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
@@ -274,32 +274,39 @@ class Engine {
       const st = await this.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 2500, priority: 5 });
       L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
     }
-    if (L.m0 !== 'pass' || L.struct === 'impossible' || this.halted()) return null;
+    if (L.m0 !== 'pass' || L.struct === 'impossible') { this.reject(family, src, snap.rows, L.m0 !== 'pass' ? 'impossible (word check)' : 'impossible (structure)', L.feat); return null; }
+    if (this.halted()) return null;
+    L.t = Date.now() - this.t0;
     this.stats.passing++; L.id = ++this.lastId; this.layouts.push(L);
     if (probe && !this.halted()) await this.probe(L, probeCfg);
     this.update();
     return L;
   }
 
+  reject(family, src, rows, reason, feat) {
+    this.stats.rejected = (this.stats.rejected || 0) + 1;
+    if (this.rejected.length < 3000) this.rejected.push({ t: Date.now() - this.t0, family, src, reason, rows: rows.map(r => r.join('')), feat: feat || null });
+  }
+
   // --- 10s fill probe (or longer "full attempt"): word-feasible start + short black-square anneal
-  async probe(L, cfg) {
+  async probe(L, cfg, key = 'probe') {
     const N = this.N, files = this.layoutFiles(L), extra = this.dictExtra(L);
     const st = await this.run({ tool: 'exact_pat2', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1, 300000, 100000, this.nextSeed() % 1000 + 1, 23],
       files, dictExtra: extra, timeoutMs: cfg.startSecs * 1000, priority: 4 });
-    if (this.halted() && st.timedOut) return L.probe;
+    if (this.halted() && st.timedOut) return L[key];
     const lines = st.stdout.split('\n'); this.stats.probed++;
     const at = lines.indexOf('PATTERN');
-    if (at < 0) { if (!L.probe) L.probe = { cost: 999 }; return L.probe; }
-    const start = parsePattern(lines.slice(at + 1, at + 1 + N), N); if (!start) { L.probe = { cost: 999 }; return L.probe; }
+    if (at < 0) { if (!L[key]) L[key] = { cost: 999 }; return L[key]; }
+    const start = parsePattern(lines.slice(at + 1, at + 1 + N), N); if (!start) { L[key] = { cost: 999 }; return L[key]; }
     this.stats.withStart++;
-    if (this.halted()) { L.probe = L.probe || { cost: 999 }; return L.probe; }
-    const r = await this.anneal(L, start, cfg.annealSecs, 4);
-    L.probe = { cost: r ? r.wipe + 5 * r.dead : 999 };
-    return L.probe;
+    if (this.halted()) { L[key] = L[key] || { cost: 999 }; return L[key]; }
+    const r = await this.anneal(L, start, cfg.annealSecs, 4, 3.0, {}, key);
+    L[key] = { cost: r ? r.wipe + 5 * r.dead : 999 };
+    return L[key];
   }
 
   // --- one black-square annealing run (patac6) from a start pattern; registers the result
-  async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}) {
+  async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal') {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
     const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1000000000, 20, this.nextSeed(), temp, 's.txt'],
       env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
@@ -313,7 +320,7 @@ class Engine {
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
     if (bi < 0) return null;
     const pat = parsePattern(lines.slice(bi + 1), this.N); if (!pat) return null;
-    return this.registerPattern(L, pat);
+    return this.registerPattern(L, pat, source);
   }
 
   async evalPattern(L, pat) {
@@ -325,12 +332,13 @@ class Engine {
     return { struct: +m[1], conn: +m[2], dead: +m[3], wipe: +m[4], white: +m[5], wipes };
   }
 
-  async registerPattern(L, pat) {
+  async registerPattern(L, pat, source = 'anneal') {
     const ev = await this.evalPattern(L, pat); if (!ev) return null;
     const rec = Object.assign({ pattern: pat }, ev);
     if (ev.struct === 0 && ev.conn === 1 && ev.white >= this.minWhite) {
       L.patterns.push(rec); if (L.patterns.length > 12) { L.patterns.sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead)); L.patterns.length = 12; }
-      const cost = ev.wipe + 5 * ev.dead;
+      const cost = ev.wipe + 5 * ev.dead, prev = L.best ? L.best.wipe + 5 * L.best.dead : null;
+      if (this.events.length < 20000) this.events.push({ t: Date.now() - this.t0, layout: L.id, source, dead: ev.dead, wipe: ev.wipe, white: ev.white, prev, improved: prev === null || cost < prev });
       if (!L.best || cost < L.best.wipe + 5 * L.best.dead) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white)`); this.update(); }
     }
     return rec;
@@ -360,7 +368,7 @@ class Engine {
   async flipRepair(L, secs = 60) {
     if (!L.best || !L.best.wipes.length) return null;
     this.stats.flipRuns = (this.stats.flipRuns || 0) + 1;
-    return this.anneal(L, L.best.pattern, secs, 2, 3.0, { FLIP: 2 });
+    return this.anneal(L, L.best.pattern, secs, 2, 3.0, { FLIP: 2 }, 'flip');
   }
 
   // --- local exact repair around one wiped-out slot (port of scripts/lnsdrive.py)
@@ -379,7 +387,7 @@ class Engine {
     let k = -1; lines.forEach((l, i) => { if (l.startsWith('IMPROVED')) k = i; });
     if (k < 0) return null;
     const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N);
-    return pat ? this.registerPattern(L, pat) : null;
+    return pat ? this.registerPattern(L, pat, 'window') : null;
   }
 
   // ======================= stages =======================
@@ -422,7 +430,9 @@ class Engine {
 
   ranked() {   // best layouts first: probe/fill cost, then score
     const cost = L => L.best ? L.best.wipe + 5 * L.best.dead : (L.probe ? L.probe.cost : 1000);
-    return [...this.layouts].sort((a, b) => cost(a) - cost(b) || b.score - a.score);
+    const r = [...this.layouts].sort((a, b) => cost(a) - cost(b) || b.score - a.score);
+    if (this.focus) { const i = r.findIndex(L => L.id === this.focus); if (i > 0) r.unshift(r.splice(i, 1)[0]); }
+    return r;
   }
 
   // Elite refinement: restart the generator from the best few layouts (different families).
@@ -439,7 +449,7 @@ class Engine {
     const top = this.ranked().filter(L => !L.probe || L.probe.cost < 999).slice(0, topK);
     if (!top.length) { this.log('Full fill attempt: skipped, no layout has a starting pattern yet.'); return { skipped: 'no layout has a starting pattern yet' }; }
     this.log(`Full fill attempt on ${top.length} layout(s)`);
-    await Promise.all(top.map(L => this.probe(L, { startSecs, annealSecs })));
+    await Promise.all(top.map(L => this.probe(L, { startSecs, annealSecs }, 'full')));
   }
 
   // Black-square search: many diverse patac6 restarts (+ optional local repair) on the top layouts until solved or time is up.
@@ -459,7 +469,7 @@ class Engine {
         const pats = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead));
         const pick = Math.random() < 0.5 ? pats[0] : pats[Math.floor(Math.random() * pats.length)];
         const secs = Math.max(10, Math.min(restartSecs, (until - Date.now()) / 1000));
-        p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0);
+        p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0, {}, 'anneal');
       }
       p = p.then(() => this.update()); pending.add(p); p.then(() => pending.delete(p));
     };
@@ -470,22 +480,63 @@ class Engine {
     await Promise.all(pending);
   }
 
+  // ---- a layout pasted by the user: theme letters g (null = empty) and an optional black-square pattern
+  async importLayout(g, pattern, label = 'pasted') {
+    const N = this.N, ents = runsOf(g, N);
+    const placed = ents.filter(e => this.themeSet.has(e.w)).map(e => e.w);
+    const L = { id: ++this.lastId, family: `${label}-${this.lastId}`, src: 'pasted', g, ents, placed, patterns: [], best: null, probe: null, t: Date.now() - this.t0 };
+    L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
+    const files = this.layoutFiles(L), extra = this.dictExtra(L);
+    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 3000, priority: 5 });
+    L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
+    const st = await this.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 3000, priority: 5 });
+    L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
+    this.layouts.push(L); this.focus = L.id;
+    this.log(`Pasted layout added as #${L.id}: ${placed.length} theme words, layout score ${L.score.toFixed(1)}` +
+      (L.m0 !== 'pass' ? ', WARNING: the quick check says it cannot be filled at this black-square budget' : '') + (L.struct === 'impossible' ? ', WARNING: no valid black-square structure exists' : '') + '.');
+    if (pattern) {
+      const rec = await this.registerPattern(L, pattern, 'pasted');
+      if (!rec) this.log('The pasted black squares could not be evaluated.');
+      else if (rec.struct || !rec.conn || rec.white < this.minWhite) this.log(`The pasted black squares were not kept: ${rec.struct ? 'some runs are shorter than 3 letters, ' : ''}${!rec.conn ? 'the white squares are not connected, ' : ''}${rec.white < this.minWhite ? `only ${rec.white} white squares (need ${this.minWhite})` : ''}`.replace(/, $/, '') + '.');
+      else this.log(rec.wipe >= 999 ? `Pasted black squares: ${rec.dead} dead squares; some slots have no possible word at all at this word-quality setting.` : `Pasted black squares: ${rec.dead} dead squares, ${rec.wipe} failing slots.`);
+    }
+    this.update();
+    return L;
+  }
+
+  // ---- export for analysis (everything the run learned)
+  exportJSON() {
+    const rows = g => g.map(r => r.map(c => c || '.').join(''));
+    return { N: this.N, TB: this.TB, minWhite: this.minWhite, elapsedMs: Date.now() - this.t0, stats: this.stats, solution: this.solution, focus: this.focus,
+      layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, t: L.t, rows: rows(L.g), placed: L.placed, features: L.feat, score: L.score,
+        m0: L.m0, struct: L.struct, probe: L.probe, full: L.full || null,
+        best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern } : null,
+        patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white })) })),
+      rejected: this.rejected, events: this.events };
+  }
+
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, elapsedMs: Date.now() - this.t0,
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
-        score: L.score, probe: L.probe, patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes })) })) };
+        score: L.score, m0: L.m0, struct: L.struct, t: L.t, probe: L.probe, full: L.full || null, patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes })) })) };
   }
   loadJSON(j) {
     for (const s of j.layouts) {
       const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
-      const L = { id: ++this.lastId, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, probe: s.probe, patterns: s.patterns, best: null };
+      const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
+      const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, probe: s.probe, full: s.full || null, patterns: s.patterns, best: null };
       L.feat = this.layscore.features(g, this.N, L.ents);
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
       L.best = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead))[0] || null;
       this.layouts.push(L); this.seen.add(s.rows.join('').toUpperCase().replace(/\./g, '.'));
     }
     if (j.solution) this.solution = j.solution;
+    if (j.focus) this.focus = j.focus;
+    if (j.rejected) this.rejected = j.rejected;
+    if (j.events) this.events = j.events;
+    if (j.stats) Object.assign(this.stats, j.stats);
+    if (j.elapsedMs) this.t0 = Date.now() - j.elapsedMs;    // timeline continues where the session left off
   }
 }
 
