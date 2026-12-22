@@ -313,6 +313,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Machine changed during the pause: old `-march=native` binaries in `/home/claude/cw/ac` crash with "Illegal instruction";
      rebuild from `web/src` (exact_pat2, pateval rebuilt; others not yet).
 
+26. **Second user export (2026-12-22 15:06; `bench/fit_v3/user_run_20261222-1506.json`).** The user's theme is now **22 families**
+   (export `familiesText`): STOCKINGSTUFFERS, BLUE*, GOLD* and BLUEFERNS families dropped; word forms on (+); new alternates such as
+   SCENEBOOK, EXITGAME, ESCAPEGAME, TRAINPUZZLE, WOODCARVE… (user-approved in the app). Run: 21×21, 74% fill (114 blacks), 50+, 16 workers,
+   40 min, older app version (score = v2, no `gen` field). 1,739 layouts, 741 with a start, 485 rejected by the word check.
+   - **Out-of-sample check of v3** (never fit on this data): Spearman 0.26, AUC 0.65, top-10% start rate 0.58 vs 0.43 overall; v2 here
+     0.27 / 0.64 / 0.57. gap1 alone: −0.27 / AUC 0.65 (the strongest single signal again). Within-family v3 Spearman 0.15.
+   - Layout #1434 (S0E) reached **0 dead / 0 failing** (328 white, 74.4%) via the full attempt, and 9 later anneal restarts found 0/0 variants.
+     `acsolve` **proves it unsatisfiable at 50+** (4 seeds, 8–30 s) and at 45+; at 40+ it fills in 27 s with 52 of 115 fill words below 50
+     (`examples/user_21x21_74pct_*`). Second time a 0/0 pattern proved unfillable at 50+.
+   - Method events: probe 741/741 (first pattern), full attempt 4/16 improvements, **anneal restarts from existing patterns 0/150
+     (300 s each), flip 0/16**. Suggests fill-stage time is better spent on fresh word-feasible starts and more layouts than on long
+     restarts from the current best.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
