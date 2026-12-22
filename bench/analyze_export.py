@@ -24,6 +24,7 @@ def auc(x, y):
     return sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg))
 
 rows, events, rejected = [], [], collections.Counter()
+gen = collections.defaultdict(list)
 for f in sys.argv[1:]:
     d = json.load(open(f)); r = d['results']
     print(f"{f}: {r['N']}x{r['N']}, {len(r['layouts'])} layouts, {len(r['rejected'])} rejected, {len(r['events'])} events, min score {d['config']['minScore']}, {d.get('cores')} cores")
@@ -36,6 +37,7 @@ for f in sys.argv[1:]:
         if not costs: continue
         cost = min(costs); start = cost < 999
         rows.append(dict(L['features'], score=L['score'], cost=cost, start=start, family=L['family']))
+        g = L.get('gen'); gen['on (gaps/room weighted)' if g and (g.get('GPW') or g.get('RMW')) else ('off' if g else 'unknown (older export)')].append((start, cost))
 print(f"\nrejected before scoring: {dict(rejected)}")
 print(f"layouts with a fill outcome: {len(rows)} ({sum(r['start'] for r in rows)} got a starting pattern)")
 if rows:
@@ -47,6 +49,11 @@ if rows:
     for f in feats:
         x = [r.get(f, 0) for r in rows]
         print(f"{f:14s} {spearman(x, u):+.2f}                 {auc(x, [r['start'] for r in rows]):.2f}                      {spearman([x[i] for i in S], [u[i] for i in S]):+.2f}")
+if gen:
+    print('\nlayout generator setting (the reliable signal is the start rate; probe costs are noisy, about +-10 on re-probes):')
+    for k, v in sorted(gen.items()):
+        st = [c for s_, c in v if s_]; st.sort()
+        print(f"  {k:26s} {len(v):5d} layouts, start rate {len(st) / len(v):.2f}, best {st[0] if st else '-'}, median {st[len(st) // 2] if st else '-'}")
 if events:
     print('\nimprovements by method (source: improvements / patterns evaluated):')
     by = collections.defaultdict(lambda: [0, 0])

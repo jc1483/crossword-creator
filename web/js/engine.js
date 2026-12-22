@@ -131,6 +131,27 @@ function wordForms(w, english) {
   return res;
 }
 
+// quick layout score v3 straight from a snapshot's rows (same formula as LayScore.features().score, without the word counts)
+function quickV3(rows, N) {
+  const g = rows.map(r => r.map(ch => (ch === '.' || ch === '_') ? null : ch));
+  const cap = new Set();
+  for (const e of runsOf(g, N)) { const L = e.w.length; for (const [rr, cc] of [[e.r - e.d, e.c - (1 - e.d)], [e.r + e.d * L, e.c + (1 - e.d) * L]]) if (rr >= 0 && rr < N && cc >= 0 && cc < N) cap.add(rr * N + cc); }
+  let gap1 = 0, room = 0, need = 0;
+  for (let d = 0; d < 2; d++) for (let a = 0; a < N; a++) { let prev = -9; for (let b = 0; b < N; b++) if (d === 0 ? g[a][b] : g[b][a]) { if (b - prev === 2) gap1++; prev = b; } }
+  const L = (r, c) => r >= 0 && r < N && c >= 0 && c < N && g[r][c];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    if (!g[r][c]) continue;
+    for (const [dr, dc] of [[0, 1], [1, 0]]) {
+      if (L(r - dr, c - dc) || L(r + dr, c + dc)) continue;
+      need++; let lo = 0, hi = 0;
+      while (true) { const rr = r - dr * (lo + 1), cc = c - dc * (lo + 1); if (rr < 0 || cc < 0 || cap.has(rr * N + cc)) break; lo++; }
+      while (true) { const rr = r + dr * (hi + 1), cc = c + dc * (hi + 1); if (rr >= N || cc >= N || cap.has(rr * N + cc)) break; hi++; }
+      room += lo + hi + 1;
+    }
+  }
+  return 0.4054 * (need ? room / need : 0) - 0.3174 * gap1 - 1.1347;
+}
+
 // ---------------------------------------------------------------- layout helpers
 function runsOf(g, N) {
   const out = [];
@@ -236,11 +257,12 @@ class LayScore {
 // ---------------------------------------------------------------- the pipeline
 class Engine {
   constructor(opts) {
+    // pickByScore: picking snapshots by v3 within one generator run showed no benefit (a coin flip on the user's data), so it is off by default
     // opts: {pool, N, TB, minWhite, groups, wordSet, layscore, log(msg), onUpdate(state)}
     Object.assign(this, opts);
     this.themeSet = new Set(this.groups.flatMap(g => g.words));
     this.layouts = []; this.lastId = 0; this.rejected = []; this.events = []; this.focus = null; this.t0 = Date.now();            // evaluated layouts {id, family, src, g, ents, score, m0, struct, probe, patterns:[], best:{wipe,dead,pattern}}
-    this.tag = 'stage'; this.abort = false; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
+    this.tag = 'stage'; this.abort = false; this.genWeights = this.genWeights || { GPW: 30, RMW: 38 }; this.pickByScore = !!this.pickByScore; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
     this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0 };
   }
   nextSeed() { return this.seed++; }
@@ -275,7 +297,7 @@ class Engine {
     const placed = snap.words; if (new Set(placed).size !== placed.length) { this.reject(family, src, snap.rows, 'word used twice'); return null; }        // a word may serve only one group
     const ents = runsOf(g, N);
     for (const e of ents) if (!this.themeSet.has(e.w) && !this.wordSet.has(e.w)) { this.reject(family, src, snap.rows, 'non-word run: ' + e.w); return null; } // incidental runs must be real words
-    const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null };
+    const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null, gen: snap.gen || null };
     L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
     if (this.halted()) return null;
@@ -410,17 +432,23 @@ class Engine {
     const startRun = () => {
       const kk = k++, strat = elite ? 'elite' : (kk % 2 ? 'S0E' : 'S5E');
       const env = { N: this.N, XSW: strat === 'S0E' ? 0 : 20, EDW: 30, CRW: 8, SWW: 60, XMIN: 0, XW: 0, CONNREQ: 0,
-        WALL: Math.max(5, Math.min(runSecs, (until - Date.now()) / 1000)), GROUPSFILE: 'groups.txt', DICT: 'xw.txt' };
+        WALL: Math.max(5, Math.min(runSecs, (until - Date.now()) / 1000)), GROUPSFILE: 'groups.txt', DICT: 'xw.txt', GPW: this.genWeights.GPW, RMW: this.genWeights.RMW };
       const files = {};
       let family = `${strat}-${this.seed}`;
       if (elite) { const E = elite[kk % elite.length]; env.SEEDFILE = 'seed.txt'; env.NOFIX = 1; files['seed.txt'] = themeText(E.ents); family = E.family; }
-      const snaps = [];
-      const p = this.run({ tool: 'layout', args: [this.nextSeed(), 1000000000], env, files, onLine: this.snapshotParser(s => snaps.push(s)),
+      const snaps = []; const gen = { GPW: env.GPW, RMW: env.RMW };
+      const p = this.run({ tool: 'layout', args: [this.nextSeed(), 1000000000], env, files, onLine: this.snapshotParser(s => { s.gen = gen; snaps.push(s); }),
         timeoutMs: (env.WALL + 30) * 1000, priority: 1 }).then(async () => {
           this.stats.layoutRuns++; this.stats.snapshots += snaps.length;
-          const pick = new Set([snaps.length - 1]); const step = Math.max(1, Math.floor(snaps.length / 5));
-          for (let i = 0; i < snaps.length; i += step) pick.add(i);
-          const sel = [...pick].filter(i => i >= 0).sort((a, b) => b - a).slice(0, 6);
+          let sel;
+          if (this.pickByScore) {   // the last snapshot plus the 5 with the best quick layout score (v3)
+            const sc = snaps.map((s, i) => [quickV3(s.rows, this.N), i]).sort((a, b) => b[0] - a[0]);
+            sel = [...new Set([snaps.length - 1, ...sc.slice(0, 5).map(x => x[1])])].filter(i => i >= 0);
+          } else {                  // older behaviour: the last snapshot plus 5 spread over the run
+            const pick = new Set([snaps.length - 1]); const step = Math.max(1, Math.floor(snaps.length / 5));
+            for (let i = 0; i < snaps.length; i += step) pick.add(i);
+            sel = [...pick].filter(i => i >= 0).sort((a, b) => b - a).slice(0, 6);
+          }
           await Promise.all(sel.map(i => this.evaluate(snaps[i], family, label, probe, probeCfg)));
           this.update();
         });
@@ -520,7 +548,7 @@ class Engine {
   exportJSON() {
     const rows = g => g.map(r => r.map(c => c || '.').join(''));
     return { N: this.N, TB: this.TB, minWhite: this.minWhite, elapsedMs: Date.now() - this.t0, stats: this.stats, solution: this.solution, focus: this.focus,
-      layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, t: L.t, rows: rows(L.g), placed: L.placed, features: L.feat, score: L.score,
+      layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, t: L.t, gen: L.gen || null, rows: rows(L.g), placed: L.placed, features: L.feat, score: L.score,
         m0: L.m0, struct: L.struct, probe: L.probe, full: L.full || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white })) })),
@@ -531,13 +559,13 @@ class Engine {
   toJSON() {
     return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, elapsedMs: Date.now() - this.t0,
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
-        score: L.score, m0: L.m0, struct: L.struct, t: L.t, probe: L.probe, full: L.full || null, patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes })) })) };
+        score: L.score, m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes })) })) };
   }
   loadJSON(j) {
     for (const s of j.layouts) {
       const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
       const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
-      const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, probe: s.probe, full: s.full || null, patterns: s.patterns, best: null };
+      const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, gen: s.gen || null, probe: s.probe, full: s.full || null, patterns: s.patterns, best: null };
       L.feat = this.layscore.features(g, this.N, L.ents); L.score = L.feat.score;   // always the current score version
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
       L.best = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead))[0] || null;
@@ -552,4 +580,4 @@ class Engine {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };
+if (typeof module !== 'undefined') module.exports = { quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

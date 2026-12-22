@@ -32,7 +32,7 @@ treadmill walkingpad runningpad pad`;
 
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopd-layout', 'stopw-layout',
-  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip'];
+  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip', 'gen-v3'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -407,6 +407,7 @@ async function run() {
   await saveSession('run started');
   const W = wordsFor(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
+  engine.genWeights = val('gen-v3') ? { GPW: 30, RMW: 38 } : { GPW: 0, RMW: 0 };
   engine.pool = pool; engine.stopFlag = !!engine.solution; running = true; ui(); renderSessions();
   if (pendingImport) {
     if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');

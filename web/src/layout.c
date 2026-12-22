@@ -120,7 +120,17 @@ int lastunx=0;
 int edgeneed(){ int n=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(!g[r][c]) continue;
   if(!(r>0&&g[r-1][c]) && !(r<N-1&&g[r+1][c]) && (r<=1||r>=N-2)) n++;
   if(!(c>0&&g[r][c-1]) && !(c<N-1&&g[r][c+1]) && (c<=1||c>=N-2)) n++; } return n; }
-int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen()-EDW*edgeneed()+XSW*xsupport()/100;}
+// score-v3 terms (2026-12-22 analysis): one-square gaps between theme letters in a row/column (worse), and the average room for
+// the crossing run of each theme letter that still needs one (better). Weights GPW (per gap) and RMW (per unit of average room).
+int GPW=60, RMW=77;
+int gap1(){ int n=0; for(int d=0;d<2;d++)for(int a=0;a<N;a++){ int prev=-9; for(int b=0;b<N;b++) if(d?g[b][a]:g[a][b]){ if(b-prev==2) n++; prev=b; } } return n; }
+int roomterm(){ long tot=0; int need=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(!g[r][c]) continue;
+  for(int d=0;d<2;d++){ int dr=d,dc=1-d; if((r-dr>=0&&c-dc>=0&&g[r-dr][c-dc])||(r+dr<N&&c+dc<N&&g[r+dr][c+dc])) continue; need++;
+   int lo=0; while(1){int rr=r-dr*(lo+1),cc=c-dc*(lo+1); if(rr<0||cc<0||capm[rr][cc]) break; lo++;}
+   int hi=0; while(1){int rr=r+dr*(hi+1),cc=c+dc*(hi+1); if(rr>=N||cc>=N||capm[rr][cc]) break; hi++;}
+   tot+=lo+hi+1; } }
+ return need? (int)(RMW*tot/need) : 0; }
+int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen()-EDW*edgeneed()+XSW*xsupport()/100-GPW*gap1()+roomterm();}
 #define MAXCAND 1000000
 Cand cs[MAXCAND];
 int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
@@ -132,7 +142,7 @@ void dump(const char*tag,int it,int sc){printf("%s it %d count %d score %d\n",ta
 int main(int argc,char**argv){
  FILE*f=fopen(getenv("DICT")?getenv("DICT"):"xw6.txt","r"); char bb[64]; while(fscanf(f,"%63s",bb)==1) dict[nd++]=strdup(bb); fclose(f); qsort(dict,nd,sizeof(char*),cmpstr); build_cnt();
  N=envi("N",21); XSW=envi("XSW",XSW); XMIN=envi("XMIN",XMIN); XW=envi("XW",XW); CONNREQ=envi("CONNREQ",CONNREQ); EM=envi("EM",EM);
- EDGEL=envi("EDGEL",EDGEL); LONGL=envi("LONGL",LONGL); DVW=envi("DVW",DVW); CRW=envi("CRW",CRW); UXW=envi("UXW",UXW); SWW=envi("SWW",SWW); CAPW=envi("CAPW",CAPW); EDW=envi("EDW",EDW);
+ EDGEL=envi("EDGEL",EDGEL); LONGL=envi("LONGL",LONGL); DVW=envi("DVW",DVW); CRW=envi("CRW",CRW); UXW=envi("UXW",UXW); SWW=envi("SWW",SWW); CAPW=envi("CAPW",CAPW); EDW=envi("EDW",EDW); GPW=envi("GPW",GPW); RMW=envi("RMW",RMW);
  { char*wv=getenv("WALL"); if(wv) wall_end=now_s()+atof(wv); }
  load_groups(getenv("GROUPSFILE")?getenv("GROUPSFILE"):"groups.txt");
  NT=NG+NL; for(int i=0;i<NG;i++)G[i]=M[i]; for(int i=0;i<NL;i++)G[NG+i]=LOW[i];

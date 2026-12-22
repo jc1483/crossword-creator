@@ -300,6 +300,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      top-10% cost 33.9 (vs 44.4), old Spearman 0.42 / AUC 0.73. A static score explains only part of the outcome; probes decide.
    - Ideas: penalize gap1 in the layout generator; more exports at other fill % and sizes, then refit with fill % as an input.
 
+25. **Layout search aimed at v3 (2026-12-22).** Generator (`web/src/layout.c`) gained `GPW` (penalty per one-square gap, default 30)
+   and `RMW` (reward per unit of average crossing room, default 38) in its internal score; web app toggle "Favour room for crossing words
+   and avoid one-square gaps" (on by default; exports record `gen` per layout; `bench/analyze_export.py` compares start rates on/off).
+   GPW=60/RMW=77 (the analysis ratio at full strength) stopped the generator from placing all 27 families in 25 s; 30/38 is reliable.
+   - 4-min A/B (2 workers, 21×21, 74%): old 21 layouts / 3 starts (best 11), new 10 / 1 (best 12); mean v3 −1.99 → −0.26, gap1 19.9 → 15.4.
+     Too small to conclude; the new setting also produced fewer snapshots in the same time.
+   - **Within one generator run, v3 does not predict which snapshot fills better** (user data: mean within-family Spearman 0.03; the
+     family's best layout is in its top v3 half 49% of the time). So snapshot picking stays "spread over the run" (`pickByScore` off).
+   - **Probe noise** (8 layouts × 3 re-probes, native): getting a start is fully repeatable; the cost is noisy (e.g. 8 → 14/26/25,
+     8 → 10/10/27). Judge scores mainly on start rate (AUC); compare costs as best-of-several.
+   - Machine changed during the pause: old `-march=native` binaries in `/home/claude/cw/ac` crash with "Illegal instruction";
+     rebuild from `web/src` (exact_pat2, pateval rebuilt; others not yet).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
