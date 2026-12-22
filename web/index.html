@@ -57,6 +57,8 @@ header h1{font-size:clamp(32px,5vw,48px)}
 .stn p{margin:0 0 8px;color:var(--mute);font-size:15px}
 .opts{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:15px}
 .opts input[type=number]{width:84px}
+.opts select{max-width:100%}
+.stopat{display:inline-flex;flex-wrap:wrap;gap:4px 12px;align-items:center}.stopat input[type=number]{width:70px}
 .opts label.ck{display:inline-flex;gap:8px;align-items:center;min-height:44px}
 .opts input[type=checkbox]{width:20px;height:20px;accent-color:var(--c)}
 .stn .st{font-size:14px;font-weight:600;color:var(--t);margin-top:4px}
@@ -81,15 +83,15 @@ header h1{font-size:clamp(32px,5vw,48px)}
       <div class="stn" style="--c:var(--red);--t:var(--redt)" id="stn-layout">
         <h3><label><input type="checkbox" id="st-layout" checked> Layout search</label></h3>
         <p>Places the theme words from scratch, many restarts at once, and probes each good layout with a 10-second fill attempt.</p>
-        <div class="opts"><label>Minutes <input type="number" id="min-layout" value="5" min="0.5" step="0.5"></label><label>Seconds per restart <input type="number" id="layout-run" value="40" min="10" step="5"></label>
-          <label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early once a pattern has 0 dead squares and 0 failing slots</label></div>
+        <div class="opts"><label>Minutes <input type="number" id="min-layout" value="5" min="0.5" step="0.5"></label><label>Seconds per restart <select id="layout-run"><option value="auto" selected>Auto (recommended)</option><option value="20">20 s: more, shorter restarts</option><option value="40">40 s</option><option value="60">60 s</option><option value="90">90 s: fewer, deeper restarts</option></select></label>
+          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early at</label> <label>dead ≤ <input type="number" id="stopd-layout" value="0" min="0" max="99"></label> <label>failing ≤ <input type="number" id="stopw-layout" value="0" min="0" max="99"></label></span></div>
         <div class="st" id="s-layout" aria-live="polite"></div>
       </div>
       <div class="stn" style="--c:var(--blue);--t:var(--bluet)" id="stn-elite">
         <h3><label><input type="checkbox" id="st-elite" checked> Refine best families</label></h3>
         <p>Restarts the generator from the best layouts so far, letting words shift, swap alternates and move.</p>
         <div class="opts"><label>Minutes <input type="number" id="min-elite" value="5" min="0.5" step="0.5"></label><label>Families <input type="number" id="elite-k" value="2" min="1" max="8"></label>
-          <label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early once a pattern has 0 dead squares and 0 failing slots</label></div>
+          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early at</label> <label>dead ≤ <input type="number" id="stopd-elite" value="0" min="0" max="99"></label> <label>failing ≤ <input type="number" id="stopw-elite" value="0" min="0" max="99"></label></span></div>
         <div class="st" id="s-elite" aria-live="polite"></div>
       </div>
       <div class="stn" style="--c:var(--amber);--t:var(--ambert)" id="stn-full">
@@ -100,13 +102,14 @@ header h1{font-size:clamp(32px,5vw,48px)}
       </div>
       <div class="stn" style="--c:var(--green);--t:var(--greent)" id="stn-fill">
         <h3><label><input type="checkbox" id="st-fill" checked> Black-square search + fill</label></h3>
-        <p>Many short restarts of the black-square search from varied patterns, plus exact local repair of failing slots. Stops when a grid fills.</p>
-        <div class="opts"><label>Minutes <input type="number" id="min-fill" value="10" min="0.5" step="0.5"></label><label>Seconds per restart <input type="number" id="fill-run" value="120" min="10" step="10"></label><label>Layouts <input type="number" id="fill-k" value="2" min="1" max="8"></label><label class="ck"><input type="checkbox" id="st-repair" checked> Local repair</label></div>
+        <p>Many short restarts of the black-square search from varied patterns, plus local repair of failing slots: an exact search of the window around a slot, and steepest-descent flipping of nearby black squares. Stops when a grid fills.</p>
+        <div class="opts"><label>Minutes <input type="number" id="min-fill" value="10" min="0.5" step="0.5"></label><label>Seconds per restart <select id="fill-run"><option value="auto" selected>Auto (recommended)</option><option value="30">30 s: many quick restarts</option><option value="60">60 s</option><option value="120">120 s</option><option value="180">180 s</option><option value="300">300 s: few long restarts</option></select></label><label>Layouts <input type="number" id="fill-k" value="2" min="1" max="8"></label></div>
+        <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label></div>
         <div class="st" id="s-fill" aria-live="polite"></div>
       </div>
     </div>
     <div class="runbar"><button class="go" id="run" disabled>Run selected stages</button><button id="stop" disabled>Stop</button></div>
-    <p class="help">Every run saves the session first, then saves again every 15 seconds and when it ends.</p>
+    <p class="help">Auto restart lengths: layout restarts 30 s up to 17×17, 40 s up to 23×23, 60 s above (the generator plateaus by then); fill restarts 120 s with up to 7 workers, 90 s with 8 or more (many short, varied restarts beat long ones). Every run saves the session first, then every 15 seconds and when it ends.</p>
   </div>
   <div class="board">
     <div id="grid" role="img" aria-label="Best grid so far"></div>
@@ -121,14 +124,16 @@ header h1{font-size:clamp(32px,5vw,48px)}
 .band{background:var(--panel);border-top:6px solid var(--ink);padding:28px 0}
 .cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:32px}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
-.famhead,.fam{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,5fr) auto auto;gap:8px;align-items:center}
+.famhead,.fam{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,5fr) auto auto auto;gap:8px;align-items:center}
+.famhead button{min-height:36px;padding:0 10px;font-size:14px}
+.fam .fx{grid-column:1/-1;font-size:14px;color:var(--mute);margin:-2px 0 2px 4px}
 .famhead{font-size:14px;font-weight:600;color:var(--mute);padding:0 2px 4px}
 .fam{margin-bottom:8px}
 .fam input[type=text]{width:100%}
 .fam label.ck{display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:44px;color:var(--mute)}
 .fam input[type=checkbox]{width:20px;height:20px;accent-color:var(--focus)}
 .fam button{width:44px;padding:0;font-size:22px;line-height:1}
-@media(max-width:600px){.famhead{display:none}.fam{grid-template-columns:minmax(0,1fr) auto auto;padding:10px 0;border-bottom:1px solid var(--rule)}.fam .alts{grid-column:1/-1;grid-row:2}}
+@media(max-width:600px){.famhead{grid-template-columns:minmax(0,1fr) auto}.famhead span{display:none}.famhead .fh{display:flex}.fam{grid-template-columns:minmax(0,1fr) auto auto auto;padding:10px 0;border-bottom:1px solid var(--rule)}.fam .alts{grid-column:1/-1;grid-row:2}}
 .addrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}
 #groupinfo{font-size:14px;color:var(--mute)}
 details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
@@ -139,12 +144,12 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <section class="band"><div class="wrap cols">
   <div>
     <h2>Theme word families</h2>
-    <p class="help">One family per row: the preferred word, then its approved alternates (the search may use any one). A word can fill only one family. Tick Optional for families that may be left out.</p>
-    <div class="famhead" aria-hidden="true"><span>Preferred word</span><span>Alternates (commas or spaces)</span><span>Optional</span><span></span></div>
+    <p class="help">One family per row: the preferred word, then its approved alternates (the search may use any one). A word can fill only one family. Tick Forms to also allow common forms of every word in the family (plural or singular, past tense, -ing, adding -y), kept only when the form is a real English word; the forms it adds are listed under the row. Tick Optional for families that may be left out.</p>
+    <div class="famhead"><span>Preferred word</span><span>Alternates (commas or spaces)</span><div class="fh" style="gap:6px;align-items:center"><button id="formsall" type="button" aria-label="Toggle word forms for every family">Forms: toggle all</button></div><span>Optional</span><span></span></div>
     <div id="fams"></div>
     <div class="addrow"><button id="addfam" class="sm" aria-label="Add a theme family">+ Add family</button><span id="groupinfo" aria-live="polite"></span></div>
     <details><summary>Copy or paste all families as text</summary>
-      <p class="help">One family per line, preferred word first. Start a line with ? to mark it optional.</p>
+      <p class="help">One family per line, preferred word first. Start a line with ? to mark it optional and + to turn on word forms (for example “?+hedgehog hedge”).</p>
       <textarea id="bulk" spellcheck="false" aria-label="All families as text"></textarea>
       <div class="addrow"><button id="bulkload" class="sm">Replace families with this text</button><button id="bulkshow" class="sm">Show current families</button></div>
     </details>
@@ -205,6 +210,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 <script src="js/worker.js"></script>
 <script src="js/wasm.js"></script>
 <script src="js/wordlist.js"></script>
+<script src="js/english.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

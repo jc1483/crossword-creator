@@ -93,6 +93,44 @@ function parseGroups(text) {            // one group per line: "preferred alt1 a
 }
 const groupsFileText = gs => gs.map(g => (g.required ? 'must ' : 'low ') + g.words.join(' ')).join('\n') + '\n';
 
+// ---------------------------------------------------------------- common word forms
+// Plural / singular, past tense, -ing, -y and -er forms of a word, kept only if they are real English words (ENABLE list).
+// For a compound like BLUESTRIPES only the last word changes (STRIPES -> STRIPED), and both parts must be English words.
+function simpleForms(w, nounOnly) {
+  const out = new Set(), V = 'aeiou', last = w[w.length - 1], cvc = w.length >= 3 && !V.includes(last) && !'wxy'.includes(last) && V.includes(w[w.length - 2]) && !V.includes(w[w.length - 3]);
+  const add = x => { if (x && x !== w && x.length >= 3) out.add(x); };
+  // plural (or third person)
+  if (/(s|x|z|ch|sh)$/.test(w)) add(w + 'es'); else if (/[^aeiou]y$/.test(w)) add(w.slice(0, -1) + 'ies'); else add(w + 's');
+  if (/f$/.test(w)) add(w.slice(0, -1) + 'ves'); if (/fe$/.test(w)) add(w.slice(0, -2) + 'ves');
+  // singular
+  if (/[^aeiou]ies$/.test(w)) add(w.slice(0, -3) + 'y');
+  if (/ves$/.test(w)) { add(w.slice(0, -3) + 'f'); add(w.slice(0, -3) + 'fe'); }
+  if (/(ss|x|z|ch|sh|o)es$/.test(w)) add(w.slice(0, -2));
+  if (/[^s]s$/.test(w)) add(w.slice(0, -1));
+  if (nounOnly) return out;
+  // past tense, -ing, adding -y (and taking a final -y off: steamy -> steam)
+  const stem = /e$/.test(w) ? w.slice(0, -1) : w;
+  if (/e$/.test(w)) add(w + 'd'); else if (/[^aeiou]y$/.test(w)) add(w.slice(0, -1) + 'ied'); else add(w + 'ed');
+  add(stem + 'ing'); add(stem + 'y');
+  if (cvc) { const d = w + last; add(d + 'ed'); add(d + 'ing'); add(d + 'y'); }
+  if (/[^aeiouy]y$/.test(w)) { add(w.slice(0, -1)); add(w.slice(0, -1) + 'e'); }
+  return out;
+}
+function wordForms(w, english) {
+  const res = new Set();
+  if (english.has(w)) { for (const f of simpleForms(w)) if (english.has(f)) res.add(f); return res; }
+  // compounds only get plural / singular forms
+  // compound: longest English tail (3+ letters) whose head is also English (or two English words)
+  const isEng = h => english.has(h) || [...Array(Math.max(0, h.length - 5)).keys()].some(i => english.has(h.slice(0, i + 3)) && english.has(h.slice(i + 3)));
+  for (let k = 1; k <= w.length - 3; k++) {
+    const head = w.slice(0, k), tail = w.slice(k);
+    if (!english.has(tail) || !isEng(head)) continue;
+    for (const f of simpleForms(tail, true)) if (english.has(f)) res.add(head + f);
+    break;
+  }
+  return res;
+}
+
 // ---------------------------------------------------------------- layout helpers
 function runsOf(g, N) {
   const out = [];
@@ -196,7 +234,7 @@ class Engine {
   nextSeed() { return this.seed++; }
   run(job) { return this.pool.run(Object.assign({ tag: this.tag }, job)); }
   halted() { return this.stopFlag || this.abort; }
-  hasClean() { return this.layouts.some(L => L.best && L.best.dead === 0 && L.best.wipe === 0); }
+  hasClean(maxDead = 0, maxWipe = 0) { return this.layouts.some(L => L.best && L.best.dead <= maxDead && L.best.wipe <= maxWipe); }
   update() { if (this.onUpdate) this.onUpdate(this); }
   stop() { this.stopFlag = true; }
 
@@ -261,10 +299,10 @@ class Engine {
   }
 
   // --- one black-square annealing run (patac6) from a start pattern; registers the result
-  async anneal(L, start, secs, priority = 2, temp = 3.0) {
+  async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}) {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
     const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1000000000, 20, this.nextSeed(), temp, 's.txt'],
-      env: { WALL: secs }, files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
+      env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
     const si = lines.findIndex(l => l.startsWith('SOLVED'));
@@ -318,6 +356,13 @@ class Engine {
     this.solution = { layout: L.id, grid: sol }; this.log(`SOLVED on layout #${L.id}!`); this.stopFlag = true; this.update();
   }
 
+  // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
+  async flipRepair(L, secs = 60) {
+    if (!L.best || !L.best.wipes.length) return null;
+    this.stats.flipRuns = (this.stats.flipRuns || 0) + 1;
+    return this.anneal(L, L.best.pattern, secs, 2, 3.0, { FLIP: 2 });
+  }
+
   // --- local exact repair around one wiped-out slot (port of scripts/lnsdrive.py)
   async repair(L, radius = 4, secs = 20) {
     const cur = L.best; if (!cur || !cur.wipes.length) return null;
@@ -339,7 +384,7 @@ class Engine {
 
   // ======================= stages =======================
   // Layout search: keep `gens` generator runs going (fresh or elite-seeded), evaluate + probe snapshots.
-  async layoutStage({ minutes, runSecs = 40, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search', stopOnClean = false }) {
+  async layoutStage({ minutes, runSecs = 40, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search', stopAt = null }) {
     const until = Date.now() + minutes * 60000, pending = new Set(); let k = 0;
     const gens = Math.max(1, Math.floor(this.pool.n / 2));
     const startRun = () => {
@@ -364,8 +409,8 @@ class Engine {
     this.log(`${label}: ${minutes} min, ${gens} generator(s) at a time${elite ? `, seeded from ${elite.length} layout(s)` : ''}`);
     this.abort = false;
     while (!this.stopFlag && Date.now() < until - 4000) {
-      if (stopOnClean && this.hasClean()) {
-        this.log(`${label}: found a pattern with 0 dead squares and 0 failing slots, ending this stage early.`);
+      if (stopAt && this.hasClean(stopAt.dead, stopAt.wipe)) {
+        this.log(`${label}: found a pattern with at most ${stopAt.dead} dead squares and ${stopAt.wipe} failing slots, ending this stage early.`);
         this.abort = true; this.pool.cancel(this.tag); break;
       }
       while (pending.size < gens && Date.now() < until - 4000 && !this.stopFlag) startRun();
@@ -381,12 +426,12 @@ class Engine {
   }
 
   // Elite refinement: restart the generator from the best few layouts (different families).
-  async eliteStage({ minutes, topK = 2, runSecs = 40, stopOnClean = false }) {
-    if (stopOnClean && this.hasClean()) { this.log('Refine best families: skipped, a pattern with 0 dead squares and 0 failing slots already exists.'); return { skipped: 'a pattern with 0 dead squares and 0 failing slots already exists' }; }
+  async eliteStage({ minutes, topK = 2, runSecs = 40, stopAt = null }) {
+    if (stopAt && this.hasClean(stopAt.dead, stopAt.wipe)) { const m = `a pattern with at most ${stopAt.dead} dead squares and ${stopAt.wipe} failing slots already exists`; this.log(`Refine best families: skipped, ${m}.`); return { skipped: m }; }
     const fams = new Set(), elite = [];
     for (const L of this.ranked()) { if (fams.has(L.family) || (L.probe && L.probe.cost >= 999)) continue; fams.add(L.family); elite.push(L); if (elite.length >= topK) break; }
     if (!elite.length) { this.log('Refine best families: skipped, no layout has a starting pattern yet.'); return { skipped: 'no layout has a starting pattern yet' }; }
-    await this.layoutStage({ minutes, runSecs, elite, label: 'Refine best families', stopOnClean });
+    await this.layoutStage({ minutes, runSecs, elite, label: 'Refine best families', stopAt });
   }
 
   // Full fill attempt (longer start search + anneal) on the top layouts.
@@ -398,7 +443,7 @@ class Engine {
   }
 
   // Black-square search: many diverse patac6 restarts (+ optional local repair) on the top layouts until solved or time is up.
-  async fillStage({ minutes, topK = 2, restartSecs = 120, repair = true, repairShare = 0.3 }) {
+  async fillStage({ minutes, topK = 2, restartSecs = 120, repair = true, flip = true, repairShare = 0.35 }) {
     const until = Date.now() + minutes * 60000;
     const top = this.ranked().filter(L => L.patterns.length).slice(0, topK);
     if (!top.length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
@@ -406,9 +451,9 @@ class Engine {
     const pending = new Set(); let k = 0;
     const one = () => {
       const L = top[k++ % top.length];
-      const doRepair = repair && L.best && L.best.wipe > 0 && Math.random() < repairShare;
+      const doRepair = (repair || flip) && L.best && L.best.wipe > 0 && Math.random() < repairShare;
       let p;
-      if (doRepair) p = this.repair(L);
+      if (doRepair) p = (flip && (!repair || Math.random() < 0.5)) ? this.flipRepair(L, Math.max(15, Math.min(60, (until - Date.now()) / 1000))) : this.repair(L);
       else {
         // diverse restarts: mostly from the best pattern, often from older/worse ones
         const pats = [...L.patterns].sort((a, b) => (a.wipe + 5 * a.dead) - (b.wipe + 5 * b.dead));
@@ -444,4 +489,4 @@ class Engine {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };
+if (typeof module !== 'undefined') module.exports = { wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

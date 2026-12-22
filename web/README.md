@@ -16,11 +16,20 @@ Open `index.html` directly (works from `file://`), or serve the folder (`python3
    temperature) plus exact local repair (`lnsrepair` around a failing slot). Stops when a grid fills; the fill is verified
    (all words in the list, every letter crossed, 3+ letters, fill target met).
 
-Each stage has its own toggle and time budget. Sessions save in the browser (localStorage) and can be copied/pasted as JSON.
+Each stage has its own toggle and time budget. Layout stages can stop early at a chosen result (dead ≤ X, failing ≤ Y).
+Restart lengths are drop-downs; Auto = 30/40/60 s for layout restarts by grid size and 120 s (90 s with 8+ workers) for fill restarts.
+Local repair has two methods: an exact search of the window around a failing slot (`lnsrepair`) and black-square flipping
+(patac6 with env `FLIP=radius`: steepest descent over single flips, nearby pairs and swaps that keep the black-square count,
+near the failing slots, with a tabu list, widening the radius when stuck, and a tie-breaker on remaining word choice).
+
+Theme families: one row each (preferred word + alternates). The Forms toggle (per family, or all at once) adds common forms of
+every word in the family (plural/singular, past tense, -ing, adding -y) when the form is in the ENABLE English list (`js/english.js`);
+compound words only get plural/singular forms of their last word. The added forms are listed under each row. Sessions save in the browser (localStorage) and can be copied/pasted as JSON.
 
 ## Files
 
 - `index.html`, `js/app.js` - UI. `js/engine.js` - worker pool + pipeline. `js/worker.js` - WASI runtime with an in-memory file system.
+- `js/english.js` - ENABLE English word list (public domain), for word forms (generated).
 - `js/wasm.js` - the 7 tools as base64 WebAssembly (generated). `js/wordlist.js` - Crossword Nexus collaborative word list
   (MIT licence), scores 30+, gzip + base64 (generated).
 - `src/` - C sources (`layout.c` is the generator with runtime grid size, groups file and parameters via env; `patac6.c` has a

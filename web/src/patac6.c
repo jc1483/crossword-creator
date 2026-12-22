@@ -73,6 +73,66 @@ void dumpbest(){
 
  fflush(stdout); }
 void onterm(int sig){ dumpbest(); _exit(0); }
+static double fl_slack=0;
+#define EVALF(dd,ww) ((dd)*DW + ((dd)?99:(ww))*WP - ((dd)?0:fl_slack))
+
+// ---------------- FLIP mode: steepest-descent black-square flipping around the failing slots ----------------
+static double wall_end_g=0;
+static int focus[MAXN][MAXN];
+static double fl_solsec=10; static int fl_bestL=0;
+static int st_eval(int*dd,int*ww){ // full evaluation of blk; returns 1 if valid; sets dead/wipe; tries to solve if AC passes
+ int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
+ if(nbl>TBF||structural()||!connected()) return 0;
+ int d=deadcells(); *dd=d; *ww=99; fl_slack=0; if(d) return 1;
+ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
+ if(!setup_grid()) return 1;
+ int w=ac_deadcount(); *ww=w;
+ { double sl_=0; for(int s=0;s<ns;s++) sl_+=log10(1.0+cnt[s]); fl_slack=sl_*(getenv("FLIPSLACK")?atof(getenv("FLIPSLACK")):0.02); }
+ if(w==0){ setup_grid(); double ls; if(root_ac(&ls)){ int L=0; for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) L+=!blk[rr][cc];
+    int res=solve(fl_solsec); fprintf(stderr,"flip: AC ok -> %s\n",res==1?"SOLVED":res<0?"timeout":"unsat");
+    if(res==1&&L>fl_bestL){ fl_bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } } else *ww=1; }
+ return 1; }
+static void set_focus(int R){ // cells within R of a wiped-out slot (needs ac_deadcount state from the last st_eval)
+ memset(focus,0,sizeof focus);
+ for(int s=0;s<ns;s++) if(cnt[s]==0) for(int i=0;i<sl[s].L;i++){ int r=sl[s].r+(sl[s].d?i:0), c=sl[s].c+(sl[s].d?0:i);
+   for(int a=r-R;a<=r+R;a++)for(int b=c-R;b<=c+R;b++) if(a>=0&&b>=0&&a<N&&b<N&&!fixedc[a][b]&&!capm[a][b]) focus[a][b]=1; } }
+static void flipmode(int R){
+ int d,w; if(!st_eval(&d,&w)){ fprintf(stderr,"flip: start invalid\n"); return; }
+ double cur=EVALF(d,w); memcpy(bestblk,blk,sizeof blk); double best=cur; set_focus(R);
+ fprintf(stderr,"flip start: dead %d wipeouts %d\n",d,w);
+ int tabu[64][2]={{0}}; int nt=0; int side=0; long evals=0;
+ while(!(wall_end_g>0&&now_s()>wall_end_g) && fl_bestL==0){
+  int cand[MAXN*MAXN][2],nc=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(focus[r][c]){cand[nc][0]=r;cand[nc][1]=c;nc++;}
+  if(!nc) break;
+  double bc=1e18; int bm[2][2],bn=0;
+  // singles
+  for(int i=0;i<nc;i++){ int r=cand[i][0],c=cand[i][1]; int isT=0; for(int t=0;t<nt;t++) if(tabu[t][0]==r&&tabu[t][1]==c) isT=1;
+    blk[r][c]^=1; int dd,ww; if(st_eval(&dd,&ww)){ evals++; double v=EVALF(dd,ww); if(v<bc&&(!isT||v<best)){bc=v;bn=1;bm[0][0]=r;bm[0][1]=c;} } blk[r][c]^=1;
+    if(fl_bestL||(wall_end_g>0&&now_s()>wall_end_g)) break; }
+  // pairs of nearby cells (needed to keep every run 3+ letters when one flip alone breaks structure)
+  if(bc>=cur) for(int i=0;i<nc&&!fl_bestL;i++) for(int j=i+1;j<nc;j++){ int r1=cand[i][0],c1=cand[i][1],r2=cand[j][0],c2=cand[j][1];
+    if(abs(r1-r2)+abs(c1-c2)>3) continue;
+    blk[r1][c1]^=1; blk[r2][c2]^=1; int dd,ww; if(st_eval(&dd,&ww)){ evals++; double v=EVALF(dd,ww); if(v<bc){bc=v;bn=2;bm[0][0]=r1;bm[0][1]=c1;bm[1][0]=r2;bm[1][1]=c2;} }
+    blk[r1][c1]^=1; blk[r2][c2]^=1;
+    if(wall_end_g>0&&now_s()>wall_end_g) break; }
+  // swaps: flip one cell near the failing slots and the opposite way one free cell anywhere (keeps the black-square count)
+  if(bc>=cur){ int tried=0; int maxs=getenv("FLIPSWAPS")?atoi(getenv("FLIPSWAPS")):3000;
+   for(int i=0;i<nc&&tried<maxs&&!fl_bestL;i++){ int r1=cand[i][0],c1=cand[i][1];
+    for(int k=0;k<nf&&tried<maxs;k++){ int r2=fr[k][0],c2=fr[k][1]; if(blk[r2][c2]==blk[r1][c1]||(r2==r1&&c2==c1)) continue;
+      if(rand()%3) continue;                       // sample a third of the pairs per sweep
+      blk[r1][c1]^=1; blk[r2][c2]^=1; int dd,ww; tried++;
+      if(st_eval(&dd,&ww)){ evals++; double v=EVALF(dd,ww); if(v<bc){bc=v;bn=2;bm[0][0]=r1;bm[0][1]=c1;bm[1][0]=r2;bm[1][1]=c2;} }
+      blk[r1][c1]^=1; blk[r2][c2]^=1;
+      if(wall_end_g>0&&now_s()>wall_end_g) break; } } }
+  if(!bn) break;
+  if(bc<cur) side=0; else if(bc==cur&&side<25) side++; else { // stuck: widen the neighbourhood once, then stop
+    if(R<4){ R++; set_focus(R); fprintf(stderr,"flip: widening to radius %d\n",R); continue; } break; }
+  for(int q=0;q<bn;q++){ blk[bm[q][0]][bm[q][1]]^=1; tabu[nt%64][0]=bm[q][0]; tabu[nt%64][1]=bm[q][1]; nt++; }
+  st_eval(&d,&w); cur=EVALF(d,w); set_focus(R);
+  if(cur<best){ best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"flip: dead %d wipeouts %d (evals %ld)\n",d,w,evals); }
+ }
+ fprintf(stderr,"flip done: best cost %.1f evals %ld\n",best,evals); }
+
 int main(int argc,char**argv){
  // args: layoutgrid themeentries dict B iters solve_secs seed temp
  signal(SIGTERM,onterm); int seed=atoi(argv[7]); srand(seed); double T0=atof(argv[8]); double solsec=atof(argv[6]); long iters=atol(argv[5]); int B=atoi(argv[4]);
@@ -104,6 +164,7 @@ int main(int argc,char**argv){
  cur=EVAL(d0,d0?99:w0,nbl0); best=1e18;
  fprintf(stderr,"start: dead %d wipeouts %d blacks %d (budget %d)\n",d0,d0?-1:w0,nbl0,TBF);
  double wall_end=getenv("WALL")?now_s()+atof(getenv("WALL")):0; long itdone=0;
+ if(getenv("FLIP")){ wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); dumpbest(); return 0; }
  for(long it=0;it<iters;it++){ itdone=it;
   if(wall_end>0 && (it&63)==0 && now_s()>wall_end) break;
   double T=T0*(1-(double)it/iters)+0.02;

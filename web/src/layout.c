@@ -9,8 +9,8 @@
 // runtime parameters (env vars of the same name), defaults = strategy S5E
 int N=21, XSW=20, XMIN=0, XW=0, CONNREQ=0, EM=1, EDGEL=5, LONGL=10, DVW=20, CRW=8, UXW=400, SWW=60, CAPW=30, EDW=30;
 const char** M[MAXG]; const char** LOW[MAXG]; int NG=0, NL=0;
-static void load_groups(const char*fn){ FILE*f=fopen(fn,"r"); if(!f){printf("ERROR no groups file\n");exit(1);} char line[8192];
- while(fgets(line,sizeof line,f)){ char*tok[200]; int n=0; char*t=strtok(line," \t\r\n"); while(t&&n<199){tok[n++]=t;t=strtok(0," \t\r\n");}
+static void load_groups(const char*fn){ FILE*f=fopen(fn,"r"); if(!f){printf("ERROR no groups file\n");exit(1);} static char line[1<<17];
+ while(fgets(line,sizeof line,f)){ char*tok[2000]; int n=0; char*t=strtok(line," \t\r\n"); while(t&&n<1999){tok[n++]=t;t=strtok(0," \t\r\n");}
   if(n<2) continue; const char**arr=calloc(n,sizeof(char*)); for(int i=1;i<n;i++) arr[i-1]=strdup(tok[i]); arr[n-1]=0;
   if(!strcmp(tok[0],"low")) LOW[NL++]=arr; else M[NG++]=arr; } fclose(f); }
 static double wall_end=0; static double now_s(){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec+ts.tv_nsec*1e-9; }
@@ -121,9 +121,10 @@ int edgeneed(){ int n=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(!g[r][c]) 
   if(!(r>0&&g[r-1][c]) && !(r<N-1&&g[r+1][c]) && (r<=1||r>=N-2)) n++;
   if(!(c>0&&g[r][c-1]) && !(c<N-1&&g[r][c+1]) && (c<=1||c>=N-2)) n++; } return n; }
 int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen()-EDW*edgeneed()+XSW*xsupport()/100;}
-Cand cs[200000];
+#define MAXCAND 1000000
+Cand cs[MAXCAND];
 int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
- for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>=XMIN){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
+ for(int d=0;d<2;d++)for(int r=0;r<N;r++)for(int c=0;c<N;c++){int x=fits(w,r,c,d); if(x>=XMIN&&n<MAXCAND){int e=0;for(int i=0;i<L;i++){int rr=r+d*i,cc=c+(1-d)*i; if(corner(rr,cc))e+=15;else if(border(rr,cc))e+=2;} cs[n].x=x;cs[n].w=wi;cs[n].r=r;cs[n].c=c;cs[n].d=d;cs[n].e=e;n++;}}}
  return n;}
 void dump(const char*tag,int it,int sc){printf("%s it %d count %d score %d\n",tag,it,count(),sc);
  for(int i=0;i<NT;i++) if(U[i]) printf("  %s %d %d %c\n",G[i][W[i]],R[i],C[i],"AD"[D[i]]); else printf("  MISSING %s\n",G[i][0]);

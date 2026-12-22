@@ -265,6 +265,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      themes, grid is white/black in both themes), axe-core reports no violations in light or dark, before or after a run
      (`web/test/browser2.py`; `web/test/earlystop.js` checks the early stop).
 
+22. **Web app update (2026-12-22, later).** Per-family "Forms" toggle + "Forms: toggle all" (forms of every word in the family:
+   plural/singular, past, -ing, +y; kept only if in ENABLE, `js/english.js`; compounds get plural/singular of the last word; listed
+   under each row; bulk text uses a + prefix). Early stop is now "dead ≤ X, failing ≤ Y" per layout stage (engine `stopAt`).
+   Restart lengths are drop-downs with Auto (layout 30/40/60 s by size, fill 120 s or 90 s with 8+ workers). New repair method:
+   **black-square flipping** = `patac6` with env `FLIP=2` (steepest descent: singles, pairs within distance 3, swaps one-near/one-anywhere
+   keeping the black count, tabu, radius widening to 4, slack tie-breaker `FLIPSLACK`=0.02·Σlog10(1+domain)). Test: 23×23 4_1 went
+   5 → 4 failing in under a minute (pure flips without the slack tie-breaker found nothing). Layout generator candidate buffer
+   raised to 1,000,000 (forms make families bigger). axe-core: no WCAG violations in either theme.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

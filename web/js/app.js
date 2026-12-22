@@ -31,8 +31,8 @@ bookshelf shelf cubbies cubes cubicles
 treadmill walkingpad runningpad pad`;
 
 // ---------------------------------------------------------------- settings
-const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'st-elite', 'min-elite', 'elite-k', 'stop-elite',
-  'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair'];
+const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopd-layout', 'stopw-layout',
+  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -40,22 +40,42 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } cat
 // ---------------------------------------------------------------- theme families (preferred word + alternates)
 let families = [];
 const cleanWord = w => w.toLowerCase().replace(/[^a-z]/g, '');
-const famFromText = text => parseGroups(text).map(g => ({ p: g.words[0], alts: g.words.slice(1).join(', '), opt: !g.required }));
-const famToText = () => families.filter(f => f.p.trim() || f.alts.trim()).map(f => (f.opt ? '?' : '') + [f.p, ...f.alts.split(/[\s,]+/)].map(cleanWord).filter(Boolean).join(' ')).join('\n');
+let ENGLISH = null;              // ENABLE English word list (loaded with the engine), used for word forms
+function famFromText(text) {     // lines "word alt alt"; prefix ? = optional, + = word forms on
+  const out = [];
+  for (let line of text.split(/\r?\n/)) {
+    line = line.replace(/#.*/, '').trim(); if (!line) continue;
+    const m = line.match(/^[?+]+/); const flags = m ? m[0] : ''; line = line.slice(flags.length);
+    const words = line.split(/[\s,]+/).map(cleanWord).filter(w => w.length >= 2);
+    if (words.length) out.push({ p: words[0], alts: words.slice(1).join(', '), opt: flags.includes('?'), forms: flags.includes('+') });
+  }
+  return out;
+}
+const famToText = () => families.filter(f => f.p.trim() || f.alts.trim()).map(f => (f.opt ? '?' : '') + (f.forms ? '+' : '') + famWords(f).join(' ')).join('\n');
+const famWords = f => [...new Set([f.p, ...f.alts.split(/[\s,]+/)].map(cleanWord).filter(w => w.length >= 2))];
+function famForms(f) {           // common forms of every word in the family that are real English words and not already listed
+  if (!f.forms || !ENGLISH) return [];
+  const have = new Set(famWords(f)), add = new Set();
+  for (const w of have) for (const x of wordForms(w, ENGLISH)) if (!have.has(x)) add.add(x);
+  return [...add];
+}
 function famGroups() {           // -> [{words, required}] for the engine
   const out = [];
   for (const f of families) {
-    const words = [...new Set([f.p, ...f.alts.split(/[\s,]+/)].map(cleanWord).filter(w => w.length >= 2))];
+    const words = [...famWords(f), ...famForms(f)];
     if (words.length) out.push({ words, required: !f.opt });
   }
   return out;
 }
+const formsNote = f => { if (!f.forms) return ''; if (!ENGLISH) return 'Word forms: loading dictionary…'; const a = famForms(f); return a.length ? `Adds: ${a.join(', ')}` : 'No common forms found that are English words.'; };
 function renderFams(focusLast) {
   $('fams').innerHTML = families.map((f, i) => `<div class="fam" data-i="${i}">
     <input type="text" class="pref" value="${esc(f.p)}" aria-label="Family ${i + 1}: preferred word" placeholder="Preferred word" autocomplete="off" spellcheck="false">
     <input type="text" class="alts" value="${esc(f.alts)}" aria-label="Family ${i + 1}: alternates" placeholder="Alternates, separated by commas or spaces" autocomplete="off" spellcheck="false">
+    <label class="ck"><input type="checkbox" class="frm"${f.forms ? ' checked' : ''}> Forms</label>
     <label class="ck"><input type="checkbox" class="opt"${f.opt ? ' checked' : ''}> Optional</label>
-    <button type="button" class="del" aria-label="Remove family ${i + 1}${f.p ? ' (' + esc(f.p) + ')' : ''}">×</button></div>`).join('');
+    <button type="button" class="del" aria-label="Remove family ${i + 1}${f.p ? ' (' + esc(f.p) + ')' : ''}">×</button>
+    <div class="fx" aria-live="polite">${esc(formsNote(f))}</div></div>`).join('');
   if (focusLast) { const ins = $('fams').querySelectorAll('.pref'); if (ins.length) ins[ins.length - 1].focus(); }
   groupInfo();
 }
@@ -64,15 +84,26 @@ $('fams').addEventListener('input', e => {
   if (e.target.classList.contains('pref')) f.p = e.target.value;
   if (e.target.classList.contains('alts')) f.alts = e.target.value;
   if (e.target.classList.contains('opt')) f.opt = e.target.checked;
+  if (e.target.classList.contains('frm')) f.forms = e.target.checked;
+  if (f.forms) row.querySelector('.fx').textContent = formsNote(f); else row.querySelector('.fx').textContent = '';
   saveSettings(); groupInfo();
 });
-$('fams').addEventListener('change', e => { if (e.target.classList.contains('opt')) { families[+e.target.closest('.fam').dataset.i].opt = e.target.checked; saveSettings(); groupInfo(); } });
+$('fams').addEventListener('change', e => {
+  const row = e.target.closest('.fam'); if (!row) return; const f = families[+row.dataset.i];
+  if (e.target.classList.contains('opt')) f.opt = e.target.checked;
+  if (e.target.classList.contains('frm')) { f.forms = e.target.checked; row.querySelector('.fx').textContent = formsNote(f); }
+  saveSettings(); groupInfo();
+});
+$('formsall').addEventListener('click', () => {
+  const on = !families.every(f => f.forms); for (const f of families) f.forms = on;
+  renderFams(); saveSettings(); log(`Word forms turned ${on ? 'on' : 'off'} for every family.`);
+});
 $('fams').addEventListener('click', e => {
   const b = e.target.closest('.del'); if (!b) return;
   const i = +b.closest('.fam').dataset.i; families.splice(i, 1); renderFams(); saveSettings();
   const btns = $('fams').querySelectorAll('.del'); (btns[Math.min(i, btns.length - 1)] || $('addfam')).focus();
 });
-$('addfam').addEventListener('click', () => { families.push({ p: '', alts: '', opt: false }); renderFams(true); saveSettings(); });
+$('addfam').addEventListener('click', () => { families.push({ p: '', alts: '', opt: false, forms: false }); renderFams(true); saveSettings(); });
 $('bulkshow').addEventListener('click', () => { $('bulk').value = famToText(); });
 $('bulkload').addEventListener('click', () => {
   const f = famFromText($('bulk').value); if (!f.length) { log('No families found in the pasted text.'); return; }
@@ -90,7 +121,7 @@ const getSettings = () => Object.assign(Object.fromEntries(FIELDS.map(id => [id,
 function applySettings(s) {
   if (!s) return;
   for (const id of FIELDS) setVal(id, s[id]);
-  if (s.families) families = s.families.map(f => ({ p: f.p || '', alts: f.alts || '', opt: !!f.opt }));
+  if (s.families) families = s.families.map(f => ({ p: f.p || '', alts: f.alts || '', opt: !!f.opt, forms: !!f.forms }));
   else if (s.groups) families = famFromText(s.groups);          // older saved format
   renderFams(); drawTrack();
 }
@@ -101,7 +132,7 @@ families = famFromText(DEFAULT_GROUPS);
 applySettings(store.get('xwgen-settings'));
 const hot = window.claude && window.claude.hot;
 if (hot) { hot.snapshot(() => ({ settings: getSettings() })); hot.ready(d => { if (d && d.settings) applySettings(d.settings); }); }
-for (const id of FIELDS) $(id).addEventListener('change', () => { saveSettings(); groupInfo(); drawTrack(); });
+for (const id of FIELDS) $(id).addEventListener('change', () => { saveSettings(); groupInfo(); drawTrack(); autoLabels(); });
 
 // ---------------------------------------------------------------- metro track
 function drawTrack() {
@@ -235,6 +266,8 @@ async function loadAssets() {
   workerURL = URL.createObjectURL(new Blob(['(' + CROSSWORD_WORKER.toString() + ')()'], { type: 'text/javascript' }));
   const text = await new Response(new Blob([b64bytes(window.WORDLIST_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   WORDS = parseWordlist(text);
+  if (window.ENGLISH_GZ_B64) ENGLISH = new Set((await new Response(new Blob([b64bytes(window.ENGLISH_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).split('\n'));
+  renderFams();
   $('wlinfo').textContent = `Word list: Crossword Nexus collaborative list (MIT licence), ${WORDS.size.toLocaleString()} entries scored 30+.`;
   log(`Engine ready in ${((performance.now() - t0) / 1000).toFixed(1)}s: 7 WebAssembly tools, ${WORDS.size.toLocaleString()} words.`);
 }
@@ -252,6 +285,17 @@ function config() {
     groups: famGroups(), workers: Math.max(1, +val('workers') || 1) };
 }
 const keyOf = c => JSON.stringify([c.N, c.fill, c.minScore, c.groups]);
+// "Auto" restart lengths: layout generator restarts plateau after ~30-40 s (longer on bigger grids);
+// fill restarts: many short, varied restarts beat long runs from the same state, more so with many workers.
+const autoLayoutSecs = () => { const N = +val('size'); return N <= 17 ? 30 : N <= 23 ? 40 : 60; };
+const autoFillSecs = () => (+val('workers') >= 8 ? 90 : 120);
+const layoutSecs = () => val('layout-run') === 'auto' ? autoLayoutSecs() : +val('layout-run');
+const fillSecs = () => val('fill-run') === 'auto' ? autoFillSecs() : +val('fill-run');
+function autoLabels() {
+  $('layout-run').options[0].textContent = `Auto (recommended: ${autoLayoutSecs()} s)`;
+  $('fill-run').options[0].textContent = `Auto (recommended: ${autoFillSecs()} s)`;
+}
+const stopAt = st => val('stop-' + st) ? { dead: Math.max(0, +val('stopd-' + st) || 0), wipe: Math.max(0, +val('stopw-' + st) || 0) } : null;
 function wordsFor(minScore) {
   if (!lsCache.has(minScore)) {
     const words = [...WORDS].filter(([w, s]) => s >= minScore).map(([w]) => w).sort();
@@ -293,10 +337,10 @@ async function run() {
       stageEnd = mins ? start + mins * 60000 : 0;
       stationState(s, 'Running…', true);
       let r = null;
-      if (s === 'layout') r = await engine.layoutStage({ minutes: mins, runSecs: +val('layout-run'), stopOnClean: val('stop-layout') });
-      if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: +val('layout-run'), stopOnClean: val('stop-elite') });
+      if (s === 'layout') r = await engine.layoutStage({ minutes: mins, runSecs: layoutSecs(), stopAt: stopAt('layout') });
+      if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: layoutSecs(), stopAt: stopAt('elite') });
       if (s === 'full') r = await engine.fullAttempt({ topK: +val('full-k') });
-      if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: +val('fill-run'), topK: +val('fill-k'), repair: val('st-repair') });
+      if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip') });
       stationState(s, r && r.skipped ? `Skipped: ${r.skipped}.` : `Done in ${fmt((Date.now() - start) / 1000)}. ` + stageSummary(s), false);
     }
   } catch (e) { log('Error: ' + e.message); console.error(e); }
@@ -308,9 +352,10 @@ const fmt = s => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).
 function stageSummary(s) {
   const st = engine.stats, best = engine.ranked()[0];
   const clean = engine.hasClean() ? ' Found a pattern with 0 dead squares and 0 failing slots.' : '';
+  const fl = engine.stats.flipRuns ? `, ${engine.stats.flipRuns} flipping repairs` : '';
   if (s === 'layout' || s === 'elite') return `${st.layoutRuns} generator runs, ${st.passing} layouts kept, ${st.withStart} with a starting pattern.` + clean;
   if (s === 'full') return best && best.best ? `Best: ${best.best.dead} dead, ${best.best.wipe} failing slots.` : 'No pattern found yet.';
-  return engine.solution ? 'Filled!' : best && best.best ? `Best: ${best.best.dead} dead, ${best.best.wipe} failing slots.` : '';
+  return engine.solution ? 'Filled!' : best && best.best ? `Best: ${best.best.dead} dead, ${best.best.wipe} failing slots${fl}.` : '';
 }
 function statusText() {
   if (!engine) return 'Ready';
@@ -391,7 +436,7 @@ $('run').addEventListener('click', run);
 $('stop').addEventListener('click', () => { if (engine) engine.stop(); if (pool) pool.stop(); log('Stopping…'); });
 
 // ---------------------------------------------------------------- start
-renderFams(); drawTrack(); drawGrid(null);
+renderFams(); drawTrack(); drawGrid(null); autoLabels();
 loadAssets().then(async () => {
   // move a session saved by the previous version (localStorage) into the session list once
   const old = store.get('xwgen-session');
