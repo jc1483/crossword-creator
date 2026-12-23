@@ -483,6 +483,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    Logs and `solution.extraBlacks` / `solution.white` say how many extra black squares a pattern or fill uses. Browser test: log line
    "up to 2 extra black squares allowed (at least 325 white instead of 327)", axe clean.
 
+39. **Supplementary word lists (2026-12-22, user request).** `web/tools/merge_wordlists.py BASE OUT [--kugelman F] [--nediger F]
+   [--broda F] [--stwl F]`: Grawlix's default rescoring rules (github.com/jkugelman/grawlix `site/src/core/constants.js`, common scale
+   60 good / 50 average / 40 okay / 30 not good / 20 junk / 10 offensive) applied to each list; base (Crossword Nexus) words keep their
+   score, new words take the best rescored score. Sources on GitHub: jkugelman/wordlist (Kugelman list, MIT; mirrored Broda list, no
+   formal license), bewilderingly/nediger-list (MIT). Spread the Word(list) (CC BY-NC-SA 4.0) is no longer mirrored there; the user would
+   have to attach it. Result: base 251,147 entries at 50+, +112,655 new (Nediger 91,710, Kugelman 20,558, Broda 387) → 363,802; mostly
+   long phrases (9+ letters), only ~3,200 new 3–6 letter words and those are largely obscure (SQL, GPU, TBQH, a typo YUCATN).
+   - Failing-slot counts are **not monotone in the word list** (ac_deadcount skips dead slots, so a slot that gains words can make its
+     neighbours fail): with the merged list 81 of 102 near misses showed more failing slots; not a valid comparison.
+   - Real test: 15 closest near misses (exports 1506/1814), patac6 20 s, same seed, old vs merged: no fill either way. Merged reached
+     clean (unsat) states on #1377 where old reached none; #1434's clean pattern stays unsat (proven); fill checks are slower with the
+     bigger list (timeouts 16 vs 7 on #1434). Not adopted in the app yet (asked the user).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
