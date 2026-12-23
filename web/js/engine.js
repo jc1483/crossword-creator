@@ -1067,9 +1067,10 @@ class Engine {
 
   // complete fills of a layout (the first fill, then later ones), oldest first
   fillsOf(id) { return [this.solution, ...(this.moreSolutions || [])].filter(x => x && x.layout === id && x.grid); }
-  // quality of a complete fill: average word-list score of its fill entries (theme entries left out: they are fixed by the theme),
-  // white-square share, and the ranking score = (average fill-word score + white %) / 2, so one point of average word score counts
-  // the same as one point of white % (about 4.4 squares on 21x21). Cached per word list.
+  // quality of a complete fill: average word-list score of its 10 weakest fill entries (theme entries left out: they are fixed by the
+  // theme; user choice 2026-12-23, was the average of all fill entries), white-square share, and the ranking score =
+  // (worst-10 average + white %) / 2, so one point of that average counts the same as one point of white % (about 4.4 squares on 21x21).
+  // Cached per word list.
   fillQuality(fill) {
     if (this._fqWS !== this.wordScore) { this._fq = new Map(); this._fqWS = this.wordScore; }
     const key = fill.layout + '|' + fill.grid; if (this._fq.has(key)) return this._fq.get(key);
@@ -1079,8 +1080,9 @@ class Engine {
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     const ent = runsOf(g, N).filter(e => !themePos.has(`${e.r},${e.c},${e.d},${e.w.length}`) && !this.themeSet.has(e.w));
     const sc = ent.map(e => (this.wordScore && this.wordScore.get(e.w)) || 0);
-    const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 0, whitePct = 100 * white / (N * N);
-    const q = { avg, whitePct, white, entries: sc.length, min: sc.length ? Math.min(...sc) : 0, rank: (avg + whitePct) / 2 };
+    const worst = [...sc].sort((a, b) => a - b).slice(0, 10), mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+    const worst10 = mean(worst), whitePct = 100 * white / (N * N);
+    const q = { worst10, avg: mean(sc), whitePct, white, entries: sc.length, min: sc.length ? Math.min(...sc) : 0, rank: (worst10 + whitePct) / 2 };
     this._fq.set(key, q); return q;
   }
   // every complete fill, best ranking score first: [{fill, L, k (index in fillsOf), q}]

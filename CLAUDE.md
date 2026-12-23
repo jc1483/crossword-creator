@@ -787,6 +787,10 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    Export 14:55: #452 fill 1 avg 69.1, 75.1% → 72.1; #434 68.3, 74.4% → 71.4; #452 fill 2 67.0, 75.1% → 71.0. The Finished puzzle panel
    still shows the first fill found. browser9 axe clean.
 
+63. **Fill ranking uses the 10 weakest words (2026-12-23, user request).** `fillQuality` ranking score = (average word-list score of the
+   10 weakest fill entries + white %) / 2 (`q.worst10`; `q.avg` of all entries kept). Export 14:55: #434 46.0, 74.4% → 60.2; #452 fill 2
+   45.0, 75.1% → 60.0; #452 fill 1 44.0, 75.1% → 59.5 (order changed from entry 62). Table text and help updated; axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

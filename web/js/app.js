@@ -568,7 +568,7 @@ function render() {
   const fills = engine.rankedFills(), fsel = x => selected === x.L.id && selFill && selFill.id === x.L.id && selFill.k === x.k;
   const fillRows = fills.slice(0, 20).map(x => {
     const n = engine.fillsOf(x.L.id).length, q = x.q, on = fsel(x);
-    const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average fill-word score ${q.avg.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}`;
+    const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average of the 10 weakest fill words ${q.worst10.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}`;
     return `<tr data-id="${x.L.id}" data-fill="${x.k}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${x.L.id}</td><td>${esc(x.L.family)}</td><td>${best}</td>` + tail(x.L);
   }).join('');
   $('rows').innerHTML = fillRows + ranked.filter(L => !engine.fillsOf(L.id).length).slice(0, 20).map(L => {
