@@ -13,29 +13,47 @@ the rest of the grid with good crossword words. The user iterates on rules; the 
 - **Every letter crossed:** each white square must be part of both an across and a down word (no unchecked letters).
 - **No 2-letter words.** All runs are 3+ letters.
 - **High-quality fill only:** Crossword Nexus collaborative word list, entries scored **50+** (`xw6`). Offensive words are allowed (the user said so); there is no blocklist.
-- **All 27 theme groups are required**, the 18 must-haves plus the 9 that were "lower importance". The user later made all 27 necessary.
+- **All 22 theme families are required** (current theme, see below; earlier sessions used a 27-group theme).
 - **Theme words may sit side by side** (touch without crossing) if any letter runs they form are real 3+ letter words.
 - **Theme words longer than 5 letters stay off the outermost rows and columns.** Words of 5 or fewer letters may go on the edge.
 - **The longest theme words (10+) should act as dividers** between grid sections (pulled toward the 1/4, 1/2 and 3/4 lines).
 - The old "keep row 4 clear of across words" rule was **dropped**.
 
-## Theme groups (current: `groups.txt`)
+## Theme groups (current: `groups.txt`, 22 families, updated 2026-12-22)
 
-Format: `must|low word alt1 alt2 ...`; the first word is the original/preferred, and the rest are user-approved alternates.
-All 27 groups are now required. Key decisions:
+The user's current theme (also the web app's default families). Format in `groups.txt`: `must word alt1 alt2 ...`; the first word
+is the preferred one, the rest are user-approved alternates. In the app every family has **word forms on** (`+` prefix in the bulk
+text: plural/singular, past, -ing, +y, kept only if in ENABLE), so forms like HEDGEHOGS, STEAMY, COOKY, GAMY, CUBBY also count.
 
-- STOCKINGSTUFFERS (16) is preferred; STOCKING is approved.
-- **BLUESTRIPES** (preferred) can now be any {BLUE, AZUL, COBALT, INDIGO, NAVY, SAPPHIRE} × {STRIPES, STROKES, TRACKS,
-  STREAK, BANDS, STRIATIONS, VEINS, GROOVES, CHANNELS} combination (54 options, approved 2026-12-21). Best word scores:
-  BLUEBANDS 0.918, BLUESTRIPES 0.908, INDIGOBANDS 0.902; the AZUL ones are the weakest (around 0.77–0.78).
-- **DANDELION** (preferred) can now be CHOCOLATES, CONFECTIONS, CARAMELS or TRUFFLES (approved 2026-12-21; the user confirmed "carmels" means CARAMELS). Word scores: DANDELION 0.946, CARAMELS 0.935.
-- Approved new alternates: SCOPE (telescope), HOTHOUSE (greenhouse), APPAREL / ATTIRE / OUTFITS (clothing),
-  HEADPHONES (headset), BLUEFERN / NAVYFERN (blueferns), ALLGOLD (solidgold), PAD (treadmill), plus the shortenings
-  PLANTSHOP, EMBROIDER, NAVYFLORA and HALARA.
-- **Rejected:** GLUE and TAPE (adhesives), GEM / GEMS (diamond), SEWING (embroidery), GOLDTRIM (goldlines).
-  FARM and WASHI were suggested once and never approved.
-- TUFTING appears in two groups (needlepunch, felt). The user's rule is "if not used before", so it can only be used once.
-- **Always ask the user before using any new substitution** that isn't in `groups.txt`. They give oversight on questionable ones.
+```
++telescope telescopic spyglass farscope farsight
++exit game escape exitgame escapegame
++dandelion chocolates chocolate chocolatey
++embroidery embroider embroiders embroidered needlework needlepoint
++stickerbook stickerscenes stickerscene scenebook
++whittling whittle whittles woodcarve woodcarving woodcarver carvingtools carvingknives
++headset gamingheadset microphone gamingmic headphones
++diamondart gemart gemcoasters
++needlepunch punchneedle tufting
++trainpuzzle woodtrain puzzletrain
++greenhouse plantshop woodpuzzle woodenpuzzle hothouse
++booknook bookpuzzle woodnook puzzlenook nookpuzzle
++clothing halara clothes cuteclothing cuteclothes apparel attire outfits
++hedgehog threedpuzzle
++steamers showersteam steamy steamshower fragrance
++wafers cookies wafer pirouline
++tractor metalpuzzle tractorpuzzle
++stitching crossstitch stitchery
++adhesives stickies sticker
++felt felting feltneedling
++bookshelf shelf cubbies
++treadmill walkingpad
+```
+
+- All 22 are required. The old 27-group theme (STOCKINGSTUFFERS, BLUESTRIPES, GOLDLINES, SOLIDGOLD, BLUEFERNS, ...) is retired;
+  history entries 1–25 refer to it.
+- A word can serve only one family (the layout generator matches words to families).
+- **Always ask the user before using any new substitution** not in this list. They give oversight on questionable ones.
 
 ## Working preferences (from the user)
 
@@ -552,6 +570,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - **patac6 early rejection:** the acceptance draw is used only if drawn for this move (`drawn` flag), not left over from an earlier one.
    - App test hook `window.__xw` (engine, saveSession, loadSession, DB) for browser tests; `web/test/browser9.py` checks the switch lock,
      rescoring, reload reuse and axe (no violations).
+
+44. **Theme update + user run 2313 (2026-12-22 23:13; `bench/fit_v3/user_run_20261222-2313.json`).** Theme section, `groups.txt` and the
+   app's default families now hold the user's 22-family list. Run: 21×21, **80% (88 blacks) + 2 extra, 55+, weak budget 3 at 35+,
+   longest fill 10**, extra lists on, 16 workers, 31 min. 1,188 layouts, 618 with a start, **22,615 clean patterns proven unfillable**,
+   8 layouts' best patterns clean (0/0; #253, 611, 839, 1184–1189). Their "clean" relies on the weak budget (L253/L839 have slots with no
+   55+ word). acsolve: **all 8 unsat even with 12 weak words down to 40**; the user's pasted 611-family grid has no fill even at 35+
+   (dead square r16 c4: `?T??M?` down needs S, `?R???T??` across can't give one). patac6 + fill checks, 120 s each from these patterns:
+   78%/55+ (L611) best 5 failing; 80%+2 at 50+ best 2 (L611), 3 (L839), 5 (L253); no fill. Conclusion: at 80% the clean check is far too
+   weak a signal (fills fail by a wide margin); the only full fills so far were at 74%.
 
 ## Where to pick up (suggested next steps)
 

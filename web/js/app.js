@@ -2,33 +2,28 @@
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const DEFAULT_GROUPS = `stockingstuffers stocking
-bluestripes bluestrokes bluetracks bluestreak bluebands bluestriations blueveins bluegrooves bluechannels azulstripes azulstrokes azultracks azulstreak azulbands azulstriations azulveins azulgrooves azulchannels cobaltstripes cobaltstrokes cobalttracks cobaltstreak cobaltbands cobaltstriations cobaltveins cobaltgrooves cobaltchannels indigostripes indigostrokes indigotracks indigostreak indigobands indigostriations indigoveins indigogrooves indigochannels navystripes navystrokes navytracks navystreak navybands navystriations navyveins navygrooves navychannels sapphirestripes sapphirestrokes sapphiretracks sapphirestreak sapphirebands sapphirestriations sapphireveins sapphiregrooves sapphirechannels
-goldlines goldenlines aurumlines goldhexes goldstrokes goldgeometry
-solidgold puregold unmixedgold solidgolden solidaurum pureaurum allgold
-blueferns navyferns navyflora bluefronds navyfronds blueleaves navyleaves blueplants navyplants blueflora bluefern navyfern
-telescope telescopic spyglass optics scope
-exit game escape
-dandelion chocolates confections caramels truffles
-embroidery embroider needlework needlepoint
-stickerbook stickers stickerscenes
-carve carving whittling whittle chisels knives carvingtools carvingknives
-headset gamingheadset microphone gamingmic headphones
-diamond diamondart gemart gemcoasters
-needlepunch punchneedle tufting
-sakura train trainpuzzle cherrytree cherryblossom blossom jtrain japanesetrain cherrypuzzle
-greenhouse plantshop woodpuzzle threedpuzzle woodenpuzzle hothouse
-booknook bookpuzzle woodnook puzzlenook nookpuzzle
-clothing halara clothes cuteclothing cuteclothes apparel attire outfits
-hedgehog hedge
-steamers steam showersteam steamy
-wafers cookies wafer piroulines
-tractor metalpuzzle metal farming farmpuzzle
-stitch crossstitch stitchery
-adhesives stickies
-felt felted felting feltneedle feltneedling tufting
-bookshelf shelf cubbies cubes cubicles
-treadmill walkingpad runningpad pad`;
+const DEFAULT_GROUPS = `+telescope telescopic spyglass farscope farsight
++exit game escape exitgame escapegame
++dandelion chocolates chocolate chocolatey
++embroidery embroider embroiders embroidered needlework needlepoint
++stickerbook stickerscenes stickerscene scenebook
++whittling whittle whittles woodcarve woodcarving woodcarver carvingtools carvingknives
++headset gamingheadset microphone gamingmic headphones
++diamondart gemart gemcoasters
++needlepunch punchneedle tufting
++trainpuzzle woodtrain puzzletrain
++greenhouse plantshop woodpuzzle woodenpuzzle hothouse
++booknook bookpuzzle woodnook puzzlenook nookpuzzle
++clothing halara clothes cuteclothing cuteclothes apparel attire outfits
++hedgehog threedpuzzle
++steamers showersteam steamy steamshower fragrance
++wafers cookies wafer pirouline
++tractor metalpuzzle tractorpuzzle
++stitching crossstitch stitchery
++adhesives stickies sticker
++felt felting feltneedling
++bookshelf shelf cubbies
++treadmill walkingpad`;
 
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
