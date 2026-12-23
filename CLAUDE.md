@@ -520,7 +520,7 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      (2228, 1506, 1814): v3 0.56/0.05, 0.66/0.07, 0.62/0.13; **cross_mean 0.63/0.26, 0.63/0.23, 0.66/0.35**; cross_mean − 0.3·forced
      longest (z-scored per run) 0.64/0.31, 0.67/0.29, 0.72/0.37 (best everywhere). A fitted multi-feature model was no better than
      cross_mean alone on held-out runs. Within one generator run (family) cross_mean still barely ranks siblings (0.02–0.16).
-     Pooled scale: cross_mean mean/sd and forced longest mean/sd in the notes of this session (see reply). Not yet adopted (asked the user).
+     Pooled scale (layouts with valid blacks): cross_mean mean 2.7256 sd 0.2030; forced longest mean 11.06 sd 3.30. Not yet adopted (asked the user).
    - Methods: anneal 6/357, flip 1/126, fresh 3/418, full 1/16, swap 0/19.
 
 ## Where to pick up (suggested next steps)
