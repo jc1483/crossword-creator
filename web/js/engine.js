@@ -294,7 +294,14 @@ class LayScore {
     // v3 (2026-12-22): refit on 1,160 layouts from a user run (21x21, 74% fill) plus the earlier 77 (78% fill), keeping only
     // features that predict the same way in both (held-out: Spearman 0.21 / 0.42, AUC 0.62 / 0.73; top-10% picks average
     // cost 33.9 vs 44.4 for v2). Higher is better; typical range about -5 to +2.
-    f.score = rd(0.4054 * f.room_mean - 0.3174 * gap1 - 1.1347, 3);
+    f.score_v3 = rd(0.4054 * f.room_mean - 0.3174 * gap1 - 1.1347, 3);
+    // v4 (2026-12-22): average crossing options per theme letter, minus a penalty for the longest fill word the layout forces.
+    // Checked on three 21x21 user runs (74%/50+, 74%/50+, 80%/55+; layouts with valid black squares): AUC for getting a start
+    // 0.64 / 0.67 / 0.72 and Spearman with fill cost 0.31 / 0.29 / 0.37, vs v3 0.56-0.66 / 0.05-0.13. Pooled scale: cross_mean
+    // mean 2.7256 sd 0.2030, forced longest mean 11.06 sd 3.30 (layouts with no valid black squares count as N). Higher is better;
+    // about -4 to +3 (standard deviations above an average layout).
+    f.forcedLong = forcedLongest(g, N);
+    f.score = rd((f.cross_mean - 2.7256) / 0.2030 - 0.3 * (Math.min(f.forcedLong, N) - 11.06) / 3.30, 3);
     return f;
   }
 }
@@ -384,7 +391,7 @@ class Engine {
   // layout-level check (2 ms): no black-square pattern at all, or every pattern has a fill word longer than longMax
   // (user exports: layouts that force a 13+ letter fill word almost never got close to a fill)
   forcedCheck(L) {
-    const fl = forcedLongest(L.g, this.N); if (L.feat) L.feat.forcedLong = fl;
+    const fl = L.feat && L.feat.forcedLong !== undefined ? L.feat.forcedLong : forcedLongest(L.g, this.N); if (L.feat) L.feat.forcedLong = fl;
     if (fl === 99) { this.stats.forcedImpossible = (this.stats.forcedImpossible || 0) + 1; return 'impossible (no valid black squares)'; }
     if (this.longMax > 0 && fl > this.longMax) { this.stats.forcedLong = (this.stats.forcedLong || 0) + 1; return `forces a fill word of ${fl}+ letters (limit ${this.longMax})`; }
     return null;

@@ -112,7 +112,10 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
 - **Word score** (`scripts/wordscore.py`): letter crossability (share of 3–8-letter words containing the letter;
   E=1.00 … Q=0.63), 0.7·mean + 0.3·weakest − rare-letter and length penalties. It orders a group's alternates after the original.
   Weakest current theme words: EXIT 0.815, STICKERBOOK 0.824, WALKINGPAD 0.825, BOOKNOOK 0.837.
-- **Layout score v3 (current, 2026-12-22)** = 0.4054·room_mean − 0.3174·gap1 − 1.1347 (higher is better, typical −5…+2).
+- **Layout score v4 (current, 2026-12-22, entry 42)** = (cross_mean − 2.7256)/0.2030 − 0.3·(min(forced longest, N) − 11.06)/3.30
+  (higher is better, about −4…+3; 0 = average layout). In `web/js/engine.js` only (`LayScore.features`: `f.score`, `f.forcedLong`;
+  v3 kept as `f.score_v3`). `scripts/layscore.py` still computes v3 (the JS version is now the reference).
+- **Layout score v3 (previous)** = 0.4054·room_mean − 0.3174·gap1 − 1.1347 (higher is better, typical −5…+2).
   room_mean = average span available for the crossing run of each theme letter that needs one; gap1 = pairs of theme letters in a
   row/column with exactly one square between them. In `scripts/layscore.py` and `web/js/engine.js` (v2 kept as `score_v2`).
   Note: `laygen.py PROBE_MARGIN` (default 3) was in v2 units; on the v3 scale 3 is very wide.
@@ -520,8 +523,12 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      (2228, 1506, 1814): v3 0.56/0.05, 0.66/0.07, 0.62/0.13; **cross_mean 0.63/0.26, 0.63/0.23, 0.66/0.35**; cross_mean − 0.3·forced
      longest (z-scored per run) 0.64/0.31, 0.67/0.29, 0.72/0.37 (best everywhere). A fitted multi-feature model was no better than
      cross_mean alone on held-out runs. Within one generator run (family) cross_mean still barely ranks siblings (0.02–0.16).
-     Pooled scale (layouts with valid blacks): cross_mean mean 2.7256 sd 0.2030; forced longest mean 11.06 sd 3.30. Not yet adopted (asked the user).
+     Pooled scale (layouts with valid blacks): cross_mean mean 2.7256 sd 0.2030; forced longest mean 11.06 sd 3.30. Adopted as v4 (entry 42).
    - Methods: anneal 6/357, flip 1/126, fresh 3/418, full 1/16, swap 0/19.
+
+42. **Layout score v4 in the app (2026-12-22, user request).** `LayScore.features` now sets `f.forcedLong` (forcedLongest, reused by
+   `forcedCheck`) and `f.score` = v4 (see Scores); `f.score_v3` kept. Check through the app's own code: AUC for a start 0.73 (v3 0.62) on
+   export 1814, 0.68 (0.66) on 1506. Range on 1814: −2.8 … +1.8, median 0.36. Table help text updated. Sessions recompute scores on load.
 
 ## Where to pick up (suggested next steps)
 
