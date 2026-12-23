@@ -673,6 +673,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    but unfillable patterns (#260, #266, #276). No evidence either way; a useful test needs settings where fills happen (74%/50+) and a
    long last stage (≥ 60 min).
 
+52. **Second full fill, found by the user's app (export 2026-12-23 11:26, `bench/fit_v3/user_run_20261223-1126.json`).** 21×21, **74%, 50+,
+   weak budget 3 at 40+, longest fill 11**, +3 extra blacks allowed, extra lists on, 16 workers, 12 min, estimate A/B on (recombination
+   not loaded: old page). Layout #128 (S5E family), filled at 11.4 min by a fresh start (+17 s patac6) in the steering arm (arm 1: 1 fill
+   of 17 runs; arm 0: 0 of 18 — not evidence). 328 white (74.4%), 0 extra blacks, every letter crossed, 117 fill + 22 theme entries,
+   longest fill 11. Fill scores: 3 weak entries at 40 (ENM, FIBA, NACIO), 37 at 50, rest 54–90; 10 entries from the extra lists (ASKIA,
+   DIYS, ENM, ENTREMET, IMNEW, LENAE, PASEK, RASAM, TULSI, YONC). `examples/user_21x21_74pct_L128_FILLED_3weak.txt`.
+   Strict 50+ (no weak words): this pattern has 4 failing slots (acsolve fail_root); patac6 90 s × 2 from it (TB 117, TBSOFT 114) reached
+   0 dead / 1 failing at 330 white, no clean state (`examples/user_21x21_74pct_L128_strict50_wipe1.txt`).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
