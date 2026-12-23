@@ -384,6 +384,21 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      clean leaves). Conclusion: on these grids the fill cannot be fixed outside first; progress depends on fill-check speed (#3) and on
      where windows go (hot slots). Debug env in jointrep: `ORACLE`/`ORACLEB` (feed a known solution), `DBG`.
 
+32. **Hot-slot repair in the app + fill engine speedups (#3) (2026-12-22).**
+   - App: a clean pattern proven unfillable now runs `jointrep` (diagnose: regions + hot slots, ~1 s); `engine.repair` then centres its
+     lnsrepair window on a hot slot (target "any clean pattern", 3 s fill per clean leaf, 30 s), so repairs can act on clean-but-unfillable
+     patterns (event source `hot`; stats `diagRuns`, `hotRepairs`); log names the failing region and slots. Test: `web/test/hotrepair.js`.
+   - aclib speedups (all in `web/src/aclib.h`; `src/ac/aclib_web.h` is a copy): letter-mask cache per slot/position with a version stamp,
+     residual supports, upper-bound letter masks (domains only shrink until undo), chunk lists of each (length, position, letter) so rare
+     letters scan few chunks, early-out in restrict_ when nothing changes (plain OR path when the cache is cold), word counting over nonzero
+     chunks with early break in the cell choice. Same node counts as before (pure speedups): full propagation 5–6 → 2.7 ms; #1434 clean
+     pattern unsat proof 4.5/6.1/22.7 s → 0.6/1.0/2.7 s; empty 21×21 140-word fill 2.1/0.2/5.9 → 0.5/0.05/1.9 s.
+   - **TOPK=30 cell window (Orca-style, default):** only the 30 undetermined cells with the longest crossings are scored. On themed clean
+     patterns unsat proofs become instant (2–4 nodes; patterns that timed out at 20 s now 0.00 s); empty 21×21 similar to all-cells; TOPK=15
+     was much worse on open grids (27–46 s). patac6 from #1434's clean pattern, 60 s, 4 seeds: clean states now get answers (43–368 unsat,
+     ≤8 timeouts vs 1–2 answers and 35–58 timeouts before), 7.8k–156k iterations (vs 1–3k), 2 of 4 seeds filled at 50+.
+     Browser: the clean-pattern proof takes ~1 s (was 12–40 s); fill stage filled #1434 in 67 s and 127 s with 2 workers.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

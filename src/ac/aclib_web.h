@@ -1,0 +1,138 @@
+// acfill: crossword filler with bitset domains, AC-3 propagation (priority by domain size),
+// cell-level branching with sum-of-crossing-domain-products (SoCDP), trail-based undo.
+// Input grid: '#' black, '.' empty, letters fixed (case-insensitive). Every run >=2 is a slot.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <time.h>
+#ifndef LUBYU
+#define LUBYU 300
+#endif
+#define MAXN 25
+#define MAXS 400
+#define MAXL 25
+int N; char grid[MAXN][MAXN];
+char wild[MAXN][MAXN]; char sdrop[MAXS]; long sheat[MAXS];   // sheat: how often each slot ran out of words during search   // optional: cells the search leaves open; slots that constrain nothing
+// dictionary
+char **W; int nw;
+int lwn[MAXL+1]; int *lw[MAXL+1]; int nbk[MAXL+1]; uint64_t *bits[MAXL+1][MAXL][26];
+unsigned short *nzk[MAXL+1][MAXL][26]; int nzn[MAXL+1][MAXL][26];   // chunks where bits[L][i][l] is nonzero
+// slots
+typedef struct{int r,c,d,L; int cr[MAXL],cc[MAXL]; int xs[MAXL], xp[MAXL]; int kind, nb, nwd; uint64_t *(*bt)[26];}Slot; Slot sl[MAXS]; int ns;
+int slotAt[MAXN][MAXN][2], posAt[MAXN][MAXN][2];
+uint64_t *dom[MAXS]; int cnt[MAXS];
+unsigned int sver[MAXS], gver=1, lmv[MAXS][MAXL]; int lmc[MAXS][MAXL];   // letmask cache
+#define BUMP(s) (sver[s]=++gver)
+int ubm[MAXS][MAXL];   // letters that may still occur at each position (domains only shrink until the next undo)
+// trail
+typedef struct{int s; uint64_t *save; int cnt;}Tr; Tr *trail; int ntr, captr; int *stamp; int level;
+static int popc(uint64_t*b,int nb){int n=0;for(int k=0;k<nb;k++)n+=__builtin_popcountll(b[k]);return n;}
+void save(int s){ if(stamp[s]==level) return; if(ntr==captr){captr*=2; trail=realloc(trail,sizeof(Tr)*captr);} int nb=sl[s].nb; trail[ntr].s=s; trail[ntr].cnt=cnt[s]; trail[ntr].save=malloc(8*nb); memcpy(trail[ntr].save,dom[s],8*nb); ntr++; stamp[s]=level; }
+int *stampstack; 
+void undo_to(int mark){ while(ntr>mark){ntr--; int s=trail[ntr].s; memcpy(dom[s],trail[ntr].save,8*sl[s].nb); cnt[s]=trail[ntr].cnt; BUMP(s); for(int i=0;i<sl[s].L;i++) ubm[s][i]=0x3ffffff; free(trail[ntr].save);} }
+long props=0, nodes=0, backtracks=0; long nodecap=1L<<60; double tlimit; clock_t t0;
+unsigned short supp[MAXS][MAXL][26];   // residual supports (hints only: any index < nb is valid)
+int letmask(int s,int i){ if(lmv[s][i]==sver[s]) return lmc[s][i]; int nb=sl[s].nb,m=0; uint64_t*D=dom[s]; unsigned short*sp=supp[s][i];
+ int ub=ubm[s][i]; for(int l=0;l<26;l++){ if(!(ub>>l&1)) continue; uint64_t*b=sl[s].bt[i][l]; int k0=sp[l]; if(k0<nb&&(D[k0]&b[k0])){ m|=1<<l; continue; }
+   if(sl[s].kind==0){ int L=sl[s].L; unsigned short*z=nzk[L][i][l]; int zn=nzn[L][i][l]; for(int q=0;q<zn;q++){ int k=z[q]; if(D[k]&b[k]){ m|=1<<l; sp[l]=(unsigned short)k; break; } } }
+   else for(int k=0;k<nb;k++) if(D[k]&b[k]){ m|=1<<l; sp[l]=(unsigned short)k; break; } }
+ lmv[s][i]=sver[s]; lmc[s][i]=m; ubm[s][i]=m; return m; }
+// restrict slot t at pos j to letters in mask; return -1 if empty, 1 if changed, 0 no change
+uint64_t tmpm[4096];
+int restrict_(int t,int j,int mask){ int nb=sl[t].nb;
+ if(lmv[t][j]!=sver[t]){   // no cached letter mask (e.g. right after setup): the plain way, OR of the allowed letters
+   memset(tmpm,0,8*nb); for(int l=0;l<26;l++) if(mask>>l&1){uint64_t*b=sl[t].bt[j][l]; for(int k=0;k<nb;k++) tmpm[k]|=b[k];}
+   int changed=0; for(int k=0;k<nb;k++){ if(dom[t][k]&~tmpm[k]){changed=1;break;} }
+   if(!changed) return 0; save(t); for(int k=0;k<nb;k++) dom[t][k]&=tmpm[k]; cnt[t]=popc(dom[t],nb); BUMP(t); return cnt[t]?1:-1; }
+ int cur=letmask(t,j);
+ if(!(cur&~mask)) return 0;                       // nothing to remove
+ int rm=cur&~mask;                                // letters to remove at position j
+ if(!(cur&mask)){ save(t); memset(dom[t],0,8*nb); cnt[t]=0; BUMP(t); return -1; }
+ memset(tmpm,0,8*nb);
+ if(__builtin_popcount(rm)<=__builtin_popcount(cur&mask)){ for(int l=0;l<26;l++) if(rm>>l&1){uint64_t*b=sl[t].bt[j][l]; for(int k=0;k<nb;k++) tmpm[k]|=b[k];}
+   save(t); for(int k=0;k<nb;k++) dom[t][k]&=~tmpm[k]; }
+ else { for(int l=0;l<26;l++) if((cur&mask)>>l&1){uint64_t*b=sl[t].bt[j][l]; for(int k=0;k<nb;k++) tmpm[k]|=b[k];}
+   save(t); for(int k=0;k<nb;k++) dom[t][k]&=tmpm[k]; }
+ cnt[t]=popc(dom[t],nb); BUMP(t); return cnt[t]?1:-1; }
+int inq[MAXS];
+int propagate(int *q,int nq){ // q: initial changed slots
+ for(int i=0;i<nq;i++) inq[q[i]]=1;
+ while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0; props++;
+  int s=best;
+  for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ sheat[t]++; for(int u=0;u<ns;u++) inq[u]=0; return 0;} if(r>0) inq[t]=1; }
+  // uniqueness: if singleton, remove that word from other same-length slots
+  if(cnt[s]==1&&sl[s].kind==0){ int L=sl[s].L,nb=sl[s].nb,k=0; while(!dom[s][k])k++; uint64_t bit=dom[s][k]&-dom[s][k];
+    if(!sdrop[s]) for(int u=0;u<ns;u++) if(u!=s&&!sdrop[u]&&sl[u].kind==0&&sl[u].L==L&&(dom[u][k]&bit)){ save(u); dom[u][k]&=~bit; cnt[u]--; BUMP(u); if(!cnt[u]){ sheat[u]++; for(int v=0;v<ns;v++) inq[v]=0; return 0;} inq[u]=1; } }
+ }
+ return 1; }
+#ifndef TOPK
+#define TOPK 30
+#endif
+static inline int wcount(int s,int i,int l){ if(s<0) return 1; uint64_t*D=dom[s]; uint64_t*b=sl[s].bt[i][l]; int n=0;
+ if(sl[s].kind==0){ int L=sl[s].L; unsigned short*z=nzk[L][i][l]; int zn=nzn[L][i][l]; for(int q=0;q<zn;q++){ int k=z[q]; n+=__builtin_popcountll(D[k]&b[k]); } }
+ else { int nb=sl[s].nb; for(int k=0;k<nb;k++) n+=__builtin_popcountll(D[k]&b[k]); }
+ return n; }
+int cellmask(int r,int c){ int m=0x3ffffff; for(int d=0;d<2;d++){int s=slotAt[r][c][d]; if(s>=0) m&=letmask(s,posAt[r][c][d]);} return m; }
+int solved_flag=0;
+int search(){
+ nodes++;
+ if(nodes>nodecap) return -2;
+ if(((double)(clock()-t0))/CLOCKS_PER_SEC>tlimit) return -1;
+ // pick the cell with the lowest SoCDP (sum over its letters of the product of crossing word counts). Like Orca, only the
+ // TOPK undetermined cells with the longest crossings (sum of the two slot lengths) are scored, which saves most of the counting.
+ int br=-1,bc=-1; double bscore=1e300; int bmask=0;
+ static int cr_[MAXN*MAXN],cc_[MAXN*MAXN],ck_[MAXN*MAXN],cm_[MAXN*MAXN]; int nc_=0;
+ for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(grid[r][c]=='#') continue; int a=slotAt[r][c][0],d=slotAt[r][c][1];
+   int m=cellmask(r,c); if(!m) return 0; if(!(m&(m-1))) continue; // determined
+   if(wild[r][c]) continue;
+   cr_[nc_]=r; cc_[nc_]=c; cm_[nc_]=m; ck_[nc_]=(a>=0?sl[a].L:0)+(d>=0?sl[d].L:0); nc_++; }
+ int lim=nc_; if(TOPK>0&&nc_>TOPK){ // partial selection of the TOPK largest keys
+   for(int i=0;i<TOPK;i++){ int bi=i; for(int j=i+1;j<nc_;j++) if(ck_[j]>ck_[bi]) bi=j; int t;
+     t=cr_[i];cr_[i]=cr_[bi];cr_[bi]=t; t=cc_[i];cc_[i]=cc_[bi];cc_[bi]=t; t=ck_[i];ck_[i]=ck_[bi];ck_[bi]=t; t=cm_[i];cm_[i]=cm_[bi];cm_[bi]=t; }
+   lim=TOPK; }
+ for(int q=0;q<lim;q++){ int r=cr_[q],c=cc_[q],m=cm_[q]; int a=slotAt[r][c][0],d=slotAt[r][c][1];
+   double sc=0; for(int l=0;l<26;l++) if(m>>l&1){ double pa=wcount(a,posAt[r][c][0],l), pd=wcount(d,posAt[r][c][1],l); sc+=pa*pd; if(sc>=bscore) break; }
+   if(sc<bscore){bscore=sc;br=r;bc=c;bmask=m;} }
+ if(br<0){ solved_flag=1; return 1; }
+ // value order: letters by descending product
+ int lets[26],nl=0; double pr[26];
+ for(int l=0;l<26;l++) if(bmask>>l&1){ double pa=1,pd=1; for(int d=0;d<2;d++){int s=slotAt[br][bc][d]; if(s<0)continue; int n=wcount(s,posAt[br][bc][d],l); if(d==0)pa=n; else pd=n;} pr[l]=pa*pd*(0.85+0.3*rand()/(double)RAND_MAX); lets[nl++]=l; }
+ for(int i=0;i<nl;i++)for(int j=i+1;j<nl;j++) if(pr[lets[j]]>pr[lets[i]]){int t=lets[i];lets[i]=lets[j];lets[j]=t;}
+ for(int i=0;i<nl;i++){ int l=lets[i]; int mark=ntr; level++; int q[2],nq=0; int ok=1;
+   for(int d=0;d<2&&ok;d++){int s=slotAt[br][bc][d]; if(s<0)continue; int r=restrict_(s,posAt[br][bc][d],1<<l); if(r<0) ok=0; else if(r>0) q[nq++]=s;}
+   if(ok) ok=propagate(q,nq);
+   if(ok){ int res=search(); if(res==1||res==-1||res==-2) return res; }
+   undo_to(mark); level++; backtracks++;
+ }
+ return 0; }
+
+void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); FILE*f=fopen(fn,"r"); char b[64]; while(fscanf(f,"%63s",b)==1){int L=strlen(b); if(L<2||L>MAXL||L>N) continue; W[nw++]=strdup(b);} fclose(f);
+ for(int i=0;i<nw;i++) lwn[strlen(W[i])]++;
+ for(int L=2;L<=MAXL;L++){ lw[L]=malloc(sizeof(int)*(lwn[L]+1)); nbk[L]=(lwn[L]+63)/64; if(!nbk[L]) nbk[L]=1; for(int i=0;i<L;i++)for(int c=0;c<26;c++) bits[L][i][c]=calloc(nbk[L],8); lwn[L]=0; }
+ for(int i=0;i<nw;i++){int L=strlen(W[i]); int k=lwn[L]++; lw[L][k]=i; for(int j=0;j<L;j++) bits[L][j][W[i][j]-'a'][k/64]|=1ULL<<(k%64);}
+ for(int L=2;L<=MAXL;L++) for(int i=0;i<L;i++) for(int c=0;c<26;c++){ int n=0; for(int k=0;k<nbk[L];k++) n+=bits[L][i][c][k]!=0; nzk[L][i][c]=malloc(sizeof(unsigned short)*(n+1)); nzn[L][i][c]=0; for(int k=0;k<nbk[L];k++) if(bits[L][i][c][k]) nzk[L][i][c][nzn[L][i][c]++]=(unsigned short)k; } }
+int dom_alloc=0;
+// a slot's starting domain: every word of its table that matches the fixed letters in grid[][]
+int init_dom(int s){ int L=sl[s].L,nb=sl[s].nb,nwd=sl[s].nwd; for(int k=0;k<nb;k++) dom[s][k]=~0ULL; if(nwd%64) dom[s][nb-1]=(1ULL<<(nwd%64))-1; if(!nwd) dom[s][0]=0;
+ for(int i=0;i<L;i++){ char ch=grid[sl[s].cr[i]][sl[s].cc[i]]; if(ch>='a'&&ch<='z') for(int k=0;k<nb;k++) dom[s][k]&=sl[s].bt[i][ch-'a'][k]; }
+ cnt[s]=popc(dom[s],nb); BUMP(s); for(int i=0;i<L;i++) ubm[s][i]=0x3ffffff; return cnt[s]>0; }
+// build slots + domains from grid[][]; returns 0 if some slot has no words initially
+int setup_grid(){
+ while(ntr>0){ntr--; free(trail[ntr].save);} level=0; if(stamp) memset(stamp,-1,sizeof(int)*MAXS);
+ memset(slotAt,-1,sizeof slotAt); ns=0; memset(sdrop,0,sizeof sdrop); memset(sheat,0,sizeof sheat);
+ for(int d=0;d<2;d++)for(int a=0;a<N;a++){int bb=0; while(bb<N){int r=d?bb:a,c=d?a:bb; if(grid[r][c]=='#'){bb++;continue;} int s0=bb; while(bb<N&&grid[d?bb:a][d?a:bb]!='#') bb++; int L=bb-s0; if(L<2) continue;
+   Slot*S=&sl[ns]; S->kind=0; S->nb=nbk[L]; S->nwd=lwn[L]; S->bt=bits[L]; S->r=d?s0:a; S->c=d?a:s0; S->d=d; S->L=L; for(int i=0;i<L;i++){S->cr[i]=S->r+d*i; S->cc[i]=S->c+(1-d)*i; slotAt[S->cr[i]][S->cc[i]][d]=ns; posAt[S->cr[i]][S->cc[i]][d]=i;} ns++; }}
+ for(int s=0;s<ns;s++) for(int i=0;i<sl[s].L;i++){ int o=slotAt[sl[s].cr[i]][sl[s].cc[i]][1-sl[s].d]; sl[s].xs[i]=o; sl[s].xp[i]=o>=0?posAt[sl[s].cr[i]][sl[s].cc[i]][1-sl[s].d]:0; }
+ if(!dom_alloc){ for(int s=0;s<MAXS;s++) dom[s]=malloc(8*4096); stamp=calloc(MAXS,sizeof(int)); captr=1024; trail=malloc(sizeof(Tr)*captr); dom_alloc=1; }
+ memset(stamp,0,sizeof(int)*MAXS); ntr=0; level=1;
+ int ok=1;
+ for(int s=0;s<ns;s++) if(!init_dom(s)) ok=0;
+ return ok; }
+int root_ac(double*logsum){ int q[MAXS]; for(int s=0;s<ns;s++) q[s]=s; int ok=propagate(q,ns); double ls=0; for(int s=0;s<ns;s++) ls+=cnt[s]>0?__builtin_log(cnt[s]):-50; if(logsum)*logsum=ls; return ok; }
+
+long luby(int i){ int k=1; while(((1L<<k)-1)<i) k++; if(i==(1L<<k)-1) return 1L<<(k-1); return luby(i-(1L<<(k-1))+1); }
+int solve(double secs){ tlimit=secs; t0=clock(); long tot=0; int mark=ntr; int lv=level;
+ for(int rs=0;;rs++){ long cap=LUBYU*luby(rs+1); nodecap=cap; nodes=0; backtracks=0; solved_flag=0; int r=search(); tot+=nodes; if(r==1){nodes=tot;return 1;} undo_to(mark); level=lv+1+rs;
+   if(((double)(clock()-t0))/CLOCKS_PER_SEC>tlimit){nodes=tot;return -1;} if(r==0 && nodes<cap){nodes=tot;return 0;} } }
+void print_solution(FILE*o){ for(int r=0;r<N;r++){ for(int c=0;c<N;c++){ char ch=grid[r][c]; if(ch=='#'){fputc('.',o);fputc(' ',o);continue;} int m=cellmask(r,c); fputc('A'+__builtin_ctz(m),o); fputc(' ',o);} fputc('\n',o);} }
