@@ -771,6 +771,13 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      recombination 0 vs 1 fills, 7 vs 12 clean, 8 vs 24 lower cost (leaning worse again); steering 1 vs 1.
    - Tests: `web/test/fillfamilies.js` (a filling family stays; only worked families are set aside), `TAMODE=ab STAGE=3 fillcheck.js`, browser9.
 
+61. **Filled layouts first in "Best layouts" (2026-12-23, user question).** `ranked()` sorted by the layout's best pattern cost, and a
+   filled layout's best pattern is often a different one (a clean one that didn't fill, or #434's 1-failing pattern), so filled layouts
+   tied with clean-unfillable ones (or ranked below them) and were ordered by layout score. Now `engine.fillsOf(id)` (first fill + later
+   fills) and `ranked()` puts filled layouts first (earliest fill first); the table says "Completely filled (N different fills)"; selecting
+   a filled layout shows its first fill (viewCells, Copy grid). Later fills are still only in the export. Checked by loading export 14:55
+   in the browser (#452, #434 on top; grid shows 328 letters), browser9 axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

@@ -563,8 +563,10 @@ function render() {
   const ranked = engine.ranked();
   if (running && currentStage) $('s-' + currentStage).textContent = 'Running… ' + stageSummary(currentStage);
   $('rows').innerHTML = ranked.slice(0, 20).map(L => {
-    const best = L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–';
-    const sol = (engine.solution && engine.solution.layout === L.id ? ' (filled)' : '') + (engine.focus === L.id ? ' (your layout, run first)' : '');
+    // a filled layout shows its fill, not its best black-square pattern (often another pattern, e.g. a clean one that did not fill)
+    const nf = engine.fillsOf(L.id).length;
+    const best = nf ? `<strong>Completely filled${nf > 1 ? ` (${nf} different fills)` : ''}</strong>` : L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–';
+    const sol = (engine.focus === L.id ? ' (your layout, run first)' : '');
     return `<tr data-id="${L.id}" tabindex="0" aria-selected="${selected === L.id}"${selected === L.id ? ' class="sel"' : ''}><td>${L.id}</td><td>${esc(L.family)}</td><td>${best}${sol}</td><td>${L.probe ? (L.probe.cost >= 999 ? 'no start' : L.probe.cost) : '–'}</td><td>${L.score.toFixed(1)}</td><td>${L.feat ? Math.round(L.feat.density * 100) : '–'}%</td></tr>`;
   }).join('');
   drawGrid(currentLayout()); renderFallback(); renderPuzzle(); drawChart();
@@ -607,10 +609,10 @@ function deadCells(cells, N, key) {   // white squares where no across word and 
   if (deadCache.size > 50) deadCache.clear(); deadCache.set(key, out); return out;
 }
 function viewCells(L) {   // build what the grid shows for layout L
-  const N = engine.N, solved = engine.solution && engine.solution.layout === L.id;
+  const N = engine.N, fill = engine.fillsOf(L.id)[0], solved = !!fill;
   const fb = view === 'fallback' && engine.fallbacks.length ? engine.fallbacks[0] : null;
   const useFb = fb && fb.layout === L.id;
-  const P = solved ? engine.solution.grid : useFb ? fb.grid : (L.best ? L.best.pattern : null);
+  const P = solved ? fill.grid : useFb ? fb.grid : (L.best ? L.best.pattern : null);
   const rows = P ? P.trim().split('\n').map(r => r.trim().split(/\s+/)) : null;
   const cells = [];
   for (let r = 0; r < N; r++) { cells.push([]); for (let c = 0; c < N; c++) {
@@ -620,7 +622,7 @@ function viewCells(L) {   // build what the grid shows for layout L
     cells[r].push({ black: false, ch: t ? t.toUpperCase() : (filled ? p.toUpperCase() : (p && /^[A-Z]$/.test(p) ? p : '')), kind: t && engine.themeSet.size && isThemeCell(L, r, c) ? 't' : (t ? 'lk' : '') });
   } }
   const wipes = (!solved && !useFb && L.best && L.best.wipes) ? L.best.wipes : [];
-  const weak = new Set(); const wl = useFb ? fb.weak : (solved && engine.solution.weak ? engine.solution.weak : []); if (wl.length) for (const e of wl) for (let i = 0; i < e.w.length; i++) weak.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
+  const weak = new Set(); const wl = useFb ? fb.weak : (solved && fill.weak ? fill.weak : []); if (wl.length) for (const e of wl) for (let i = 0; i < e.w.length; i++) weak.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
   const dead = (!solved && !useFb && L.best && L.best.dead > 0) ? deadCells(cells, N, L.id + '|' + L.best.pattern) : new Set();
   return { N, cells, wipes, weak, dead, L, solved, fb: useFb ? fb : null };
 }
@@ -909,15 +911,16 @@ async function copy(text, what) {
   try { await navigator.clipboard.writeText(text); log(`Copied ${what} to the clipboard.`); }
   catch (e) { const d = $('sessbox').closest('details'); d.open = true; $('sessbox').value = text; $('sessbox').focus(); $('sessbox').select(); log(`Clipboard blocked: ${what} is in the box under Sessions; copy it from there.`); }
 }
-function gridAsText(L, sol) {
-  const N = engine.N, P = sol ? engine.solution.grid : (L.best ? L.best.pattern : null);
+function gridAsText(L, sol) {   // sol: true = the layout's first complete fill (engine.solution for its own layout)
+  const f = sol ? (engine.solution && engine.solution.layout === L.id ? engine.solution : engine.fillsOf(L.id)[0]) : null;
+  const N = engine.N, P = f ? f.grid : (L.best ? L.best.pattern : null);
   const rows = P ? P.trim().split('\n').map(r => r.split(' ')) : null;
   return Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => {
     const p = rows ? rows[r][c] : null; if (p === '.' || p === '#') return '#';
     return L.g[r][c] ? L.g[r][c].toUpperCase() : (sol && p ? p : '_');
   }).join(' ')).join('\n');
 }
-$('copygrid').addEventListener('click', () => { const L = currentLayout(); if (L) copy(gridAsText(L, engine.solution && engine.solution.layout === L.id) + '\n', 'the grid'); });
+$('copygrid').addEventListener('click', () => { const L = currentLayout(); if (L) copy(gridAsText(L, engine.fillsOf(L.id).length > 0) + '\n', 'the grid'); });
 $('copysol').addEventListener('click', () => {
   const L = engine.layouts.find(x => x.id === engine.solution.layout); const txt = gridAsText(L, true);
   const runs = runsOf(txt.split('\n').map(r => r.split(' ').map(c => c === '#' ? null : c.toLowerCase())), engine.N);

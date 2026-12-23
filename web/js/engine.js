@@ -1065,9 +1065,12 @@ class Engine {
     return L.feat.forcedLong > this.longMax;
   }
 
-  ranked() {   // best layouts first: probe/fill cost, then score; layouts over the fill-word length limit go last
-    const cost = L => this.overLong(L) ? 5000 : L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000);
-    const r = [...this.layouts].sort((a, b) => cost(a) - cost(b) || b.score - a.score);
+  // complete fills of a layout (the first fill, then later ones), oldest first
+  fillsOf(id) { return [this.solution, ...(this.moreSolutions || [])].filter(x => x && x.layout === id && x.grid); }
+  ranked() {   // filled layouts first (earliest fill first), then probe/fill cost, then score; layouts over the fill-word length limit go last
+    const ft = new Map(); for (const x of [this.solution, ...(this.moreSolutions || [])]) if (x && !ft.has(x.layout)) ft.set(x.layout, x.t || 0);
+    const cost = L => this.overLong(L) ? 5000 : ft.has(L.id) ? -1 : L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000);
+    const r = [...this.layouts].sort((a, b) => cost(a) - cost(b) || (ft.has(a.id) && ft.has(b.id) ? ft.get(a.id) - ft.get(b.id) : 0) || b.score - a.score);
     if (this.focus) { const i = r.findIndex(L => L.id === this.focus); if (i > 0) r.unshift(r.splice(i, 1)[0]); }
     return r;
   }
