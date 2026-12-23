@@ -452,6 +452,10 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - (1) **Line check inside the generator** (`layout.c`: `linesok`, penalty `LFW` when all families are placed, BEST only if it passes):
      8 runs × 20 s, 22-family theme: 153 usable snapshots vs 111 of 219, but only 29 of 60 sampled got a start in 2 s vs 44 of 60
      → same or fewer starts per minute. **Off** (`LFW` default 0; the JS check rejects those layouts in ms anyway).
+     Longer rerun (user asked; seeds 11–18 × S0E/S5E × 20 s, every snapshot checked with the new exact_pat2, 2 s): off 515 snapshots,
+     188 usable, 114 with a start (61%); on 280 usable (all), 180 with a start (64%). Per run: on had more starts in 10 of 16 (mean 11.3
+     vs 7.1, paired t ≈ 1.7, not significant); first start earlier in 9 (off) vs 7 (on), median 3.3 s vs 2.6 s. The earlier quality
+     drop did not replicate (small sample, old exact_pat2); the app-relevant measure (time to the first start) is a tie. Data: /tmp/lg (not kept).
    - (2) **exact_struct dropped** from evaluate/import (L.struct = 'lines'): over both exports it rejected 26 layouts, all caught by
      the line check, and it never rejected one the line check passes; after the line check it was 'feasible' ~98% of the time.
    - (3) **Word-aware line check** (`src/lineprop.h`, in exact4 and exact_pat2; env `NOLINES` off, `LINEONLY` stop after it): nonogram
