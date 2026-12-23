@@ -510,6 +510,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    `engine.layscore` and `engine.wordScore`. 50+ words: 251k → 367k (30+: 435k → 564k). Run log states the word count and whether the extra
    lists are on. Test: `web/test/browser8.py` (info line both ways, run log, reload, axe clean).
 
+41. **Long user run (export 2026-12-22 22:28, `bench/fit_v3/user_run_20261222-2228.json`).** 21×21, **80% fill (88 blacks), min score 55**,
+   16 workers, 204 min, an **old app version** (no line checks, long-fill limit, weak budget, extra blacks or extra lists; exact_struct
+   still on). 11,173 layouts, 2,193 with a start (20%), best 2 failing, no fill; 2,958 rejected by exact4, 42 by exact_struct.
+   - **40% of its layouts (4,520) have no valid black squares** (JS line check) yet were probed (start rate 0): the current app drops them in ms.
+   - Forced longest fill: ≤10 → start 36%, best 2, all 17 near misses (cost ≤5); 11–12 → 29%, best 12; 13–15 → 32%, best 10; 16+ → 23%.
+     (At 74%: ≤10 and 11–12 both gave near misses.)
+   - Feature check on layouts with valid blacks (AUC for a start / Spearman with cost among starts), held across all three 21×21 runs
+     (2228, 1506, 1814): v3 0.56/0.05, 0.66/0.07, 0.62/0.13; **cross_mean 0.63/0.26, 0.63/0.23, 0.66/0.35**; cross_mean − 0.3·forced
+     longest (z-scored per run) 0.64/0.31, 0.67/0.29, 0.72/0.37 (best everywhere). A fitted multi-feature model was no better than
+     cross_mean alone on held-out runs. Within one generator run (family) cross_mean still barely ranks siblings (0.02–0.16).
+     Pooled scale: cross_mean mean/sd and forced longest mean/sd in the notes of this session (see reply). Not yet adopted (asked the user).
+   - Methods: anneal 6/357, flip 1/126, fresh 3/418, full 1/16, swap 0/19.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
