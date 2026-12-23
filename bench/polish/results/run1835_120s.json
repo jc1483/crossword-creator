@@ -1,0 +1,148 @@
+[
+ {
+  "k": 0,
+  "layout": 402,
+  "steps": 10,
+  "tries": 401,
+  "before": {
+   "worst10": 50,
+   "avg": 70.47826086956522,
+   "whitePct": 72.78911564625851,
+   "white": 321,
+   "entries": 115,
+   "min": 50,
+   "rank": 61.394557823129254
+  },
+  "after": {
+   "worst10": 50,
+   "avg": 71.8,
+   "whitePct": 72.78911564625851,
+   "white": 321,
+   "entries": 115,
+   "min": 50,
+   "rank": 61.394557823129254
+  },
+  "grid": "W A S . . . . F O I L . . . M A R . . . .\nA R E S . S T E A M E R S . S T A H P . .\nF E T T . M I L T O N I C . G E M A R T .\nE S A I . H A T . . N N E . . . . L E E .\nR O T C . . . . W O O D N O O K . A V A .\n. . . K I M . W O R N . E U R O . R E S .\n. . P I T A . H O O . . B L A B . A N D .\n. T R E A D M I L L . . O I L E D . T A N\nC E O S . D O T E D . S O P S . S H E L F\nA L F . . . U T N E . T K O . C L A R E T\nN E I L . A T L . R D A . . H E L L . . .\n. S T I T C H E R . A R M . E L I . . . .\n. C L A R E . . I A N . A M A . N T H . .\nL O O N A . . T O L D . H E D G E H O G .\nO P S E C . S U S I E . I L S A . I T O .\nW E S . T G I F . F L U . E E L . S H O E\n. . . W O O D T R A I N . E T A . . O P T\n. S P O R A D I C . O D E . . . L O U I S\nU B E R . P I N A . N O R T H J E R S E Y\nS U D S . E G G . . . E M B R O I D E R .\nE X I T . . . . . . . S A S S E S . . . .\n",
+  "weak": []
+ },
+ {
+  "k": 1,
+  "layout": 443,
+  "steps": 10,
+  "tries": 414,
+  "before": {
+   "worst10": 47.5,
+   "avg": 69.05982905982906,
+   "whitePct": 73.92290249433107,
+   "white": 326,
+   "entries": 117,
+   "min": 40,
+   "rank": 60.711451247165535
+  },
+  "after": {
+   "worst10": 48,
+   "avg": 71.66666666666667,
+   "whitePct": 73.92290249433107,
+   "white": 326,
+   "entries": 117,
+   "min": 40,
+   "rank": 60.961451247165535
+  },
+  "grid": ". E T A . H U T . . . N A S H . . . . . .\n. M A R S A L A . T R A C T O R . W A S .\n. T U F T I N G . R E S T A T E . A S P S\n. . . . I R A . S I T . I N T O . F I A T\n. . W I T . . E M B R O I D E R . E T R E\n. . O T C . . A E S O P . E R G . R I T A\n. H O T H O U S E . . A G E . . A S S A M\nL A D . E T S Y . A D H E S I V E . . . .\nA T T . R O D . M I S S M . B A D A T . .\nP B R . . H A L A R A . A V E R . L E O .\nS O A R . . . I R S . T R E A D M I L L .\nE X I T . A L P S . B I T E M A R K E D .\n. . N E A R S . . T O N . . . . T E S T Y\n. . . . H E D G E H O G . H A W . . C I O\nI S I A H . . P R E K . T A C H S . O M G\nF E L T . . . S E W N . O U T I E . P E I\nS A L A D E S . C H O C O L A T E . E S S\nO W N . A S H . T O O L . A L T . . . . .\n. H E A D S E T . . K A N G O L H A T S .\n. I S R A E L I . . . S C E N E B O O K .\n. P S I . N F L . . . P O S E . O K R A .\n",
+  "weak": [
+   "tribs:40",
+   "opahs:45",
+   "haulages:45"
+  ]
+ },
+ {
+  "k": 2,
+  "layout": 571,
+  "steps": 15,
+  "tries": 428,
+  "before": {
+   "worst10": 45.9,
+   "avg": 70.36290322580645,
+   "whitePct": 74.14965986394557,
+   "white": 327,
+   "entries": 124,
+   "min": 30,
+   "rank": 60.02482993197279
+  },
+  "after": {
+   "worst10": 45.9,
+   "avg": 74.30645161290323,
+   "whitePct": 74.14965986394557,
+   "white": 327,
+   "entries": 124,
+   "min": 30,
+   "rank": 60.02482993197279
+  },
+  "grid": "O T C . . . . G A M E . . . G P S . I R S\nA H E M . . B E S T D O G . A B E . S E E\nF E L T . H O T H O U S E . T R A W L E R\n. . . N I E L S E N . A M S O . S H E L F\nP A S . C D T . . . . K A T . P O I . . .\nA N T . E G O . H A L A R A . O N T A P E\nL I E V . E N D I V E . T U T U . T R O T\n. S A R A H . A R E A S . B E N . L A L A\n. E M B R O I D E R . T R E A D M I L L .\n. . Y O R G O S . S L I E R . C A N . . .\n. . . . A S S . P I E C E . W A N G . . .\n. E S P Y . . . B O O K N O O K . . C I O\n. P C S . . . S S N . I T G O E S . H A L\n. H E A D S E T . . H E R O D . P R O N E\nR E N . D E L I . R O S Y . T H E O C . .\nU S E . T U F T I N G . . T R A C T O R .\nS I B . . . . C P A . . S E A T . . L I N\nS A O . I D A H O . . S E T I . . C A S E\nE N O . T E L E S C O P E . N O T A T E D\nT S K . S C A R . I R A N . . W A F E R .\n. . . . Y O N . . A R M . . . E R E . . .\n",
+  "weak": [
+   "itgoes:30",
+   "mton:39",
+   "ogo:40"
+  ]
+ },
+ {
+  "k": 3,
+  "layout": 571,
+  "steps": 16,
+  "tries": 424,
+  "before": {
+   "worst10": 45.9,
+   "avg": 68.264,
+   "whitePct": 73.92290249433107,
+   "white": 326,
+   "entries": 125,
+   "min": 30,
+   "rank": 59.91145124716553
+  },
+  "after": {
+   "worst10": 45.9,
+   "avg": 72.824,
+   "whitePct": 73.92290249433107,
+   "white": 326,
+   "entries": 125,
+   "min": 30,
+   "rank": 59.91145124716553
+  },
+  "grid": "R A G . . . . G A M E . . . L A W . E R R\nA R I A . . L O S T D O G . A D A . R O E\nF E L T . H O T H O U S E . H O T W I F E\n. . . F R E S H E N . A M O R . S H E L F\nA B S . O D E . . . . K A T . P O I . . .\nT O T . C G I . H A L A R A . O N T A P E\nL I E V . E T R A D E . T R O U . T R A P\n. S A R A H . I V I E S . I N N . L A L A\n. E M B R O I D E R . T R E A D M I L L .\n. . Y O R G O S . . D I E S . C A N . . .\n. . . . A S S . T R U C E . W A N G . . .\n. E S P Y . . . B O O K N O O K . . C H E\n. P C S . . . S H Y . I T G O E S . H E R\n. H E A D S E T . . H E R O D . P R O N E\nS E N . D E L I . R O S Y . T H E O C . .\nU S E . T U F T I N G . . T R A C T O R .\nN I B . . . . C D S . . S E A N . . L I N\nT A O . I D A H O . . O M N I . . W A C O\nE N O . T E L E S C O P E . N O T A T E D\nA S K . S C A R . O R E E . . W A F E R .\n. . . . Y O N . . B E N . . . E N T . . .\n",
+  "weak": [
+   "itgoes:30",
+   "mton:39",
+   "ogo:40"
+  ]
+ },
+ {
+  "k": 4,
+  "layout": 530,
+  "steps": 0,
+  "tries": 173,
+  "before": {
+   "worst10": 45,
+   "avg": 69.58974358974359,
+   "whitePct": 74.14965986394557,
+   "white": 327,
+   "entries": 117,
+   "min": 30,
+   "rank": 59.574829931972786
+  },
+  "after": {
+   "worst10": 45,
+   "avg": 69.58974358974359,
+   "whitePct": 74.14965986394557,
+   "white": 327,
+   "entries": 117,
+   "min": 30,
+   "rank": 59.574829931972786
+  },
+  "grid": "R A S H . . . . H T T P . . E T A . T P S\nA L A I . . T O U A R E G . X E D . R A E\nF E L T . H O T H O U S E . I N D W E L L\n. . . S C E N T . . . E M I T . S H E L F\nE N S . A D I O S . A T A D . . T I S . .\nN U T M E G . . H A L A R A . N O T N O W\nG R E A S E . W A D E . T H E E . T A R A\n. S A Y A H . I V I E S . O R R . L I A R\n. E M B R O I D E R . T R E A D M I L L .\n. D Y E . G R O . . T I A S . N A N . . .\n. . . . A S A W A . S C I . W I N G . . .\n. S S A M . . . B O O K N O O K . . C P A\n. A C A I . . S E P . E B R O . . T H A N\n. H E A D S E T . S T R O A D . A H O S T\nS A N . S E L I G . U S W N T . C A C T I\nA R E . T U F T I N G . . T R A C T O R .\nF A B . . . . C L E . . . E A T . S L Y .\nE S O . . . . H E W N . . S I D . L A W .\nL E O . T E L E S C O P E . N A R I T A .\nY A K . H E A R . A S O S . . W A F E R .\n. . . . C O X . . R E D S . . N Y E . . .\n",
+  "weak": [
+   "ebro:40",
+   "uswnt:30",
+   "orantes:30"
+  ]
+ }
+]

@@ -10,7 +10,10 @@ const W = new Map(st.xwextra ? E.parseWordlist(zlib.gunzipSync(Buffer.from(b64, 
 const enc = new TextEncoder(), cache = new Map();
 const dictFor = s => { if (!cache.has(s)) cache.set(s, enc.encode([...W].filter(([w, v]) => v >= s).map(([w]) => w).sort().join('\n') + '\n')); return cache.get(s); };
 const strong = [...W].filter(([w, s]) => s >= MIN).map(([w]) => w);
-const groups = E.parseGroups(exp.familiesText.split('\n').map(l => l.replace(/^[+]/, '').replace(/^\?\+/, '?')).join('\n'));
+// families as the app builds them: a '+' line also gets its words' forms (plural, past, -ing, +y) that are ENABLE words
+const EN = new Set(zlib.gunzipSync(Buffer.from(fs.readFileSync(WEB + '/js/english.js', 'utf8').match(/"([A-Za-z0-9+/=]+)"/)[1], 'base64')).toString().split('\n'));
+const groups = exp.familiesText.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const fl = l.match(/^[?+]*/)[0], ws = l.slice(fl.length).trim().split(/[\s,]+/).map(w => w.toLowerCase().replace(/[^a-z]/g, '')).filter(w => w.length >= 2);
+  const have = new Set(ws); if (fl.includes('+')) for (const w of ws) for (const x of E.wordForms(w, EN)) have.add(x); return { words: [...have], required: !fl.includes('?') }; });
 const mods = { acsolve: new WebAssembly.Module(fs.readFileSync(WEB + '/wasm/acsolve.wasm')) };
 const makeWorker = () => { const w = new Worker(WEB + '/test/nodeworker.js'); return { postMessage: m => w.postMessage(m), terminate: () => w.terminate(), set onmessage(f) { w.on('message', d => f({ data: d })); } }; };
 const pool = new E.Pool(2, makeWorker, mods, {});

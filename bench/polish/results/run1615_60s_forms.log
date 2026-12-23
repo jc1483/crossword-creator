@@ -1,0 +1,15 @@
+[0s] 14 fills, 60 s each
+[60s] fill 1 (#207): 10 weakest 48.1 -> 48.1, rank 60.22 -> 60.22, min 40 -> 40, steps 6, tries 208; weaker: dba:40 arni:46 secondstage:45
+[61s] fill 2 (#256): 10 weakest 46.1 -> 47.8, rank 60.12 -> 60.97, min 30 -> 35, steps 9, tries 204; weaker: picric:46 latinas:47 osters:35
+[120s] fill 3 (#256): 10 weakest 46.1 -> 47.8, rank 59.90 -> 60.75, min 30 -> 35, steps 9, tries 204; weaker: picric:46 latinas:47 osters:35
+[121s] fill 4 (#207): 10 weakest 46.6 -> 47.2, rank 59.24 -> 59.54, min 30 -> 30, steps 8, tries 201; weaker: dbe:46 tty:30 arni:46
+[180s] fill 5 (#207): 10 weakest 46.6 -> 46.6, rank 59.24 -> 59.24, min 30 -> 30, steps 3, tries 201; weaker: nec:40 dbe:46 remasts:30
+[181s] fill 6 (#169): 10 weakest 46.0 -> 48.0, rank 59.17 -> 60.17, min 30 -> 40, steps 9, tries 198; weaker: etsi:40 kds:40
+[241s] fill 7 (#207): 10 weakest 45.0 -> 45.0, rank 58.89 -> 58.89, min 30 -> 30, steps 4, tries 200; weaker: noc:30 hasnot:40 pagei:30
+[241s] fill 8 (#207): 10 weakest 46.0 -> 46.6, rank 58.83 -> 59.13, min 30 -> 30, steps 5, tries 201; weaker: nec:40 dbe:46 ity:30
+[301s] fill 9 (#207): 10 weakest 45.0 -> 45.0, rank 58.55 -> 58.55, min 30 -> 30, steps 3, tries 199; weaker: noc:30 hasnot:40 pagei:30
+[302s] fill 10 (#207): 10 weakest 45.0 -> 45.0, rank 58.55 -> 58.55, min 30 -> 30, steps 5, tries 201; weaker: noc:30 hasnot:40 pagei:30
+[354s] fill 11 (#256): 10 weakest 44.4 -> 44.4, rank 58.48 -> 58.48, min 30 -> 30, steps 0, tries 175; weaker: ecm:34 ary:30 dounto:30
+[362s] fill 12 (#207): 10 weakest 45.0 -> 46.6, rank 58.44 -> 59.24, min 30 -> 30, steps 7, tries 201; weaker: nec:40 dbe:46 remasts:30
+[403s] fill 13 (#207): 10 weakest 45.0 -> 45.0, rank 58.44 -> 58.44, min 30 -> 30, steps 0, tries 166; weaker: nec:40 dbs:30 ity:30
+[422s] fill 14 (#207): 10 weakest 45.0 -> 46.6, rank 58.33 -> 59.13, min 30 -> 30, steps 6, tries 247; weaker: nec:40 dbe:46 remasts:30

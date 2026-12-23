@@ -890,6 +890,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      after each new fill, 120 s, priority 2, updates the fill in place with `orig` kept; `polishPending()` is awaited before a run ends unless
      the user pressed Stop). Table row says "(weakest words improved)". Test: `web/test/polish.js`; `STAGE=2 fillcheck.js`, browser9 (axe clean).
 
+72. **User run 18:35 (`bench/fit_v3/user_run_20261223-1835.json`).** 21×21, **72%, 50+**, weak budget 3 at 30+, longest fill 11, +3 extra blacks,
+   extra lists, 16 workers, 33 min (layout 12, refine 5, black-square search 15), estimate and theme-alternates A/B on, app version of entry 70
+   (no fill improvement yet). **5 fills**: the first at 12.5 min in the refine stage (#402's first probe), then #530, #443, #571 ×2 in the last
+   stage. #402's fill has **no weaker entries** (all fill 50+; 10-weakest average 50.0, ranking 61.4, the best so far).
+   - Method choice (entry 70) on real data: related 11 of 20 jobs succeeded (22 s each), flip 10/24 (17 s), swap 3/8, relocate 2/3 (71 s),
+     window 0/2, anneal 1/1. Events: related 5/5 improvements, flip 4/9.
+   - Paired experiments: estimate steering fills 0 vs 1, lower cost 0 vs 3 (no effect in four runs); theme alternates fills 1 vs 0, clean 12
+     vs 6, lower cost 41 vs 30 (P(on better) 0.90, always-valid p 0.13: leaning on, not significant).
+   - Fill improvement offline (120 s each): only #443 improved (47.5 → 48.0); the others are locked by their black squares.
+   - **Test-script bug fixed:** `bench/polish/polish.js` and `web/test/polish.js` built families without word forms (themeSet lacked HEDGEHOGS,
+     STITCHER…, so later fills failed verification and form words counted as fill). Now forms are expanded like the app. The app was not
+     affected. 16:15 rerun with forms (60 s each): 7 of 14 improved, same sizes as entry 71 (#169 46.0 → 48.0).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
