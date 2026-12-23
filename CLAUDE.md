@@ -725,6 +725,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      are kept in `engine.moreSolutions` [{layout, grid, t, weak}] (distinct, ≤200; session + export; log line "Another complete fill…"), the
      first stays the solution. `analyze_export.py` counts them. Test: `BPMODE=ab STAGE=3 fillcheck.js`: 6 fills in 3 min, 3 clean-pattern checks.
 
+57. **A/B tests made independent (2026-12-23, user question).** Arms were assigned by separate alternating counters (`abCount`, `taCount`
+   per patac6 run, `rcCount` per recombination job). Not synced, but deterministic alternation over concurrent, mixed job types gave uneven
+   strata: export 13:21, steering off/on within recombination runs 36/18, within relocate runs 3/11, within plain anneals 17/26 (overall
+   balanced 182/181). All 3 fills of the recombination control came with steering off. Now each test flips its own coin per run
+   (`Math.random() < 0.5`), and every record carries the other tests' arms (abRuns: ta, rc; taRuns: bp, rc; rcRuns: bp, ta; via `meta`).
+   `bench/analyze_export.py` prints an "A/B balance" table (runs/fills per arm pair; older exports: recombination arm from the run source).
+   Test: all three A/B on, `STAGE=2 fillcheck.js`: records carry every arm.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

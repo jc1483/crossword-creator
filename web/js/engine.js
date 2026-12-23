@@ -449,13 +449,13 @@ class Engine {
     // last stage: steer by the estimated fill count (flip mode excluded: it has its own score); A/B alternates per run
     let arm = null;
     if (this.inFill && this.bpMode !== 'off' && extraEnv.FLIP === undefined) {
-      arm = this.bpMode === 'on' ? 1 : (this.abCount++ % 2);
+      arm = this.bpMode === 'on' ? 1 : (Math.random() < 0.5 ? 1 : 0);   // independent coin per run (not a shared counter)
       if (arm) extraEnv = Object.assign({ BPW: 1, BPREF: this.bpRef }, extraEnv);
     }
     // last stage: theme alternates in the fill (idea 4); A/B alternates per run
     let tarm = null, ta = null, dx = this.dictExtra(L);
     if (this.inFill && this.taMode !== 'off' && extraEnv.FLIP === undefined && (ta = this.themeAlt(L))) {
-      tarm = this.taMode === 'on' ? 1 : (this.taCount++ % 2);
+      tarm = this.taMode === 'on' ? 1 : (Math.random() < 0.5 ? 1 : 0);
       if (tarm) { files['ta.txt'] = ta.text; extraEnv = Object.assign({ THEMEALT: 'ta.txt' }, extraEnv); dx = [dx, ...ta.words.filter(w => !this.wordSet.has(w))].filter(Boolean).join('\n'); }
       else ta = null;
     }
@@ -465,7 +465,7 @@ class Engine {
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
     const si = lines.findIndex(l => l.startsWith('SOLVED'));
-    if (meta) meta.solved = si >= 0;
+    if (meta) { meta.solved = si >= 0; meta.bp = arm; meta.ta = tarm; }   // arms of the other A/B tests, recorded with each run
     if (si >= 0) {
       const sol = parsePattern(lines.slice(si + 1, si + 1 + this.N), this.N);
       if (sol && this.verifySolution(L, sol, ta)) { this.foundSolution(L, sol); }
@@ -474,7 +474,7 @@ class Engine {
     if (arm !== null) {   // one A/B record per run: arm, how long, whether it filled, its clean-grid fill checks
       const c = cc ? cc.split(' ') : [];
       if (this.abRuns.length < 200000) this.abRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, source, arm, secs: Math.round((Date.now() - t0) / 100) / 10,
-        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null });
+        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null, ta: tarm, rc: meta && meta.rc !== undefined ? meta.rc : null });
       this.stats.abRuns = (this.stats.abRuns || 0) + 1; if (si >= 0) this.stats['abFills' + arm] = (this.stats['abFills' + arm] || 0) + 1;
     }
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
@@ -482,7 +482,7 @@ class Engine {
     const rec = pat ? await this.registerPattern(L, pat, source) : null;
     if (tarm !== null) {   // theme-alternates A/B record (cost is scored without alternates)
       if (this.taRuns.length < 200000) this.taRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, source, arm: tarm, secs: Math.round((Date.now() - t0) / 100) / 10,
-        solved: si >= 0, cost: rec ? costOf(rec) : null, prev });
+        solved: si >= 0, cost: rec ? costOf(rec) : null, prev, bp: arm, rc: meta && meta.rc !== undefined ? meta.rc : null });
       this.stats.taRuns = (this.stats.taRuns || 0) + 1; if (si >= 0) this.stats['taFills' + tarm] = (this.stats['taFills' + tarm] || 0) + 1;
     }
     return rec;
@@ -687,23 +687,25 @@ class Engine {
     if (meta) meta.op = op;
     if (k < 0) { this.stats.recombNoChild = (this.stats.recombNoChild || 0) + 1; return null; }
     const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N); if (!pat) return null;
-    const left = Math.max(10, secs - (Date.now() - t0) / 1000), m2 = {};
+    const left = Math.max(10, secs - (Date.now() - t0) / 1000), m2 = { rc: meta ? meta.rc : undefined };
     const rec = await this.anneal(L, pat, left, 2, 3.0, {}, 'recombine', m2);
-    if (meta && m2.solved) meta.solved = true;
+    if (meta) { if (m2.solved) meta.solved = true; meta.bp = m2.bp; meta.ta = m2.ta; }
     return rec;
   }
   // one recombination job in the last stage: in A/B mode alternate a crossover with a plain run of the same length from one of
   // the layout's best patterns (the control), and record both in rcRuns
   async recombineJob(L, secs) {
-    const arm = this.rcMode === 'ab' ? this.rcCount++ % 2 : 1, t0 = Date.now(), prev = L.best ? costOf(L.best) : null, meta = {};
+    const arm = this.rcMode === 'ab' ? (Math.random() < 0.5 ? 1 : 0) : 1, t0 = Date.now(), prev = L.best ? costOf(L.best) : null, meta = {};
     let rec;
+    meta.rc = this.rcMode === 'ab' ? arm : null;
     if (arm) rec = await this.recombine(L, secs, meta);
     else {
       const top = this.uniquePatterns(L).slice(0, 6), x = top[Math.floor(Math.random() * top.length)], y = top[Math.floor(Math.random() * top.length)];
       rec = await this.anneal(L, (costOf(x) <= costOf(y) ? x : y).pattern, secs, 2, 3.0, {}, 'rc-control', meta);
     }
     if (this.rcMode === 'ab' && this.rcRuns.length < 200000) this.rcRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, arm, op: meta.op || null,
-      secs: Math.round((Date.now() - t0) / 100) / 10, solved: !!meta.solved, cost: rec ? costOf(rec) : null, prev });
+      secs: Math.round((Date.now() - t0) / 100) / 10, solved: !!meta.solved, cost: rec ? costOf(rec) : null, prev,
+      bp: meta.bp !== undefined ? meta.bp : null, ta: meta.ta !== undefined ? meta.ta : null });
     return rec;
   }
 

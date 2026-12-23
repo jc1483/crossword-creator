@@ -74,6 +74,21 @@ if events:
         by[e['source']][1] += 1; by[e['source']][0] += imp
     for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it came from)' if k in ('swap', 'relocate') else ''))
 
+# balance between A/B tests that ran together: each run records its own arm plus the other tests' arms (exports after 2026-12-23 14:00;
+# older exports: the recombination arm is read from the run's source). A test is only clean if its arms are balanced within the others.
+def _xtab(runs, own, other, label_own, label_other):
+    c = collections.Counter(); f = collections.Counter()
+    for x in runs:
+        o = x.get(other)
+        if o is None and other == 'rc': o = {'recombine': 1, 'rc-control': 0}.get(x.get('source'))
+        if o is None: continue
+        c[(x[own], o)] += 1; f[(x[own], o)] += x['solved']
+    if c:
+        print(f"  balance {label_own} x {label_other} (runs / fills): " + ', '.join(f"{label_own} {a} & {label_other} {b}: {c[(a, b)]}/{f[(a, b)]}" for a in (0, 1) for b in (0, 1)))
+if abruns or taruns:
+    print('\nA/B balance between tests that ran in the same session:')
+    if abruns: _xtab(abruns, 'arm', 'rc', 'steer', 'recomb'); _xtab(abruns, 'arm', 'ta', 'steer', 'alts')
+    if taruns: _xtab(taruns, 'arm', 'rc', 'alts', 'recomb'); _xtab(taruns, 'arm', 'bp', 'alts', 'steer')
 ms = [(fi, x) for fi, f in enumerate(sys.argv[1:]) for x in (json.load(open(f))['results'].get('moreSolutions') or [])]
 if ms: print(f"\nmore complete fills after the first (A/B runs keep going): {len(ms)}, on layouts {sorted({x['layout'] for _, x in ms})}")
 if taruns:
