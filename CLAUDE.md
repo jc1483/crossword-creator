@@ -759,6 +759,18 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    in 20 min at a steady rate). New minutes (layout / refine / black-square search): quick 1.5/0.5/3 (was 2/1/2), balanced 6/4/20
    (8/6/15), long 15/10/95 (30/20/70), overnight 45/30/405 (90/60/330). Preset help text says most time goes to the last stage.
 
+60. **User run 14:55 (`bench/fit_v3/user_run_20261223-1455.json`) + two fixes.** 21×21, **75%, 50+**, weak budget 3 at 30+, longest fill 11,
+   +3 extra blacks, extra lists, 16 workers, 51 min (layout 5, refine 3, black-square search 43), all three A/B tests on. Fills at 27.2 and
+   31.4 min (layout #452) and 50.8 (#434); fill checks kept running after the first (67 checks, 2,360 clean states proven unfillable).
+   - **Set-aside bug 1:** a family at cost 0 can't improve its cost, so the family that filled (S0E-562171) was set aside ~10 min later
+     and got no work until all families came back (46 min). Now a new fill in a family counts as progress.
+   - **Set-aside bug 2:** every usable family's clock started at the stage start, so families that never got a run were "set aside"
+     (369 set-asides). Now the clock starts when the family first gets work (`touch`).
+   - **Alternates trials were scored unfairly:** the theme-alternates arm's final cost was scored without alternates (34 vs 128 "lower
+     cost" for off). Trials with alternates are now scored with them open (`evalPattern(L, pat, ta)`, trial field `costTA`). Fills tie 1–1;
+     recombination 0 vs 1 fills, 7 vs 12 clean, 8 vs 24 lower cost (leaning worse again); steering 1 vs 1.
+   - Tests: `web/test/fillfamilies.js` (a filling family stays; only worked families are set aside), `TAMODE=ab STAGE=3 fillcheck.js`, browser9.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

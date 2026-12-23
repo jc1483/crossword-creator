@@ -21,5 +21,14 @@ e.update = () => {};
   assert(logs.some(l => /made no progress/.test(l)), 'a family without progress was set aside');
   assert(logs.some(l => /every layout family has been set aside/.test(l)), 'all families come back once every family is set aside');
   const firstFew = touched.slice(0, 12); assert(new Set(firstFew).size >= 2, 'from the start, the top two families share the work');
+  // (2) a family at cost 0 that keeps finding fills is not set aside; families that never got work are never 'set aside'
+  logs.length = 0; touched.length = 0; id = 0;
+  e.layouts = [mk('F', 0), mk('G', 2), mk('H', 3)]; for (let k = 0; k < 30; k++) e.layouts.push(mk('Z' + k, 9));
+  e.solution = { layout: 1, t: 0 }; e.moreSolutions = [];
+  let n = 0; e.anneal = L => { touched.push(L.family); if (L.family === 'F') e.moreSolutions.push({ layout: 1, grid: 'g' + (++n), t: 0 }); return new Promise(r => setTimeout(r, 20)); };
+  await e.fillStage0({ minutes: 0.15, topK: 1, staleMin: 0.02, restartSecs: 10 });
+  assert(!logs.some(l => /family F made no progress/.test(l)), 'a family that keeps filling stays in the search');
+  const set = logs.filter(l => /made no progress/.test(l)).map(l => l.match(/family (\S+)/)[1]);
+  const worked = new Set(touched); assert(set.every(f => worked.has(f)), 'only families that got work are set aside (' + set.length + ' set aside)');
   console.log('PASS');
 })();

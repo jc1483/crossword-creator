@@ -505,11 +505,15 @@ class Engine {
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
     const pat = bi < 0 ? null : parsePattern(lines.slice(bi + 1), this.N);
     const rec = pat ? await this.registerPattern(L, pat, source) : null;
-    if (meta && meta.block) {   // one trial: settings, outcome (fill, clean grids reached, result cost scored without alternates)
+    if (meta && meta.block) {   // one trial: settings, outcome (fill, clean grids reached, result cost)
       const c = cc ? cc.split(' ') : [];
+      // a run with theme alternates is scored with them open (a fill that changes a theme entry to a family word counts), so both
+      // arms are judged on their own terms; scoring it without them (before 2026-12-23 15:00) favoured runs without alternates
+      let tcost = rec ? costOf(rec) : null;
+      if (ta && pat) { const e2 = await this.evalPattern(L, pat, ta); if (e2) tcost = costOf(e2); }
       this.addTrial({ t: t0 - this.t0, block: meta.block, exp: meta.exp || [], layout: L.id, family: L.family, kind: source,
         f: { bp, ta: ta ? 1 : 0, rc: arms.rc !== undefined ? arms.rc : null }, secs: Math.round((Date.now() - t0) / 100) / 10,
-        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null, cost: rec ? costOf(rec) : null, prev });
+        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null, cost: tcost, costTA: !!ta, prev });
     }
     return rec;
   }
@@ -577,9 +581,13 @@ class Engine {
     return L._ta;
   }
 
-  async evalPattern(L, pat) {
-    const res = await this.run({ tool: 'pateval', args: ['g.txt', 't.txt', 'd.txt', 'p.txt'], env: { WIPES: 1 },
-      files: Object.assign(this.layoutFiles(L), { 'p.txt': pat }), dictExtra: this.dictExtra(L), timeoutMs: 20000, priority: 6 });
+  // ta (optional): score with the layout's theme alternates open, as a run with alternates sees the grid
+  async evalPattern(L, pat, ta = null) {
+    const files = Object.assign(this.layoutFiles(L), { 'p.txt': pat }), env = { WIPES: 1 };
+    let dx = this.dictExtra(L);
+    if (ta) { files['ta.txt'] = ta.text; env.THEMEALT = 'ta.txt'; dx = [dx, ...ta.words.filter(w => !this.wordSet.has(w))].filter(Boolean).join('\n'); }
+    const res = await this.run({ tool: 'pateval', args: ['g.txt', 't.txt', 'd.txt', 'p.txt'], env,
+      files, dictExtra: dx, timeoutMs: 20000, priority: 6 });
     const m = res.stdout.match(/struct (\d+) conn (\d) dead (\d+) wipeouts (\d+) white (\d+)/);
     if (!m) return null;
     const wipes = res.stdout.split('\n').filter(l => l.startsWith('WIPE')).map(l => l.split(' ').slice(1).map(Number));
@@ -1132,20 +1140,30 @@ class Engine {
     this.log(`Black-square search: ${minutes} min, ${this.pool.n} parallel runs; fresh starts on the top ${topK * 3} layouts, deeper work on the top ${topK}`);
     const pending = new Map(), famState = new Map(), staleMs = staleMin * 60000;
     const famBest = new Map();   // family -> lowest cost of any of its layouts (refreshed each pick)
+    // complete fills per family: a family at cost 0 cannot improve its cost, so a new fill counts as progress (export 14:55: the family
+    // that filled at 27 and 31 min was set aside 10 min later and got no more work)
+    const famFills = () => {
+      const fam = new Map(this.layouts.map(L => [L.id, L.family])), n = new Map();
+      for (const x of [this.solution, ...(this.moreSolutions || [])]) if (x && fam.has(x.layout)) n.set(fam.get(x.layout), (n.get(fam.get(x.layout)) || 0) + 1);
+      return n;
+    };
+    // the clock of a family starts when it first gets work (before, every usable family's clock started at the stage start, so
+    // families that never got a run were set aside as 'no progress')
+    const touch = L => { if (!famState.has(L.family)) famState.set(L.family, { best: famBest.has(L.family) ? famBest.get(L.family) : 999, t: Date.now(), stale: false, fills: famFills().get(L.family) || 0 }); };
     const perFamily = () => {
       famBest.clear(); for (const L of this.layouts) if (L.best) { const c = costOf(L.best); if (!famBest.has(L.family) || c < famBest.get(L.family)) famBest.set(L.family, c); }
-      const now = Date.now(), seen = new Set(), out = [];
+      const now = Date.now(), seen = new Set(), out = [], fills = famFills();
       for (const L of usable()) {
         if (seen.has(L.family)) continue; seen.add(L.family);
-        const st = famState.get(L.family), c = famBest.has(L.family) ? famBest.get(L.family) : 999;
-        if (!st) famState.set(L.family, { best: c, t: now, stale: false });
-        else if (c < st.best) { st.best = c; st.t = now; st.stale = false; }
+        const st = famState.get(L.family), c = famBest.has(L.family) ? famBest.get(L.family) : 999, nf = fills.get(L.family) || 0;
+        if (!st) { out.push(L); continue; }
+        if (c < st.best || nf > st.fills) { st.best = Math.min(st.best, c); st.fills = nf; st.t = now; st.stale = false; }
         else if (!st.stale && now - st.t > staleMs) { st.stale = true; this.stats.famSetAside = (this.stats.famSetAside || 0) + 1;
           this.log(`Black-square search: layout family ${L.family} made no progress in ${staleMin} min (best ${c}); moving on to other families.`); }
-        if (!famState.get(L.family).stale) out.push(L);
+        if (!st.stale) out.push(L);
       }
       if (!out.length && seen.size) {   // every family set aside: start over with all of them
-        for (const st of famState.values()) { st.stale = false; st.t = now; }
+        for (const [f, st] of famState) { st.stale = false; st.t = now; st.fills = fills.get(f) || 0; }
         this.log('Black-square search: every layout family has been set aside once; going round them again.');
         return perFamily();
       }
@@ -1162,18 +1180,18 @@ class Engine {
       const rcCands = rc ? all.slice(0, topK * 3).filter(L => this.uniquePatterns(L).length >= 2) : [];
       if (rc && roll >= 1 - rcShare && rcCands.length) {
         const L = rcCands[Math.floor(rcCands.length * Math.random() * Math.random())];
-        p = this.recombineJob(L, Math.min(secs, 30)); w = this.rcMode === 'ab' ? 2 : 1;
+        touch(L); p = this.recombineJob(L, Math.min(secs, 30)); w = this.rcMode === 'ab' ? 2 : 1;
       } else if (roll < fS || !core.some(L => L.patterns.length)) {
         const L = wide[Math.floor(wide.length * Math.random() * Math.random())];
-        p = this.freshStart(L, secs); w = this.expBlockSize(L);
+        touch(L); p = this.freshStart(L, secs); w = this.expBlockSize(L);
       } else if (roll < fS + rS && kinds.length && coreFail.length) {
         const L = coreFail[Math.floor(Math.random() * coreFail.length)], kind = kinds[Math.floor(Math.random() * kinds.length)];
-        const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repair can aim at its hot slots
+        touch(L); const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repair can aim at its hot slots
         p = kind === 'relocate' ? this.relocateRepair(L).then(r => r || (hotOnly ? this.repair(L) : null))
           : hotOnly ? this.repair(L) : kind === 'flip' ? this.flipRepair(L, Math.min(60, secs)) : kind === 'swap' ? this.swapRepair(L) : this.repair(L);
       } else {
         const withPats = core.filter(L => L.patterns.length), L = withPats[Math.floor(Math.random() * withPats.length)];
-        const pats = [...L.patterns].sort((a, b) => costOf(a) - costOf(b));
+        touch(L); const pats = [...L.patterns].sort((a, b) => costOf(a) - costOf(b));
         const pick = Math.random() < 0.5 ? pats[0] : pats[Math.floor(Math.random() * pats.length)];
         p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0, {}, 'anneal'); w = this.expBlockSize(L);
       }
