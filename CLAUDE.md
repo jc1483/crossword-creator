@@ -495,6 +495,11 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Real test: 15 closest near misses (exports 1506/1814), patac6 20 s, same seed, old vs merged: no fill either way. Merged reached
      clean (unsat) states on #1377 where old reached none; #1434's clean pattern stays unsat (proven); fill checks are slower with the
      bigger list (timeouts 16 vs 7 on #1434). Not adopted in the app yet (asked the user).
+   - **Spread the Word(list) added** (user attached it; 304,410 entries; file not committed, CC BY-NC-SA 4.0): on its own it adds only
+     11,188 words at 50+ beyond the base (469 of 3–6 letters). All four supplements: 367,091 at 50+ (`/tmp/lg/xw_all.txt` in the session).
+     Same near-miss test with the four-list merge: **#1434 filled in 20 s** (seed 77; old list: no fill with that seed), using 7 new-list
+     entries: TDOT, KEMING, DECE (Nediger), YPSI, APSCORE, AED (STWL), PNP (Kugelman), several obscure. Other 14 near misses: no fill
+     (#1377 reached 23 clean but unfillable states). `examples/user_21x21_74pct_FILLED_mergedlist.txt`. App still uses the base list.
 
 ## Where to pick up (suggested next steps)
 
