@@ -64,8 +64,8 @@ if events:
     def parent_best(pid, t): cs = [c for tt, c in best_at.get(pid, []) if tt <= t]; return min(cs) if cs else None
     for e in events:
         imp = bool(e.get('improved'))
-        if e['source'] == 'swap' and e.get('prev') is None:
+        if e['source'] in ('swap', 'relocate') and e.get('prev') is None:
             par = (lays.get(e['layout']) or {}).get('parent'); pb = parent_best((e['_f'], par), e['t']) if par else None
             imp = pb is not None and e['wipe'] + 5 * e['dead'] < pb
         by[e['source']][1] += 1; by[e['source']][0] += imp
-    for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it was swapped from)' if k == 'swap' else ''))
+    for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it came from)' if k in ('swap', 'relocate') else ''))
