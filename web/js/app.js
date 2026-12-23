@@ -31,9 +31,9 @@ bookshelf shelf cubbies cubes cubicles
 treadmill walkingpad runningpad pad`;
 
 // ---------------------------------------------------------------- settings
-const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopd-layout', 'stopw-layout',
-  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip', 'gen-v3',
-  'ab-test', 'st-swap', 'st-fallback', 'al-notify', 'al-sound', 'weakmax', 'weakfloor'];
+const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
+  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip',
+  'st-swap', 'al-notify', 'al-sound', 'weakmax', 'weakfloor'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -132,6 +132,7 @@ function applySettings(s) {
   if (s.families) families = s.families.map(f => ({ p: f.p || '', alts: f.alts || '', opt: !!f.opt, forms: !!f.forms }));
   else if (s.groups) families = famFromText(s.groups);          // older saved format
   renderFams(); drawTrack();
+  if (typeof stationSummaries === 'function') stationSummaries();
 }
 function saveSettings() { store.set('xwgen-settings', getSettings()); }
 for (let n = 13; n <= 25; n++) $('size').insertAdjacentHTML('beforeend', `<option value="${n}"${n === 23 ? ' selected' : ''}>${n} × ${n}</option>`);
@@ -396,7 +397,8 @@ function autoLabels() {
   $('layout-run').options[0].textContent = `Auto (recommended: ${autoLayoutSecs()} s)`;
   $('fill-run').options[0].textContent = `Auto (recommended: ${autoFillSecs()} s)`;
 }
-const stopAt = st => val('stop-' + st) ? { dead: Math.max(0, +val('stopd-' + st) || 0), wipe: Math.max(0, +val('stopw-' + st) || 0) } : null;
+// early stop on failing slots only (dead squares are always gone before failing slots reach 0); 0 means a complete fill
+const stopAt = st => val('stop-' + st) ? { dead: 0, wipe: Math.max(0, +val('stopw-' + st) || 0) } : null;
 function wordsFor(minScore) {
   if (!lsCache.has(minScore)) {
     const words = [...WORDS].filter(([w, s]) => s >= minScore).map(([w]) => w).sort();
@@ -440,8 +442,9 @@ async function run() {
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'xwb.txt': wk.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
   engine.weakMax = wk.max; engine.weakFloor = wk.floor;
   if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed (${wk.n.toLocaleString()} such words).`);
-  engine.genWeights = val('gen-v3') ? { GPW: 30, RMW: 38 } : { GPW: 0, RMW: 0 };
-  engine.ab = val('ab-test') && val('gen-v3'); engine.fallbackScores = val('st-fallback') ? [45, 40] : [];
+  // the "room for crossing words / avoid one-square gaps" generator setting did not raise fill chances (user A/B export), so it is off;
+  // the 45+/40+ fallback fill is replaced by the weaker-entries budget
+  engine.genWeights = { GPW: 0, RMW: 0 }; engine.ab = false; engine.fallbackScores = [];
   engine.pool = pool; engine.stopFlag = !!engine.solution; running = true; ui(); renderSessions();
   if (pendingImport) {
     if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');
@@ -462,7 +465,7 @@ async function run() {
       let r = null;
       if (s === 'layout') r = await engine.layoutStage({ minutes: mins, runSecs: layoutSecs(), stopAt: stopAt('layout') });
       if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: layoutSecs(), stopAt: stopAt('elite') });
-      if (s === 'full') r = await engine.fullAttempt({ topK: +val('full-k') });
+      if (s === 'full') r = await engine.fullAttempt({ topK: c.workers });   // one layout per worker
       if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip'), swap: val('st-swap') });
       stationState(s, r && r.skipped ? `Skipped: ${r.skipped}.` : `Done in ${fmt((Date.now() - start) / 1000)}. ` + stageSummary(s), false);
     }
@@ -666,7 +669,7 @@ document.querySelector('.presets').addEventListener('click', e => {
   const b = e.target.closest('[data-preset]'); if (!b) return; const P = PRESETS[b.dataset.preset];
   for (const [k, v] of Object.entries(P)) if (k !== 'label') setVal(k, v);
   for (const st of ['st-layout', 'st-elite', 'st-full', 'st-fill', 'stop-layout', 'stop-elite']) setVal(st, true);
-  setVal('layout-run', 'auto'); setVal('fill-run', 'auto'); saveSettings(); drawTrack(); autoLabels();
+  setVal('layout-run', 'auto'); setVal('fill-run', 'auto'); saveSettings(); drawTrack(); autoLabels(); if (typeof stationSummaries === 'function') stationSummaries();
   $('presetinfo').textContent = `${P.label}: layout search ${P['min-layout']} min, refine ${P['min-elite']} min, full fill attempt, black-square search ${P['min-fill']} min; all stages on, Auto restart lengths, stop at a complete fill.`;
   log(`Preset: ${P.label}.`);
 });
@@ -882,4 +885,33 @@ loadAssets().then(async () => {
   if (!(await DB.persistent())) log('This browser blocks storage here: sessions last until the page closes. Use Copy to keep one.');
   renderSessions(); render(); ui();
 }).catch(e => { $('status').textContent = 'Could not start the engine: ' + e.message; log('Startup error: ' + e.message); });
+// ---------------------------------------------------------------- collapsible panels (state kept in this browser)
+const PANELS_KEY = 'xwgen-panels';
+const panelState = (() => { try { return JSON.parse(localStorage.getItem(PANELS_KEY) || '{}'); } catch (e) { return {}; } })();
+function setPanel(btn, open, save = true) {
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  const body = document.getElementById(btn.getAttribute('aria-controls')); if (body) body.hidden = !open;
+  if (save) { panelState[btn.dataset.panel] = open ? 1 : 0; try { localStorage.setItem(PANELS_KEY, JSON.stringify(panelState)); } catch (e) {} }
+  if (open && btn.dataset.panel && btn.dataset.panel.startsWith('stn-')) drawTrack();
+}
+for (const btn of document.querySelectorAll('[data-panel]')) {
+  const key = btn.dataset.panel, def = btn.dataset.default === undefined ? 0 : +btn.dataset.default;
+  setPanel(btn, key in panelState ? !!panelState[key] : !!def, false);
+  btn.addEventListener('click', () => setPanel(btn, btn.getAttribute('aria-expanded') !== 'true'));
+}
+// open a panel when something inside it needs attention (e.g. a finished puzzle, an imported layout)
+function openPanel(key) { const b = document.querySelector(`[data-panel="${key}"]`); if (b && b.getAttribute('aria-expanded') !== 'true') setPanel(b, true); }
+// one-line summaries next to each station's Settings button
+function stationSummaries() {
+  const restart = id => val(id) === 'auto' ? 'auto restarts' : `${val(id)} s restarts`;
+  const stop = st => val('stop-' + st) ? (+val('stopw-' + st) ? `stop at ≤ ${val('stopw-' + st)} failing` : 'stop at a fill') : 'no early stop';
+  const set = (id, t) => { const e = $(id); if (e) e.textContent = '· ' + t; };
+  set('sum-layout', `${val('min-layout')} min · ${restart('layout-run')} · ${stop('layout')}`);
+  set('sum-elite', `${val('min-elite')} min · top ${val('elite-k')} families · ${stop('elite')}`);
+  set('sum-full', `${+val('workers') || 1} layouts (one per worker)`);
+  const rp = [val('st-repair') && 'window', val('st-flip') && 'flipping', val('st-swap') && 'swaps'].filter(Boolean).join(', ') || 'no repair';
+  set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${rp}`);
+}
+document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
+stationSummaries();
 }

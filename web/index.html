@@ -99,32 +99,40 @@ header h1{font-size:clamp(32px,5vw,48px)}
       <svg class="track" aria-hidden="true"></svg>
       <div class="stn" style="--c:var(--red);--t:var(--redt)" id="stn-layout">
         <h3><label><input type="checkbox" id="st-layout" checked> Layout search</label></h3>
+        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-layout" data-panel="stn-layout"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-layout"></span></button>
+        <div class="sbody" id="sb-layout" hidden>
         <p>Places the theme words from scratch, many restarts at once. Layouts are checked while each restart runs, and each good one gets a 10-second fill probe; a restart ends a few seconds after its first layout with a starting pattern.</p>
         <div class="opts"><label>Minutes <input type="number" id="min-layout" value="5" min="0.5" step="0.5"></label><label>Seconds per restart <select id="layout-run"><option value="auto" selected>Auto (recommended)</option><option value="10">10 s: most restarts</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="40">40 s</option><option value="60">60 s: fewer, deeper restarts</option></select></label>
-          <label class="ck"><input type="checkbox" id="gen-v3" checked> Favour room for crossing words and avoid one-square gaps (also used when refining)</label>
-          <label class="ck"><input type="checkbox" id="ab-test"> A/B test: switch that setting on and off between restarts and compare (a little slower)</label>
-          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early at</label> <label>dead ≤ <input type="number" id="stopd-layout" value="0" min="0" max="99"></label> <label>failing ≤ <input type="number" id="stopw-layout" value="0" min="0" max="99"></label> <span class="help" style="margin:0">(0 and 0 means a complete fill)</span></span></div>
+          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-layout" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div>
+        </div>
         <div class="st" id="s-layout" aria-live="polite"></div>
       </div>
       <div class="stn" style="--c:var(--blue);--t:var(--bluet)" id="stn-elite">
         <h3><label><input type="checkbox" id="st-elite" checked> Refine best families</label></h3>
+        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-elite" data-panel="stn-elite"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-elite"></span></button>
+        <div class="sbody" id="sb-elite" hidden>
         <p>Restarts the generator from the best layouts so far, letting words shift, swap alternates and move. More time goes to the families whose variants keep getting starting patterns or new bests.</p>
         <div class="opts"><label>Minutes <input type="number" id="min-elite" value="5" min="0.5" step="0.5"></label><label>Top families <input type="number" id="elite-k" value="2" min="1" max="8"></label>
-          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early at</label> <label>dead ≤ <input type="number" id="stopd-elite" value="0" min="0" max="99"></label> <label>failing ≤ <input type="number" id="stopw-elite" value="0" min="0" max="99"></label> <span class="help" style="margin:0">(0 and 0 means a complete fill)</span></span></div>
+          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-elite" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div>
+        </div>
         <div class="st" id="s-elite" aria-live="polite"></div>
       </div>
       <div class="stn" style="--c:var(--amber);--t:var(--ambert)" id="stn-full">
         <h3><label><input type="checkbox" id="st-full" checked> Full fill attempt</label></h3>
-        <p>A longer start-pattern search (10s) and black-square search (30s) on the top layouts.</p>
-        <div class="opts"><label>Top layouts <input type="number" id="full-k" value="3" min="1" max="20"></label></div>
+        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-full" data-panel="stn-full"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-full"></span></button>
+        <div class="sbody" id="sb-full" hidden>
+        <p>A longer start-pattern search (10 s) and black-square search (30 s) on the top layouts, one per parallel worker.</p>
+        </div>
         <div class="st" id="s-full" aria-live="polite"></div>
       </div>
       <div class="stn" style="--c:var(--green);--t:var(--greent)" id="stn-fill">
         <h3><label><input type="checkbox" id="st-fill" checked> Black-square search + fill</label></h3>
+        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-fill" data-panel="stn-fill"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-fill"></span></button>
+        <div class="sbody" id="sb-fill" hidden>
         <p>Fresh starting patterns on the top layouts, short restarts from the best patterns, and repair of failing slots. Every pattern with 0 dead squares and 0 failing slots gets a real fill attempt; ones that can't be filled are marked and the search moves past them. Stops when a grid fills.</p>
         <div class="opts"><label>Minutes <input type="number" id="min-fill" value="10" min="0.5" step="0.5"></label><label>Seconds per restart <select id="fill-run"><option value="auto" selected>Auto (recommended)</option><option value="30">30 s: many quick restarts</option><option value="60">60 s</option><option value="90">90 s</option><option value="120">120 s</option><option value="180">180 s</option><option value="300">300 s: few long restarts</option></select></label><label>Layouts <input type="number" id="fill-k" value="2" min="1" max="8"></label></div>
         <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label><label class="ck"><input type="checkbox" id="st-swap" checked> theme-word swaps</label></div>
-        <div class="opts"><label class="ck"><input type="checkbox" id="st-fallback" checked> If no fill exists at the chosen quality, try a fallback fill at 45+, then 40+ (weak words marked)</label></div>
+        </div>
         <div class="st" id="s-fill" aria-live="polite"></div>
       </div>
     </div>
@@ -136,7 +144,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
     <div id="grid" role="application" tabindex="0" aria-roledescription="crossword grid" aria-label="Best grid so far" aria-describedby="cellinfo"></div>
     <div id="cellinfo" aria-live="polite">Point at a square, or focus the grid and use the arrow keys, to see its words.</div>
     <div id="gridcap">No layout yet<small>Run the layout search to see the best grid here.</small></div>
-    <div class="legend"><span><i style="color:#0047d6;font-weight:800;text-align:center;line-height:14px;font-size:12px;font-style:normal">A</i>theme letter</span><span><i style="background:#111"></i>black square</span><span><i style="box-shadow:inset 0 0 0 3px #c4170f"></i>failing slot</span><span><i style="background:#c4170f"></i>dead square</span><span><i style="box-shadow:inset 0 -4px 0 #8a5a00"></i>weak word (fallback)</span><span><i style="color:#00703f;font-weight:800;text-align:center;line-height:14px;font-size:12px;font-style:normal">A</i>locked letter</span></div>
+    <div class="legend"><span><i style="color:#0047d6;font-weight:800;text-align:center;line-height:14px;font-size:12px;font-style:normal">A</i>theme letter</span><span><i style="background:#111"></i>black square</span><span><i style="box-shadow:inset 0 0 0 3px #c4170f"></i>failing slot</span><span><i style="background:#c4170f"></i>dead square</span><span><i style="box-shadow:inset 0 -4px 0 #8a5a00"></i>weaker entry</span><span><i style="color:#00703f;font-weight:800;text-align:center;line-height:14px;font-size:12px;font-style:normal">A</i>locked letter</span></div>
     <div class="runbar" style="justify-content:center"><button id="copygrid">Copy grid</button><button id="copysol" disabled>Copy filled crossword</button><button id="editbtn" aria-pressed="false">Edit grid</button></div>
     <div id="fallbackbox" hidden></div>
     <div id="editbox" hidden>
@@ -147,7 +155,10 @@ header h1{font-size:clamp(32px,5vw,48px)}
       <div class="opts"><span id="editmsg" aria-live="polite"></span></div>
       <div class="runbar"><button class="go" id="editrun" type="button">Use edited grid for the next run</button><button id="editcancel" type="button">Cancel</button></div>
     </div>
-    <div class="chartbox"><h3 style="margin:0;font-size:16px">Progress</h3><svg id="chart" role="img" aria-label="Best result over time" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><div id="chartinfo" class="help" style="margin:0"></div></div>
+    <div class="panel chartbox" data-key="progress">
+    <h3 class="ph" style="font-size:16px"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-progress" data-panel="progress" data-default="1"><span class="chev" aria-hidden="true"></span>Progress</button></h3>
+    <div class="pbody" id="pb-progress"><svg id="chart" role="img" aria-label="Best result over time" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><div id="chartinfo" class="help" style="margin:0"></div></div>
+    </div>
   </div>
 </section>
 </main>
@@ -172,10 +183,13 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 #bulk{width:100%;min-height:200px;font:14px/1.45 ui-monospace,Menlo,monospace}
 .form{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 14px;align-items:center}
 .form input,.form select{width:100%;max-width:220px}
+.form .pair{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.form .pair input{width:5.5em}
 </style>
 <section class="band"><div class="wrap cols">
   <div>
-    <h2>Theme word families</h2>
+<div class="panel" data-key="fams">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-fams" data-panel="fams" data-default="1"><span class="chev" aria-hidden="true"></span>Theme word families</button></h2>
+    <div class="pbody" id="pb-fams">
     <p class="help">One family per row: the preferred word, then its approved alternates (the search may use any one). A word can fill only one family. Tick Forms to also allow common forms of every word in the family (plural or singular, past tense, -ing, adding -y), kept only when the form is a real English word; the forms it adds are listed under the row. Tick Optional for families that may be left out.</p>
     <div class="famhead"><span>Preferred word</span><span>Alternates (commas or spaces)</span><div class="fh" style="gap:6px;align-items:center"><button id="formsall" type="button" aria-label="Toggle word forms for every family">Forms: toggle all</button></div><span>Optional</span><span></span></div>
     <div id="fams"></div>
@@ -185,25 +199,38 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
       <textarea id="bulk" spellcheck="false" aria-label="All families as text"></textarea>
       <div class="addrow"><button id="bulkload" class="sm">Replace families with this text</button><button id="bulkshow" class="sm">Show current families</button></div>
     </details>
+    </div></div>
   </div>
   <div>
-    <h2>Grid and words</h2>
+<div class="panel" data-key="grid">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-grid" data-panel="grid" data-default="1"><span class="chev" aria-hidden="true"></span>Grid and words</button></h2>
+    <div class="pbody" id="pb-grid">
     <div class="form">
       <label for="size">Grid size</label><select id="size"></select>
       <label for="fill">Minimum white squares (%)</label><input type="number" id="fill" value="78" min="60" max="90" step="1">
       <label for="minscore">Fill-word quality (min score)</label><input type="number" id="minscore" value="50" min="30" max="80" step="5">
-      <label for="weakmax">Weaker entries allowed</label><span><input type="number" id="weakmax" value="3" min="0" max="20" step="1" aria-describedby="weakhelp"> scoring at least <input type="number" id="weakfloor" value="40" min="20" max="80" step="5" aria-label="Lowest score allowed for weaker entries"></span>
+      <label for="weakmax">Weaker entries allowed</label><span class="pair"><input type="number" id="weakmax" value="3" min="0" max="20" step="1" aria-describedby="weakhelp"> scoring at least <input type="number" id="weakfloor" value="40" min="20" max="80" step="5" aria-label="Lowest score allowed for weaker entries"></span>
       <label for="workers">Parallel workers</label><input type="number" id="workers" min="1" max="64">
       <label for="wlfile">Own word list (optional)</label><input type="file" id="wlfile" accept=".txt,.dict,.csv">
     </div>
     <p class="help" id="weakhelp">Weaker entries: a fill may use up to this many words scoring below the quality score (but at least the second number). The search prefers strong words, so a fill with fewer weak entries comes first when one exists. 0 turns this off. Weak entries are underlined on the grid and listed in the log.</p>
     <p class="help" id="wlinfo">Word list: Crossword Nexus collaborative list (MIT licence), loading…</p>
     <p class="help">Rules always enforced: every letter crossed, no 2-letter words, all required families placed, theme words longer than 5 letters kept off the outer edge, longest words pulled toward the quarter lines.</p>
+    </div></div>
   </div>
 </div></section>
 
 <style>
 .res{padding:28px 0}
+.panel{margin-top:24px}.panel:first-child{margin-top:0}
+.ph{margin:0}.ptog,.tog{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 0;background:none;border:0;color:var(--ink);font:inherit;font-weight:800;text-align:left;cursor:pointer}
+.tog{width:auto;font-size:15px;font-weight:600;color:var(--ink);padding:0 4px}
+.ptog:focus-visible,.tog:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.chev{display:inline-block;width:0;height:0;border-left:7px solid currentColor;border-top:6px solid transparent;border-bottom:6px solid transparent;transition:transform .15s}
+[aria-expanded=true]>.chev{transform:rotate(90deg)}
+.tog .sum{font-weight:400;color:var(--mute)}
+.pbody{padding-top:4px}
+@media(prefers-reduced-motion:reduce){.chev{transition:none}}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
 th{font-weight:800;border-bottom:3px solid var(--ink)}
@@ -224,27 +251,36 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}}
 </style>
 <section class="res wrap">
-  <h2>Best layouts</h2>
-  <p class="help">Ranked by the best fill result: failing slots + 5 × dead squares (lower is better). Probe cost comes from the 10-second fill attempt. Layout score is a quick prediction from the layout alone (higher is better: more room for crossing words, fewer one-square gaps between theme letters); it explains only part of the outcome, so the fill results decide the ranking. Select a row to show it.</p>
+<div class="panel" data-key="layouts">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-layouts" data-panel="layouts" data-default="1"><span class="chev" aria-hidden="true"></span>Best layouts</button></h2>
+    <div class="pbody" id="pb-layouts">
+    <p class="help">Ranked by the best fill result: failing slots + 5 × dead squares (lower is better). Probe cost comes from the 10-second fill attempt. Layout score is a quick prediction from the layout alone (higher is better: more room for crossing words, fewer one-square gaps between theme letters); it explains only part of the outcome, so the fill results decide the ranking. Select a row to show it.</p>
   <div class="scroll" tabindex="0" role="region" aria-label="Best layouts table"><table class="stack"><thead><tr><th>#</th><th>Family</th><th>Best result</th><th>Probe cost</th><th>Layout score</th><th>Theme letters</th></tr></thead><tbody id="rows"></tbody></table></div>
 
   <div class="addrow" style="margin-top:12px"><button id="export" class="sm">Export run results (.json)</button><span class="help" style="margin:0">Everything this session learned: every layout checked (with its scoring features), why rejected ones failed, probe and fill results, and a timeline of which method improved what. Upload the file in a chat for analysis.</span></div>
-
+    </div></div>
   <section id="puzzle" hidden>
-  <h2 style="margin-top:32px">Finished puzzle</h2>
-  <p class="help" id="puzzleinfo"></p>
+<div class="panel" data-key="puzzle">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-puzzle" data-panel="puzzle" data-default="1"><span class="chev" aria-hidden="true"></span>Finished puzzle</button></h2>
+    <div class="pbody" id="pb-puzzle">
+    <p class="help" id="puzzleinfo"></p>
   <div class="form" style="max-width:640px"><label for="pz-title">Title</label><input type="text" id="pz-title" style="max-width:100%"><label for="pz-author">Author</label><input type="text" id="pz-author" style="max-width:100%"></div>
   <div class="cluecols"><div><h3>Across</h3><div id="clues-a"></div></div><div><h3>Down</h3><div id="clues-d"></div></div></div>
   <div class="addrow" style="margin-top:12px"><button class="sm" id="ex-puz">Download .puz</button><button class="sm" id="ex-ipuz">Download ipuz</button><button class="sm" id="ex-print">Download printable puzzle</button><button class="sm" id="ex-key">Download answer key</button><span class="help" style="margin:0">Clues save with the session. .puz opens in Across Lite and most crossword apps; the printable pages are HTML files to print or save as PDF.</span></div>
+    </div></div>
   </section>
 
-  <h2 style="margin-top:32px">Run on your own layout</h2>
-  <p class="help">Paste a grid, one row per line (letters, <b>#</b> for black squares, <b>_</b> or <b>.</b> for empty squares; spaces between squares are optional). Letters that belong to a theme word are kept as the layout; black squares, if any, are tried as the starting pattern. Then run the refine, full fill and black-square stages: they start from this layout first. Layout search is turned off for you, and you can turn it back on.</p>
+<div class="panel" data-key="own">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-own" data-panel="own" data-default="0"><span class="chev" aria-hidden="true"></span>Run on your own layout</button></h2>
+    <div class="pbody" id="pb-own" hidden>
+    <p class="help">Paste a grid, one row per line (letters, <b>#</b> for black squares, <b>_</b> or <b>.</b> for empty squares; spaces between squares are optional). Letters that belong to a theme word are kept as the layout; black squares, if any, are tried as the starting pattern. Then run the refine, full fill and black-square stages: they start from this layout first. Layout search is turned off for you, and you can turn it back on.</p>
   <textarea id="layoutin" spellcheck="false" aria-label="Pasted layout" placeholder="H E D G E # S T E A M # …"></textarea>
   <div class="addrow"><button id="uselayout" class="sm">Use this layout</button><button id="clearfocus" class="sm">Clear</button><span id="layoutinfo" class="help" style="margin:0" aria-live="polite"></span></div>
-
-  <h2 style="margin-top:32px">Sessions</h2>
-  <p class="help">Sessions are kept in this browser. The current one saves itself when a run starts, every 15 seconds while it runs, and when it ends.</p>
+    </div></div>
+<div class="panel" data-key="sessions">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-sessions" data-panel="sessions" data-default="0"><span class="chev" aria-hidden="true"></span>Sessions</button></h2>
+    <div class="pbody" id="pb-sessions" hidden>
+    <p class="help">Sessions are kept in this browser. The current one saves itself when a run starts, every 15 seconds while it runs, and when it ends.</p>
   <div class="sessbar">
     <label class="vh" for="sessname">Session name</label><input type="text" id="sessname" placeholder="Session name">
     <button id="rename" class="sm">Rename</button><button id="saveas" class="sm">Save as copy</button><button id="newsess" class="sm">New session</button>
@@ -255,9 +291,12 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
     <textarea id="sessbox" placeholder="Paste a copied session here" aria-label="Session text"></textarea>
     <div class="addrow"><button id="importsess" class="sm">Import pasted session</button></div>
   </details>
-
-  <h2 style="margin-top:32px">Log</h2>
-  <div id="log" aria-live="polite" tabindex="0" role="region" aria-label="Log"></div>
+    </div></div>
+<div class="panel" data-key="log">
+    <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-log" data-panel="log" data-default="0"><span class="chev" aria-hidden="true"></span>Log</button></h2>
+    <div class="pbody" id="pb-log" hidden>
+    <div id="log" aria-live="polite" tabindex="0" role="region" aria-label="Log"></div>
+    </div></div>
 </section>
 
 <script src="js/engine.js"></script>

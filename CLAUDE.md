@@ -414,6 +414,13 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - On the real near misses: #1434's clean pattern needs more than 3 weak entries (proven); #519 needs more than 6 (root propagation);
      patac6 from #519 with budget 3 reached ~1,900 budget-clean states in 60 s (none fillable) vs none at budget 0.
 
+34. **UI tidy-up (2026-12-22, user request).** Collapsible panels (disclosure buttons, `data-panel`, open/closed state in localStorage
+   `xwgen-panels`): each stage's description and options fold under "Settings" with a one-line summary; Progress, Theme families, Grid and
+   words, Best layouts, Finished puzzle open by default; Run on your own layout, Sessions, Log closed. Removed: the generator setting
+   (GPW/RMW, now always 0) and its A/B toggle; the dead-squares early-stop input (stop is "failing slots ≤ N", dead fixed at 0); the full
+   fill attempt's layout count (now one per worker); the 45+/40+ fallback toggle (fallback off, replaced by the weaker-entries budget).
+   axe-core: no violations in either theme.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
