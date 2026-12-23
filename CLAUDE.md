@@ -682,6 +682,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    Strict 50+ (no weak words): this pattern has 4 failing slots (acsolve fail_root); patac6 90 s × 2 from it (TB 117, TBSOFT 114) reached
    0 dead / 1 failing at 330 white, no clean state (`examples/user_21x21_74pct_L128_strict50_wipe1.txt`).
 
+53. **Idea 3 feasibility: core first, then extend (2026-12-23).** `web/src/corefill.c` (native only, not in the app): fills just a window of a
+   black-square pattern (cells outside wild, slots with no cell in the window dropped; args grid dict r0 c0 r1 c1 secs seed).
+   `bench/core/core.py` (results in `bench/core/results/`): arm core = corefill a random window among the 8 theme-densest 9×9 windows on the
+   start pattern's black squares (≤4 s), fix its inner 7×7 letters (15–23 fill letters) as extra fixed letters, then patac6 for the rest of
+   30 s; arm plain = patac6 30 s from the same start. 4 min each, 1 seed: #1434 (74%/50+, from its clean unfillable pattern) fills core 2 /
+   plain 3 (of 8 runs each); #128 strict 50+ (from the 1-failing pattern) best 1 / 1, no fills; #12303 at 78%/55+: **every dense window fails
+   propagation on the start pattern** (2,226 fail_root), so a core with fixed black squares is impossible there. So fixing a filled core does
+   not kill the extension (unlike entry 31's outside-first repair), but gives no gain at 74%, and at 78% the core must search black squares
+   too (the full idea 3 build: patac6 limited to a window with outside slots dropped, a core fill check, then extension).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
