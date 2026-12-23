@@ -499,7 +499,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      11,188 words at 50+ beyond the base (469 of 3–6 letters). All four supplements: 367,091 at 50+ (`/tmp/lg/xw_all.txt` in the session).
      Same near-miss test with the four-list merge: **#1434 filled in 20 s** (seed 77; old list: no fill with that seed), using 7 new-list
      entries: TDOT, KEMING, DECE (Nediger), YPSI, APSCORE, AED (STWL), PNP (Kugelman), several obscure. Other 14 near misses: no fill
-     (#1377 reached 23 clean but unfillable states). `examples/user_21x21_74pct_FILLED_mergedlist.txt`. App still uses the base list.
+     (#1377 reached 23 clean but unfillable states). `examples/user_21x21_74pct_FILLED_mergedlist.txt`. Now in the app behind a switch (entry 40).
+
+40. **"Use extra word lists" switch (2026-12-22, user request; on by default).** `web/js/wordlist_extra.js` (generated from the four-list
+   merge: 129,067 entries not in the Crossword Nexus list, scores 30+, same `#score` format; header states the sources' terms; the file is
+   CC BY-NC-SA 4.0 because it derives from Spread the Word(list)); attribution also in `web/README.md` and the app's word-list line.
+   app.js: `WORDS_BASE` (main or the user's own file) + `WORDS_EXTRA`; `applyWordLists()` builds `WORDS` (main-list scores win) when the
+   `xwextra` box (FIELDS) is ticked, clears `lsCache`, updates `#wlinfo`; called after loading, on toggle, after `applySettings` (guarded by
+   `window.xwWordsReady`, since settings are restored before the lists load) and at each run, which also refreshes `engine.wordSet`,
+   `engine.layscore` and `engine.wordScore`. 50+ words: 251k → 367k (30+: 435k → 564k). Run log states the word count and whether the extra
+   lists are on. Test: `web/test/browser8.py` (info line both ways, run log, reload, axe clean).
 
 ## Where to pick up (suggested next steps)
 

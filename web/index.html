@@ -214,11 +214,13 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
       <label for="minscore">Fill-word quality (min score)</label><input type="number" id="minscore" value="50" min="30" max="80" step="5">
       <label for="weakmax">Weaker entries allowed</label><span class="pair"><input type="number" id="weakmax" value="3" min="0" max="20" step="1" aria-describedby="weakhelp"> scoring at least <input type="number" id="weakfloor" value="40" min="20" max="80" step="5" aria-label="Lowest score allowed for weaker entries"></span>
       <label for="longmax">Longest fill word (letters)</label><input type="number" id="longmax" value="12" min="0" max="31" step="1" aria-describedby="longhelp">
+      <label for="xwextra">Use extra word lists</label><span class="pair"><input type="checkbox" id="xwextra" checked aria-describedby="xwhelp"></span>
       <label for="workers">Parallel workers</label><input type="number" id="workers" min="1" max="64">
       <label for="wlfile">Own word list (optional)</label><input type="file" id="wlfile" accept=".txt,.dict,.csv">
     </div>
     <p class="help" id="weakhelp">Weaker entries: a fill may use up to this many words scoring below the quality score (but at least the second number). The search prefers strong words, so a fill with fewer weak entries comes first when one exists. 0 turns this off. Weak entries are underlined on the grid and listed in the log.</p>
     <p class="help" id="longhelp">Longest fill word: layouts whose theme words force a longer fill word anywhere are skipped (checked in a few milliseconds), and in black-square patterns a fill slot longer than this counts as failing. Theme words may be longer. In your runs, layouts forcing 13+ letter fill words almost never came close to filling. 0 turns this off.</p>
+    <p class="help" id="xwhelp">Extra word lists: adds about 129,000 words the main list doesn't have (from Spread the Word(list), Will Nediger, John Kugelman and Peter Broda), rescored onto the same scale with Grawlix's standard rules. In tests it let a near-miss grid fill; some of the added short words are obscure (YPSI, TDOT). Takes effect at the next run.</p>
     <p class="help" id="wlinfo">Word list: Crossword Nexus collaborative list (MIT licence), loading…</p>
     <p class="help">Rules always enforced: every letter crossed, no 2-letter words, all required families placed, theme words longer than 5 letters kept off the outer edge, longest words pulled toward the quarter lines.</p>
     </div></div>
@@ -309,6 +311,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 <script src="js/worker.js"></script>
 <script src="js/wasm.js"></script>
 <script src="js/wordlist.js"></script>
+<script src="js/wordlist_extra.js"></script>
 <script src="js/english.js"></script>
 <script src="js/app.js"></script>
 </body>

@@ -33,7 +33,7 @@ treadmill walkingpad runningpad pad`;
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
   'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'fill-xb', 'st-repair', 'st-flip',
-  'st-swap', 'st-relocate', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax'];
+  'st-swap', 'st-relocate', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax', 'xwextra'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -133,6 +133,7 @@ function applySettings(s) {
   else if (s.groups) families = famFromText(s.groups);          // older saved format
   renderFams(); drawTrack();
   if (typeof stationSummaries === 'function') stationSummaries();
+  if (window.xwWordsReady) applyWordLists();   // the extra-lists switch may have changed (settings restore can run before the lists load)
 }
 function saveSettings() { store.set('xwgen-settings', getSettings()); }
 for (let n = 13; n <= 25; n++) $('size').insertAdjacentHTML('beforeend', `<option value="${n}"${n === 23 ? ' selected' : ''}>${n} × ${n}</option>`);
@@ -357,6 +358,16 @@ $('export').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- engine assets
 let MODULES = null, WORDS = null, workerURL = null;
+// word lists: the main list (or the user's own file), plus the extra lists when "Use extra word lists" is ticked; main-list scores win
+let WORDS_BASE = null, WORDS_EXTRA = null, baseName = 'Crossword Nexus collaborative list (MIT licence)', wordsKey = '';
+function applyWordLists() {
+  const useExtra = !!(WORDS_EXTRA && $('xwextra').checked), key = baseName + '|' + useExtra;
+  if (key === wordsKey && WORDS) return false;
+  if (useExtra) { WORDS = new Map(WORDS_EXTRA); for (const [w, sc] of WORDS_BASE) WORDS.set(w, sc); } else WORDS = WORDS_BASE;
+  wordsKey = key; lsCache.clear();
+  $('wlinfo').textContent = `Word list: ${baseName}` + (useExtra ? ` plus the extra lists (Spread the Word(list), CC BY-NC-SA 4.0; Will Nediger, MIT; John Kugelman, MIT; Peter Broda)` : '') + `: ${WORDS.size.toLocaleString()} entries scored 30+.`;
+  return true;
+}
 const lsCache = new Map();
 function b64bytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 async function loadAssets() {
@@ -365,17 +376,19 @@ async function loadAssets() {
   for (const [k, b] of Object.entries(window.WASM_B64)) MODULES[k] = await WebAssembly.compile(b64bytes(b));
   workerURL = URL.createObjectURL(new Blob(['(' + CROSSWORD_WORKER.toString() + ')()'], { type: 'text/javascript' }));
   const text = await new Response(new Blob([b64bytes(window.WORDLIST_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-  WORDS = parseWordlist(text);
+  WORDS_BASE = parseWordlist(text);
+  if (window.WORDLIST_EXTRA_GZ_B64) WORDS_EXTRA = parseWordlist(await new Response(new Blob([b64bytes(window.WORDLIST_EXTRA_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  window.xwWordsReady = true; applyWordLists();
   if (window.ENGLISH_GZ_B64) ENGLISH = new Set((await new Response(new Blob([b64bytes(window.ENGLISH_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).split('\n'));
   renderFams();
-  $('wlinfo').textContent = `Word list: Crossword Nexus collaborative list (MIT licence), ${WORDS.size.toLocaleString()} entries scored 30+.`;
   log(`Engine ready in ${((performance.now() - t0) / 1000).toFixed(1)}s: ${Object.keys(MODULES).length} WebAssembly tools, ${WORDS.size.toLocaleString()} words.`);
 }
+$('xwextra').addEventListener('change', () => { if (WORDS_BASE) applyWordLists(); });
 $('wlfile').addEventListener('change', async () => {
   const f = $('wlfile').files[0]; if (!f) return;
-  WORDS = parseWordlist(await f.text()); lsCache.clear();
-  $('wlinfo').textContent = `Word list: ${f.name}, ${WORDS.size.toLocaleString()} entries (lines "word;score", or one word per line = score 50).`;
-  log(`Loaded word list ${f.name} (${WORDS.size} entries).`);
+  WORDS_BASE = parseWordlist(await f.text()); baseName = `${f.name} (lines "word;score", or one word per line = score 50)`; wordsKey = '';
+  applyWordLists();
+  log(`Loaded word list ${f.name} (${WORDS_BASE.size} entries).`);
 });
 
 // ---------------------------------------------------------------- run
@@ -436,7 +449,9 @@ async function run() {
   }
   sessSettings = getSettings();
   await saveSession('run started');
+  applyWordLists();
   const W = wordsFor(c.minScore);
+  engine.wordSet = W.set; engine.layscore = W.layscore; engine.wordScore = WORDS;   // the word lists in use for this run
   // weak-word budget: words scoring from the floor up to (not including) the quality score, marked with '*' for the solvers
   const wk = weakBudget(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'xwb.txt': wk.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
@@ -454,7 +469,7 @@ async function run() {
     else { const L = await engine.importLayout(pendingImport.g, pendingImport.pattern, pendingImport.label || 'pasted', pendingImport.ents); selected = L.id; render(); }
     pendingImport = null;
   }
-  log(`Run started: ${c.N}×${c.N}, at most ${c.TB} black squares (${c.minWhite}+ white), fill words scored ${c.minScore}+, ${c.workers} workers.`);
+  log(`Run started: ${c.N}×${c.N}, at most ${c.TB} black squares (${c.minWhite}+ white), fill words scored ${c.minScore}+ (${W.words.length.toLocaleString()} words${WORDS !== WORDS_BASE ? ', extra word lists on' : ''}), ${c.workers} workers.`);
   const t0 = Date.now(); const saver = setInterval(() => saveSession(), 15000);
   const ticker = setInterval(() => { $('status').innerHTML = statusText(); }, 1000);
   try {
