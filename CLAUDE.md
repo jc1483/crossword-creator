@@ -692,6 +692,17 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    not kill the extension (unlike entry 31's outside-first repair), but gives no gain at 74%, and at 78% the core must search black squares
    too (the full idea 3 build: patac6 limited to a window with outside slots dropped, a core fill check, then extension).
 
+54. **Idea 4: theme alternates inside the fill (2026-12-23).** `web/src/aclib.h` env `THEMEALT=file` (no env = unchanged; wasm not rebuilt):
+   lines `O r c` (theme square whose letter the fill may change) and `S r c d w1 w2 …` (slot at r,c dir d may only take these words);
+   setup_grid opens the O squares and `ta_apply()` restricts those slots' domains, so acsolve / pateval / patac6 / lnsrepair all see it.
+   `bench/themealt/mkalt.py LAYDIR` builds the file: every theme entry with a same-length word from its own family (forms on, via
+   `fam.js` + the app's `wordForms`) becomes variable (coverage kept: each slot stays in its family); squares shared with a fixed theme
+   entry stay fixed; `dalt.txt` = d.txt + all family words. 7–10 of 22 entries are variable on the near misses (WAFER/COOKY, SHELF/CUBBY,
+   BOOKNOOK/WOODNOOK, EXIT/GAME/GAMY, TELESCOPE/FARSCOPES, HALARA/ATTIRE/OUTFIT, DANDELION/CHOCOLATE…).
+   Results (`bench/themealt/`, patac6 6 × 30 s from one start, plain vs alternates): #128's fill pattern at strict 50+ 4 → 2 failing
+   (pateval only); #1434 74%/50+ fills 6/6 plain vs 4/6 alt; #128 strict best 1 vs 1 (no fills); #12303 78%/55+ 4 vs 4; #11084 median
+   9 vs 7, best 6 vs 5. Small gain on one 78% layout, none elsewhere. (A first run read the dead-square column as failing slots; rerun fixed.)
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

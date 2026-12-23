@@ -154,8 +154,28 @@ int dom_alloc=0;
 int init_dom(int s){ int L=sl[s].L,nb=sl[s].nb,nwd=sl[s].nwd; for(int k=0;k<nb;k++) dom[s][k]=~0ULL; if(nwd%64) dom[s][nb-1]=(1ULL<<(nwd%64))-1; if(!nwd) dom[s][0]=0;
  for(int i=0;i<L;i++){ char ch=grid[sl[s].cr[i]][sl[s].cc[i]]; if(ch>='a'&&ch<='z') for(int k=0;k<nb;k++) dom[s][k]&=sl[s].bt[i][ch-'a'][k]; }
  cnt[s]=popc(dom[s],nb); BUMP(s); for(int i=0;i<L;i++) ubm[s][i]=0x3ffffff; return cnt[s]>0; }
+// idea 4, theme alternates in the fill (env THEMEALT=file): lines "O r c" = a theme square the fill may change (its letter is
+// dropped), "S r c d w1 w2 ..." = the slot starting at (r,c) in direction d (0 across) may only take these words (same length).
+// Without THEMEALT nothing changes.
+static int ta_loaded=0, ta_ns=0; static unsigned char ta_open[MAXN][MAXN];
+typedef struct{ int r,c,d,L,n; int k[48]; } TAslot; static TAslot ta_s[64];
+static void ta_load(){ ta_loaded=1; const char*fn=getenv("THEMEALT"); if(!fn) return; FILE*f=fopen(fn,"r"); if(!f) return; char line[4096];
+ while(fgets(line,sizeof line,f)){ char*p=line; while(*p==' ') p++;
+  if(p[0]=='O'){ int r,c; if(sscanf(p+1,"%d %d",&r,&c)==2&&r>=0&&c>=0&&r<MAXN&&c<MAXN) ta_open[r][c]=1; }
+  else if(p[0]=='S'&&ta_ns<64){ TAslot*T=&ta_s[ta_ns]; int nch=0; if(sscanf(p+1,"%d %d %d%n",&T->r,&T->c,&T->d,&nch)<3) continue; p+=1+nch; T->n=0; T->L=0;
+    char w[64]; int m; while(sscanf(p," %63[a-z]%n",w,&m)==1){ p+=m; int L=strlen(w); if(L>MAXL||T->n>=48) continue; if(!T->L) T->L=L; if(L!=T->L) continue;
+      for(int k=0;k<lwn[L];k++) if(!strcmp(W[lw[L][k]],w)){ T->k[T->n++]=k; break; } }
+    if(T->n) ta_ns++; } }
+ fclose(f); }
+static int ta_apply(){ static uint64_t m[4096]; int ok=1;
+ for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int s=slotAt[T->r][T->c][T->d]; if(s<0||sl[s].r!=T->r||sl[s].c!=T->c||sl[s].L!=T->L||sl[s].kind) continue;
+   int nb=sl[s].nb; memset(m,0,8*nb); for(int i=0;i<T->n;i++) m[T->k[i]/64]|=1ULL<<(T->k[i]%64);
+   for(int k=0;k<nb;k++) dom[s][k]&=m[k]; cnt[s]=popc(dom[s],nb); BUMP(s); if(!cnt[s]) ok=0; }
+ return ok; }
 // build slots + domains from grid[][]; returns 0 if some slot has no words initially
 int setup_grid(){
+ if(!ta_loaded) ta_load();
+ if(ta_ns) for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(ta_open[r][c]&&grid[r][c]!='#') grid[r][c]='.';
  while(ntr>0){ntr--; free(trail[ntr].save);} level=0; if(stamp) memset(stamp,-1,sizeof(int)*MAXS);
  memset(slotAt,-1,sizeof slotAt); ns=0; memset(sdrop,0,sizeof sdrop); memset(sheat,0,sizeof sheat);
  for(int d=0;d<2;d++)for(int a=0;a<N;a++){int bb=0; while(bb<N){int r=d?bb:a,c=d?a:bb; if(grid[r][c]=='#'){bb++;continue;} int s0=bb; while(bb<N&&grid[d?bb:a][d?a:bb]!='#') bb++; int L=bb-s0; if(L<2) continue;
@@ -165,6 +185,7 @@ int setup_grid(){
  memset(stamp,0,sizeof(int)*MAXS); ntr=0; level=1;
  int ok=1;
  for(int s=0;s<ns;s++) if(!init_dom(s)) ok=0;
+ if(ta_ns&&!ta_apply()) ok=0;
  return ok; }
 int root_ac(double*logsum){ int q[MAXS]; for(int s=0;s<ns;s++) q[s]=s; int ok=propagate(q,ns); double ls=0; for(int s=0;s<ns;s++) ls+=cnt[s]>0?__builtin_log(cnt[s]):-50; if(logsum)*logsum=ls; return ok; }
 
