@@ -791,6 +791,12 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    10 weakest fill entries + white %) / 2 (`q.worst10`; `q.avg` of all entries kept). Export 14:55: #434 46.0, 74.4% → 60.2; #452 fill 2
    45.0, 75.1% → 60.0; #452 fill 1 44.0, 75.1% → 59.5 (order changed from entry 62). Table text and help updated; axe clean.
 
+64. **Finished puzzle follows the selected fill (2026-12-23, user request).** app.js `puzzleFill()`: the fill shown in the grid (picked fill
+   row, or a filled layout's best-ranked fill), else the top-ranked fill; `finishedGrid()` (clues, .puz/.ipuz/printable/answer key) and
+   "Copy filled crossword" use it; `#puzzleinfo` names the layout and "fill k of n". Fill letters now win over layout letters in the puzzle
+   grid and the grid view (a fill with a theme alternate shows the alternate). Browser check on export 14:55: rows 1–3 switch the answers,
+   a non-filled row keeps the top fill; axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

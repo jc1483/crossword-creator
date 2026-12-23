@@ -633,7 +633,7 @@ function viewCells(L) {   // build what the grid shows for layout L
     const t = L.g[r][c], p = rows ? rows[r][c] : null;
     if (p === '.' || p === '#') { cells[r].push({ black: true }); continue; }
     const filled = (solved || useFb) && p && /^[A-Za-z]$/.test(p);
-    cells[r].push({ black: false, ch: t ? t.toUpperCase() : (filled ? p.toUpperCase() : (p && /^[A-Z]$/.test(p) ? p : '')), kind: t && engine.themeSet.size && isThemeCell(L, r, c) ? 't' : (t ? 'lk' : '') });
+    cells[r].push({ black: false, ch: filled ? p.toUpperCase() : t ? t.toUpperCase() : (filled ? p.toUpperCase() : (p && /^[A-Z]$/.test(p) ? p : '')), kind: t && engine.themeSet.size && isThemeCell(L, r, c) ? 't' : (t ? 'lk' : '') });
   } }
   const wipes = (!solved && !useFb && L.best && L.best.wipes) ? L.best.wipes : [];
   const weak = new Set(); const wl = useFb ? fb.weak : (solved && fill.weak ? fill.weak : []); if (wl.length) for (const e of wl) for (let i = 0; i < e.w.length; i++) weak.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
@@ -657,7 +657,7 @@ function drawGrid(L) {
   }
   el.innerHTML = h;
   const solved = shown.solved, fbv = shown.fb;
-  const nw = solved && engine.solution.weak ? engine.solution.weak.length : 0;
+  const sf = solved ? fillFor(L) : null, nw = sf && sf.weak ? sf.weak.length : 0;
   const res = solved ? 'Filled crossword' + (nw ? ` (${nw} weaker entr${nw === 1 ? 'y' : 'ies'}, underlined)` : '') : fbv ? `Fallback fill at ${fbv.score}+ (${fbv.weak.length} entries below ${engine.minScore}, underlined)` : L.best ? resultText(L.best) + (L.best.dead ? ` (dead squares shown in red)` : '') : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
   const wc = shown.cells.flat().filter(x => !x.black).length, white = (L.best || solved || fbv) ? ` · ${wc} white (${(100 * wc / (N * N)).toFixed(1)}%)` : '';
   $('gridcap').innerHTML = `${esc(res)}<small>Layout #${L.id} · ${esc(L.family)} · ${L.placed ? L.placed.length : ''} theme words${white}</small>`;
@@ -870,13 +870,23 @@ $('editrun').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- finished puzzle: clues and exports
 let clues = {}, pzMeta = { title: '', author: '' };
-function finishedGrid() {   // the filled grid shown in the puzzle section: the solution, else the fallback fill
+// the complete fill the puzzle section uses: the fill shown in the grid (a picked fill row, or a filled layout's best-ranked fill),
+// else the best-ranked fill overall; null if nothing has filled
+function puzzleFill() {
   if (!engine) return null;
-  const src = engine.solution ? { grid: engine.solution.grid, kind: 'fill' } : (engine.fallbacks.length ? { grid: engine.fallbacks[0].grid, kind: 'fallback', fb: engine.fallbacks[0] } : null);
+  const L = currentLayout(), f = L && fillFor(L);
+  if (f) return { fill: f, L };
+  const top = engine.rankedFills()[0]; return top ? { fill: top.fill, L: top.L } : null;
+}
+function finishedGrid() {   // the filled grid shown in the puzzle section: the selected fill, else the fallback fill
+  if (!engine) return null;
+  const pf = puzzleFill();
+  const src = pf ? { grid: pf.fill.grid, kind: 'fill', fill: pf.fill, L: pf.L } : (engine.fallbacks.length ? { grid: engine.fallbacks[0].grid, kind: 'fallback', fb: engine.fallbacks[0] } : null);
   if (!src) return null;
-  const L = engine.layouts.find(x => x.id === (engine.solution ? engine.solution.layout : src.fb.layout));
+  const L = src.L || engine.layouts.find(x => x.id === src.fb.layout);
   const rows = src.grid.trim().split('\n').map(r => r.trim().split(/\s+/));
-  const g = rows.map((row, r) => row.map((t, c) => t === '.' || t === '#' ? null : ((L && L.g[r][c]) || t).toUpperCase()));
+  // letters from the fill itself (a fill may change a theme entry to a family alternate); unfilled squares fall back to the layout
+  const g = rows.map((row, r) => row.map((t, c) => t === '.' || t === '#' ? null : (/^[A-Za-z]$/.test(t) ? t : (L && L.g[r][c]) || t).toUpperCase()));
   return Object.assign(src, { g });
 }
 const clueKey = e => e.w;
@@ -884,8 +894,10 @@ function renderPuzzle() {
   const F = finishedGrid(), sec = $('puzzle');
   if (!F) { sec.hidden = true; return; }
   sec.hidden = false;
-  const { across, down } = numberGrid(F.g), weak = new Set((F.fb ? F.fb.weak : (engine.solution && engine.solution.weak) || []).map(w => w.w.toUpperCase()));
-  $('puzzleinfo').textContent = F.kind === 'fill' ? `Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
+  const { across, down } = numberGrid(F.g), weak = new Set((F.fb ? F.fb.weak : (F.fill && F.fill.weak) || []).map(w => w.w.toUpperCase()));
+  const nf = F.L ? engine.fillsOf(F.L.id).length : 0, k = F.L ? engine.fillsOf(F.L.id).indexOf(F.fill) : -1;
+  const which = F.kind === 'fill' && F.L ? `Layout #${F.L.id}${nf > 1 ? `, fill ${k + 1} of ${nf}` : ''} (select another fill under Best layouts to use it here). ` : '';
+  $('puzzleinfo').textContent = F.kind === 'fill' ? `${which}Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
     : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
   const row = e => `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><input type="text" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}"></div>`;
@@ -937,7 +949,7 @@ function gridAsText(L, sol) {   // sol: true = the layout's first complete fill 
 }
 $('copygrid').addEventListener('click', () => { const L = currentLayout(); if (L) copy(gridAsText(L, engine.fillsOf(L.id).length > 0) + '\n', 'the grid'); });
 $('copysol').addEventListener('click', () => {
-  const L = engine.layouts.find(x => x.id === engine.solution.layout); const txt = gridAsText(L, true);
+  const pf = puzzleFill(); if (!pf) return; const txt = gridAsText(pf.L, true);
   const runs = runsOf(txt.split('\n').map(r => r.split(' ').map(c => c === '#' ? null : c.toLowerCase())), engine.N);
   const list = d => runs.filter(e => e.d === d).map(e => `  r${e.r + 1} c${e.c + 1}: ${e.w.toUpperCase()}`).join('\n');
   copy(`${txt}\n\nAcross:\n${list(0)}\n\nDown:\n${list(1)}\n`, 'the filled crossword');
