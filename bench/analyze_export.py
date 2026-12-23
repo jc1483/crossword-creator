@@ -74,6 +74,8 @@ if events:
         by[e['source']][1] += 1; by[e['source']][0] += imp
     for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it came from)' if k in ('swap', 'relocate') else ''))
 
+ms = [(fi, x) for fi, f in enumerate(sys.argv[1:]) for x in (json.load(open(f))['results'].get('moreSolutions') or [])]
+if ms: print(f"\nmore complete fills after the first (A/B runs keep going): {len(ms)}, on layouts {sorted({x['layout'] for _, x in ms})}")
 if taruns:
     # A/B test of theme alternates in the fill (app setting "Theme alternates in the fill: A/B test"): each last-stage black-square
     # run alternates arm 0 (off) / 1 (on). cost = the run's result scored WITHOUT alternates (so arm 1 can look worse than it is).

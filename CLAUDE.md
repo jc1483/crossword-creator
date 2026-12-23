@@ -715,6 +715,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    `bench/analyze_export.py` prints a theme-alternates A/B section. Test: `TAMODE=ab STAGE=3 node web/test/fillcheck.js`: arm 1 filled #1434
    at 14 s with BOOKNOOK → WOODNOOK (verified), arm 0 also filled; plain `STAGE=2 fillcheck.js`, `WK=2 budget.js`, browser9 (axe clean) pass.
 
+56. **User A/B export 13:21 (`bench/fit_v3/user_run_20261223-1321.json`) + fill checks after the first fill.** 21×21, **74%, 50+**, weak budget
+   3, longest fill 11, +3 extra blacks, extra lists, 16 workers, 105 min, estimate A/B and recombination A/B on (theme alternates not yet
+   loaded). First fill at 14.9 min (layout #484, 331 white, no weak entries). **Estimate steering: 5 fills in 182 runs off vs 5 in 181 on
+   (z = 0.0)** → steering does nothing (steering visits fewer clean grids: 6.0 vs 13.3 per run). **Recombination: 0 fills in 58 runs vs 3 in
+   59 plain runs from the best patterns (z = −1.7)**, median result cost 1 vs 0 → leaning worse, not confirmed.
+   - **Bug (user report):** after the first fill, registered clean patterns were never fill-checked (`registerPattern` gated checkFill on
+     `!this.solution`): 109 clean patterns after the fill, 0 checks. Fixed: checks continue while an A/B test runs (`abTesting()`); later fills
+     are kept in `engine.moreSolutions` [{layout, grid, t, weak}] (distinct, ≤200; session + export; log line "Another complete fill…"), the
+     first stays the solution. `analyze_export.py` counts them. Test: `BPMODE=ab STAGE=3 fillcheck.js`: 6 fills in 3 min, 3 clean-pattern checks.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

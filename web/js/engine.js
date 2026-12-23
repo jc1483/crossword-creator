@@ -532,7 +532,7 @@ class Engine {
       const cost = costOf(rec), prev = L.best ? costOf(L.best) : null;
       if (this.events.length < 20000) this.events.push({ t: Date.now() - this.t0, layout: L.id, source, dead: ev.dead, wipe: ev.wipe, white: ev.white, prev, improved: prev === null || cost < prev });
       if (!L.best || cost < costOf(L.best)) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white${this.extraBlacks(ev.white) ? `, ${this.extraBlacks(ev.white)} extra black square${this.extraBlacks(ev.white) === 1 ? '' : 's'}` : ''})`); this.noteBest(); this.update(); }
-      if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && !this.solution) this.checkFill(L, rec);
+      if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && (!this.solution || this.abTesting())) this.checkFill(L, rec);
     }
     return rec;
   }
@@ -617,7 +617,16 @@ class Engine {
     return true;
   }
   foundSolution(L, sol) {
-    if (this.solution) return;
+    if (this.solution) {   // an A/B run keeps going after the first fill: keep later fills too (distinct grids only)
+      if (!this.moreSolutions) this.moreSolutions = [];
+      if (sol !== this.solution.grid && !this.moreSolutions.some(x => x.grid === sol) && this.moreSolutions.length < 200) {
+        const g2 = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
+        this.moreSolutions.push({ layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2) });
+        this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; the first one stays in the Finished puzzle panel, the rest are in the export).`);
+        this.update();
+      }
+      return;
+    }
     const g = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase())), weak = this.weakEntries(g);
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     const xb = this.extraBlacks(white);
@@ -1139,7 +1148,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, rcRuns: this.rcRuns, rcMode: this.rcMode, taRuns: this.taRuns, taMode: this.taMode };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, rcMode: this.rcMode, taRuns: this.taRuns, taMode: this.taMode };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
@@ -1167,7 +1176,7 @@ class Engine {
 
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, elapsedMs: Date.now() - this.t0,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, moreSolutions: this.moreSolutions || [], focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
         score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
@@ -1191,6 +1200,7 @@ class Engine {
     }
     if (skipped && this.log) this.log(`${skipped} saved layouts were left out because they are not ${this.N}×${this.N}.`);
     if (j.solution) this.solution = j.solution;
+    if (Array.isArray(j.moreSolutions)) this.moreSolutions = j.moreSolutions;
     if (j.focus) this.focus = j.focus;
     if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
     if (Array.isArray(j.rcRuns)) this.rcRuns = j.rcRuns;
