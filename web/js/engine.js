@@ -728,6 +728,32 @@ class Engine {
 
   // word-list scores of a fill's entries when it was found ({word: score}), so its ranking survives a later word-list switch
   entryScores(g) { const o = {}; if (this.wordScore) for (const e of runsOf(g, this.N)) { const v = this.wordScore.get(e.w); if (v !== undefined) o[e.w] = v; } return o; }
+  // ---- repair-method choice by measured success (idea 8). A job succeeds if it fills a grid of the layout's family, lowers the
+  // layout's best cost, or (when the layout is already clean) gives it a new clean pattern to fill-check. Score = sampled success
+  // chance (Beta posterior) / mean seconds per job, so a method that succeeds as often in half the time is preferred.
+  chooseKind(avail) {
+    if (avail.length === 1) return avail[0];
+    if (Math.random() < 0.1) return avail[Math.floor(Math.random() * avail.length)];
+    const st = this.kindStats || (this.kindStats = {});
+    const beta = (a, b) => { const g = k => { let x = 0; for (let i = 0; i < k; i++) x -= Math.log(Math.random()); return x; };   // small integer shapes
+      const A = Math.min(a, 200), B = Math.min(b, 200), x = g(A), y = g(B); return x / (x + y); };
+    let best = avail[0], bs = -1;
+    for (const k of avail) { const s = st[k] || { n: 0, wins: 0, secs: 0 };
+      const sc = beta(1 + s.wins, 1 + s.n - s.wins) / ((s.secs + 20) / (s.n + 1));
+      if (sc > bs) { bs = sc; best = k; } }
+    return best;
+  }
+  noteKind(kind, L, before, r) {
+    const st = this.kindStats || (this.kindStats = {}), s = st[kind] || (st[kind] = { n: 0, wins: 0, secs: 0 });
+    const fams = this.fillsOf(L.id).length > before.fills || (1 + (this.moreSolutions || []).length > before.nfill && [this.solution, ...(this.moreSolutions || [])].slice(before.nfill).some(x => x && this.layouts.some(Y => Y.id === x.layout && Y.family === L.family)));
+    const rc = r && r.dead !== undefined ? costOf(r) : null, now = L.best ? costOf(L.best) : 999;
+    const win = !!(fams || now < before.cost || (rc !== null && rc < before.cost) || (before.cost === 0 && rc === 0 && r.pattern !== (L.best && L.best.pattern)));
+    s.n++; s.secs += (Date.now() - before.t) / 1000; if (win) s.wins++;
+  }
+  logKinds() {
+    const st = this.kindStats || {}, ks = Object.keys(st); if (!ks.length) return;
+    this.log('Black-square search, deeper work by method: ' + ks.sort((a, b) => st[b].n - st[a].n).map(k => `${k} ${st[k].wins} of ${st[k].n} jobs succeeded (${Math.round(st[k].secs / Math.max(1, st[k].n))} s each)`).join('; ') + '.');
+  }
   abTesting() { return this.bpMode === 'ab' || this.taMode === 'ab'; }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
@@ -740,7 +766,9 @@ class Engine {
   // --- local exact repair around one wiped-out slot (port of scripts/lnsdrive.py)
   // window repair: around a failing slot, or, for a clean pattern that cannot be filled, around one of its hot slots
   // (the slots that run out of words most often in a fill attempt); every clean result in the window gets a fill attempt
-  async repair(L, radius = 4, secs = 20) {
+  // shape 'square': every square within `radius` of the target slot; 'related' (idea 8, Shaw's related neighbourhoods): the target
+  // slot, the runs that cross it and a one-square margin, so the reopened area follows the slots linked to the failure
+  async repair(L, radius = 4, secs = 20, shape = 'square') {
     const useHot = !(L.best && L.best.wipes && L.best.wipes.length) && L.hotPat && L.hotPat.hot.length;
     const cur = useHot ? L.hotPat : L.best; if (!cur || (!useHot && !cur.wipes.length)) return null;
     const targets = useHot ? cur.hot.slice(0, 3) : cur.wipes;
@@ -748,7 +776,18 @@ class Engine {
     if (useHot) { secs = 30; this.stats.hotRepairs = (this.stats.hotRepairs || 0) + 1; }
     const r1 = d ? r0 + Ln - 1 : r0, c1 = d ? c0 : c0 + Ln - 1;
     const G = cur.pattern.trim().split('\n').map(r => r.split(' ').map(t => t === '.' ? '#' : t));
-    const st = G.map((row, a) => row.map((t, b) => (a >= r0 - radius && a <= r1 + radius && b >= c0 - radius && b <= c1 + radius && !/[A-Z]/.test(t)) ? '?' : t).join(' ')).join('\n') + '\n';
+    let inWin = (a, b) => a >= r0 - radius && a <= r1 + radius && b >= c0 - radius && b <= c1 + radius;
+    if (shape === 'related') {
+      const keep = new Set(), add = (a, b) => { if (a >= 0 && b >= 0 && a < N && b < N) keep.add(a * N + b); };
+      for (let i = 0; i < Ln; i++) {
+        const a0 = r0 + d * i, b0 = c0 + (1 - d) * i; add(a0, b0);
+        const da = 1 - d, db = d;   // the crossing run through this square
+        for (const sg of [-1, 1]) for (let a = a0 + sg * da, b = b0 + sg * db; a >= 0 && b >= 0 && a < N && b < N && G[a][b] !== '#'; a += sg * da, b += sg * db) add(a, b);
+      }
+      const core = [...keep]; for (const x of core) { const a = Math.floor(x / N), b = x % N; for (let u = -1; u <= 1; u++) for (let v = -1; v <= 1; v++) add(a + u, b + v); }
+      inWin = (a, b) => keep.has(a * N + b);
+    }
+    const st = G.map((row, a) => row.map((t, b) => (inWin(a, b) && !/[A-Z]/.test(t)) ? '?' : t).join(' ')).join('\n') + '\n';
     // with extra black squares allowed, prefer results within the target: beat the current pattern's failing slots + extra blacks
     // (a hot-slot repair accepts any clean pattern within the budget)
     const env = this.slack ? { TBSOFT: this.TB, BESTXB: useHot ? this.slack : this.extraBlacks(cur.white || this.minWhite) } : {};
@@ -761,7 +800,7 @@ class Engine {
     let k = -1; lines.forEach((l, i) => { if (l.startsWith('IMPROVED')) k = i; });
     if (k < 0) return null;
     const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N);
-    return pat ? this.registerPattern(L, pat, useHot ? 'hot' : 'window') : null;
+    return pat ? this.registerPattern(L, pat, useHot ? 'hot' : shape === 'related' ? 'related' : 'window') : null;
   }
 
   // region check + hot slots of a clean pattern that cannot be filled (jointrep, diagnose mode)
@@ -1156,32 +1195,40 @@ class Engine {
       const kinds = [repair && 'window', flip && 'flip', swap && 'swap', relocate && 'relocate'].filter(Boolean);
       const roll = Math.random(); let p, w = 1;   // w: parallel runs this job takes (experiment blocks run several)
       const coreFail = core.filter(L => L.best && (L.best.wipe > 0 || (L.hotPat && repair)));
-      const fS = freshShare, rS = repairShare;
-      if (roll < fS || !core.some(L => L.patterns.length)) {
-        const L = wide[Math.floor(wide.length * Math.random() * Math.random())];
-        touch(L); p = this.freshStart(L, secs); w = this.expBlockSize(L);
-      } else if (roll < fS + rS && kinds.length && coreFail.length) {
-        const L = coreFail[Math.floor(Math.random() * coreFail.length)], kind = kinds[Math.floor(Math.random() * kinds.length)];
-        touch(L); const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repair can aim at its hot slots
-        p = kind === 'relocate' ? this.relocateRepair(L).then(r => r || (hotOnly ? this.repair(L) : null))
-          : hotOnly ? this.repair(L) : kind === 'flip' ? this.flipRepair(L, Math.min(60, secs)) : kind === 'swap' ? this.swapRepair(L) : this.repair(L);
-      } else {
-        const withPats = core.filter(L => L.patterns.length), L = withPats[Math.floor(Math.random() * withPats.length)];
-        touch(L); const pats = [...L.patterns].sort((a, b) => costOf(a) - costOf(b));
+      // half the jobs are fresh starts (the steadiest source of improvements in every export); the other half go to the "deeper work"
+      // kind with the best measured success per worker-second (idea 8: Thompson sampling, 10% spread evenly to keep measuring)
+      let kind = 'fresh', L = null;
+      if (!(roll < freshShare || !core.some(X => X.patterns.length))) {
+        const avail = ['anneal'].concat(coreFail.length ? kinds.concat(repair ? ['related'] : []) : []);
+        kind = this.chooseKind(avail);
+        if (kind === 'anneal') { const withPats = core.filter(X => X.patterns.length); L = withPats[Math.floor(Math.random() * withPats.length)]; }
+        else L = coreFail[Math.floor(Math.random() * coreFail.length)];
+      } else L = wide[Math.floor(wide.length * Math.random() * Math.random())];
+      touch(L);
+      const before = { cost: L.best ? costOf(L.best) : 999, fills: this.fillsOf(L.id).length, nfill: 1 + (this.moreSolutions || []).length, t: Date.now() };
+      if (kind === 'fresh') { p = this.freshStart(L, secs); w = this.expBlockSize(L); }
+      else if (kind === 'anneal') {
+        const pats = [...L.patterns].sort((a, b) => costOf(a) - costOf(b));
         const pick = Math.random() < 0.5 ? pats[0] : pats[Math.floor(Math.random() * pats.length)];
         p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0, {}, 'anneal'); w = this.expBlockSize(L);
+      } else {
+        const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repairs can aim at its hot slots
+        p = kind === 'relocate' ? this.relocateRepair(L).then(r => r || (hotOnly ? this.repair(L) : null))
+          : kind === 'related' ? this.repair(L, 4, 20, 'related')
+          : hotOnly ? this.repair(L) : kind === 'flip' ? this.flipRepair(L, Math.min(60, secs)) : kind === 'swap' ? this.swapRepair(L) : this.repair(L);
       }
-      p = Promise.resolve(p).then(() => this.update()); pending.set(p, w); p.then(() => pending.delete(p));
+      p = Promise.resolve(p).then(r => { if (kind !== 'fresh') this.noteKind(kind, L, before, r); this.update(); }); pending.set(p, w); p.then(() => pending.delete(p));
     };
     const load = () => { let n = 0; for (const v of pending.values()) n += v; return n; };
     let nextLog = Date.now() + 10 * 60000;
     while (!this.stopFlag && Date.now() < until - 5000) {
       while (load() < this.pool.n && Date.now() < until - 5000 && !this.stopFlag) one();
       await Promise.race([...pending.keys(), new Promise(r => setTimeout(r, 1000))]);
-      if (this.trials.length && Date.now() > nextLog) { nextLog = Date.now() + 10 * 60000; this.logExperiments(); }
+      if (Date.now() > nextLog) { nextLog = Date.now() + 10 * 60000; if (this.trials.length) this.logExperiments(); this.logKinds(); }
     }
     await Promise.all([...pending.keys()]);
     if (this.trials.length) this.logExperiments();
+    this.logKinds();
   }
 
   // ---- a layout pasted by the user: theme letters g (null = empty) and an optional black-square pattern
@@ -1218,7 +1265,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, taRuns: this.taRuns, taMode: this.taMode, trials: this.trials, experiments: this.expSummary() };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, taRuns: this.taRuns, taMode: this.taMode, trials: this.trials, experiments: this.expSummary(), kindStats: this.kindStats || {} };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
@@ -1246,7 +1293,7 @@ class Engine {
 
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, moreSolutions: this.moreSolutions || [], focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, trials: this.trials, blockSeq: this.blockSeq, elapsedMs: Date.now() - this.t0,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, moreSolutions: this.moreSolutions || [], focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, trials: this.trials, blockSeq: this.blockSeq, kindStats: this.kindStats || {}, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
         score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
@@ -1274,6 +1321,7 @@ class Engine {
     if (j.focus) this.focus = j.focus;
     if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
     if (Array.isArray(j.rcRuns)) this.rcRuns = j.rcRuns;
+    if (j.kindStats && typeof j.kindStats === 'object') this.kindStats = j.kindStats;
     if (Array.isArray(j.taRuns)) this.taRuns = j.taRuns;
     if (Array.isArray(j.trials)) { this.trials = j.trials; this.blockSeq = Math.max(j.blockSeq || 0, ...j.trials.map(x => x.block || 0), 0); }
     if (j.rejected) this.rejected = j.rejected;

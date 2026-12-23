@@ -861,6 +861,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      fixtures 1.5–2.4×. Clean grids decided within the 1 s in-search check: 40 vs 31 of 126 (fills 7 = 7: the extra decisions are proofs).
      App tests pass (`STAGE=3 fillcheck.js` filled #1434 at 4 s, budget, hotrepair, fillfamilies, browser9 axe clean). Wasm rebuilt.
 
+70. **Idea 8: smarter repair choice (2026-12-23).**
+   - **Related-slots window** (`engine.repair(L, radius, secs, shape)`, shape `'related'`): reopens the target slot, every run crossing it
+     and a one-square margin (Shaw's related neighbourhoods) instead of a square of radius 4; events source `related`. A/B on 4 near misses
+     of export 16:15 (72%, main + extra lists 50+, no weak budget; `bench/speed/winab.js`, 3 runs per layout and shape from the same start):
+     square 7 of 12 improved, mean 7.3 s per repair; related 8 of 12, mean 2.6 s (~3× more improvements per second).
+   - **Method choice by measured success** (`chooseKind` / `noteKind` / `logKinds`, `engine.kindStats` {kind: n, wins, secs} saved in
+     sessions and exports): fresh starts keep half the jobs; the other half go to the "deeper work" kind (anneal from the best patterns,
+     window, related, flip, swap, relocate, whichever are on and possible) with the highest Thompson sample of Beta(1+wins, 1+fails)
+     divided by mean seconds per job (prior 20 s), 10% spread evenly. Success = a fill in the layout's family, a lower best cost for the
+     layout, or (layout already clean) a new clean pattern. Logged every 10 min and at the end of the stage ("deeper work by method").
+     `repairShare` is no longer used. Tests: fillfamilies, `STAGE=3 fillcheck.js` (fills; log line), `SHAPE=related hotrepair.js` (clean
+     patterns from hot-slot repairs), browser9 axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

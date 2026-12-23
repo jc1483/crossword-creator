@@ -21,7 +21,7 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   console.log('best', L.best && L.best.dead, L.best && L.best.wipe, 'fill', L.best && L.best.fill);
   for (let i = 0; i < 120 && !(L.hotPat || eng.solution); i++) await new Promise(r => setTimeout(r, 1000));
   console.log('hot slots', JSON.stringify(L.hotPat && L.hotPat.hot));
-  for (let k = 0; k < 2 && !eng.solution; k++) { const r = await eng.repair(L); console.log('repair', k, r ? `${r.dead} dead ${r.wipe} failing fill=${r.fill || '-'}` : 'nothing new'); }
+  for (let k = 0; k < 2 && !eng.solution; k++) { const r = await eng.repair(L, 4, 20, process.env.SHAPE || 'square'); console.log('repair', process.env.SHAPE || 'square', k, r ? `${r.dead} dead ${r.wipe} failing fill=${r.fill || '-'}` : 'nothing new'); }
   console.log('fill states', JSON.stringify([...eng.fillChecked.values()]), 'stats', JSON.stringify(eng.stats));
   console.log('solution', !!eng.solution, 'fallbacks', eng.fallbacks.map(f => `${f.score}+ weak ${f.weak.length}: ${f.weak.slice(0, 8).map(w => w.w + ':' + w.score).join(' ')}`));
   console.log('hasClean(0,0)', eng.hasClean(0, 0), 'hasClean(0,2)', eng.hasClean(0, 2));
