@@ -33,7 +33,7 @@ treadmill walkingpad runningpad pad`;
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopd-layout', 'stopw-layout',
   'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopd-elite', 'stopw-elite', 'st-full', 'full-k', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip', 'gen-v3',
-  'ab-test', 'st-swap', 'st-fallback', 'al-notify', 'al-sound'];
+  'ab-test', 'st-swap', 'st-fallback', 'al-notify', 'al-sound', 'weakmax', 'weakfloor'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -404,6 +404,12 @@ function wordsFor(minScore) {
   }
   return lsCache.get(minScore);
 }
+function weakBudget(minScore) {
+  const max = Math.max(0, Math.min(20, Math.round(+val('weakmax') || 0))), floor = Math.min(minScore, Math.max(20, +val('weakfloor') || 40));
+  if (!max || floor >= minScore) return { max: 0, floor, n: 0, bytes: new Uint8Array(0) };
+  const words = [...WORDS].filter(([w, s]) => s >= floor && s < minScore).map(([w]) => w + '*');
+  return { max, floor, n: words.length, bytes: new TextEncoder().encode(words.join('\n') + '\n') };
+}
 function newEngine(c, id, name) {
   const W = wordsFor(c.minScore);
   engine = new Engine({ pool: null, N: c.N, TB: c.TB, minWhite: c.minWhite, groups: c.groups, wordSet: W.set, layscore: W.layscore, log, onUpdate: scheduleRender,
@@ -429,7 +435,11 @@ async function run() {
   sessSettings = getSettings();
   await saveSession('run started');
   const W = wordsFor(c.minScore);
-  pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
+  // weak-word budget: words scoring from the floor up to (not including) the quality score, marked with '*' for the solvers
+  const wk = weakBudget(c.minScore);
+  pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'xwb.txt': wk.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
+  engine.weakMax = wk.max; engine.weakFloor = wk.floor;
+  if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed (${wk.n.toLocaleString()} such words).`);
   engine.genWeights = val('gen-v3') ? { GPW: 30, RMW: 38 } : { GPW: 0, RMW: 0 };
   engine.ab = val('ab-test') && val('gen-v3'); engine.fallbackScores = val('st-fallback') ? [45, 40] : [];
   engine.pool = pool; engine.stopFlag = !!engine.solution; running = true; ui(); renderSessions();
@@ -555,7 +565,7 @@ function viewCells(L) {   // build what the grid shows for layout L
     cells[r].push({ black: false, ch: t ? t.toUpperCase() : (filled ? p.toUpperCase() : (p && /^[A-Z]$/.test(p) ? p : '')), kind: t && engine.themeSet.size && isThemeCell(L, r, c) ? 't' : (t ? 'lk' : '') });
   } }
   const wipes = (!solved && !useFb && L.best && L.best.wipes) ? L.best.wipes : [];
-  const weak = new Set(); if (useFb) for (const e of fb.weak) for (let i = 0; i < e.w.length; i++) weak.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
+  const weak = new Set(); const wl = useFb ? fb.weak : (solved && engine.solution.weak ? engine.solution.weak : []); if (wl.length) for (const e of wl) for (let i = 0; i < e.w.length; i++) weak.add(e.d ? (e.r + i) * N + e.c : e.r * N + e.c + i);
   const dead = (!solved && !useFb && L.best && L.best.dead > 0) ? deadCells(cells, N, L.id + '|' + L.best.pattern) : new Set();
   return { N, cells, wipes, weak, dead, L, solved, fb: useFb ? fb : null };
 }
@@ -576,7 +586,8 @@ function drawGrid(L) {
   }
   el.innerHTML = h;
   const solved = shown.solved, fbv = shown.fb;
-  const res = solved ? 'Filled crossword' : fbv ? `Fallback fill at ${fbv.score}+ (${fbv.weak.length} entries below ${engine.minScore}, underlined)` : L.best ? resultText(L.best) + (L.best.dead ? ` (dead squares shown in red)` : '') : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
+  const nw = solved && engine.solution.weak ? engine.solution.weak.length : 0;
+  const res = solved ? 'Filled crossword' + (nw ? ` (${nw} weaker entr${nw === 1 ? 'y' : 'ies'}, underlined)` : '') : fbv ? `Fallback fill at ${fbv.score}+ (${fbv.weak.length} entries below ${engine.minScore}, underlined)` : L.best ? resultText(L.best) + (L.best.dead ? ` (dead squares shown in red)` : '') : (L.probe && L.probe.cost >= 999 ? 'Layout only (no starting pattern found)' : 'Layout only (no pattern yet)');
   const wc = shown.cells.flat().filter(x => !x.black).length, white = (L.best || solved || fbv) ? ` · ${wc} white (${(100 * wc / (N * N)).toFixed(1)}%)` : '';
   $('gridcap').innerHTML = `${esc(res)}<small>Layout #${L.id} · ${esc(L.family)} · ${L.placed ? L.placed.length : ''} theme words${white}</small>`;
   el.setAttribute('aria-label', `${N} by ${N} grid, layout ${L.id}: ${res}`);
@@ -797,8 +808,8 @@ function renderPuzzle() {
   const F = finishedGrid(), sec = $('puzzle');
   if (!F) { sec.hidden = true; return; }
   sec.hidden = false;
-  const { across, down } = numberGrid(F.g), weak = new Set(F.fb ? F.fb.weak.map(w => w.w.toUpperCase()) : []);
-  $('puzzleinfo').textContent = F.kind === 'fill' ? `Filled grid, ${across.length} across and ${down.length} down entries. Write a clue for each; they are saved with the session.`
+  const { across, down } = numberGrid(F.g), weak = new Set((F.fb ? F.fb.weak : (engine.solution && engine.solution.weak) || []).map(w => w.w.toUpperCase()));
+  $('puzzleinfo').textContent = F.kind === 'fill' ? `Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
     : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
   const row = e => `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><input type="text" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}"></div>`;

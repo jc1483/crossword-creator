@@ -113,7 +113,7 @@ onmessage = (ev) => {
     const t = performance.now();
     const files = Object.assign({}, STORE);
     for (const [k, v] of Object.entries(m.files || {})) files[k] = typeof v === 'string' ? enc.encode(v) : v;
-    if (m.dictExtra !== undefined) files['d.txt'] = concat(STORE['xw.txt'], enc.encode('\n' + m.dictExtra + '\n'));
+    if (m.dictExtra !== undefined) files['d.txt'] = concat(m.budget && STORE['xwb.txt'] ? concat(STORE['xw.txt'], STORE['xwb.txt']) : STORE['xw.txt'], enc.encode('\n' + m.dictExtra + '\n'));
     const stream = !!m.stream;
     let res;
     try {

@@ -78,7 +78,7 @@ int ac_deadcount(){ // full propagation that continues past wipeouts; returns #s
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&!dead[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0;
   int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; } else if(r>0) inq[t]=1; } }
  for(int s=0;s<ns;s++) inq[s]=0;
- return nd; }
+ return nd+budget_excess(); }
 int bestwipe=1000;
 int leaf(){ leaves++;
  if(!connected()) return 0;

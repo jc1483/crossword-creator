@@ -399,6 +399,21 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      ≤8 timeouts vs 1–2 answers and 35–58 timeouts before), 7.8k–156k iterations (vs 1–3k), 2 of 4 seeds filled at 50+.
      Browser: the clean-pattern proof takes ~1 s (was 12–40 s); fill stage filled #1434 in 67 s and 127 s with 2 workers.
 
+33. **Weak-word budget (#4) (2026-12-22).** Inputs next to the quality score: "Weaker entries allowed [3] scoring at least [40]"
+   (FIELDS `weakmax`, `weakfloor`; 0 turns it off; not part of the session key).
+   - Word list: weak words (floor ≤ score < min score) travel in a separate pool file `xwb.txt`, one per line with a trailing `*`; the
+     worker appends it to `d.txt` only for jobs with `budget` (engine.run sets it, plus env `WEAKMAX`, for every job with `dictExtra`;
+     `noBudget` for the 45+/40+ fallback fills). The layout generator never sees it.
+   - aclib: `load_dict` reads `word*` as weak (skipped when WEAKMAX=0, so behaviour is exactly as before: identical node counts),
+     `strongb[L]` bitsets; after each propagation fixpoint `budget_step`: slots with only weak words left ("forced weak") > WEAKMAX fails,
+     = WEAKMAX restricts every other slot to strong words; value order weights weak words 0.05 so strong words come first;
+     `budget_excess()` (forced weak − WEAKMAX) is added to the failing-slot count in patac6, pateval and lnsrepair.
+   - Engine: `verifySolution` accepts up to weakMax entries scored ≥ floor; `solution.weak` lists them (log, underlined on the grid,
+     marked in the clue list). Tests: synthetic case (KODIAK and CATACOMB of the #1434 fill marked weak): native fails at budget 0/1,
+     fills at 2/3; `web/test/budget.js` (WK=0: no fill; WK=2: fills and reports both weak entries).
+   - On the real near misses: #1434's clean pattern needs more than 3 weak entries (proven); #519 needs more than 6 (root propagation);
+     patac6 from #519 with budget 3 reached ~1,900 budget-clean states in 60 s (none fillable) vs none at budget 0.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

@@ -16,6 +16,9 @@ int N; char grid[MAXN][MAXN];
 char wild[MAXN][MAXN]; char sdrop[MAXS]; long sheat[MAXS];   // sheat: how often each slot ran out of words during search   // optional: cells the search leaves open; slots that constrain nothing
 // dictionary
 char **W; int nw;
+// weak-word budget: words marked with a trailing '*' in the word list score below the chosen minimum; at most WEAKMAX of them
+// may appear in a fill (env WEAKMAX; 0 = weak words are not loaded at all, exactly as before)
+int WEAKMAX=0; char *wkW; uint64_t *strongb[MAXL+1];
 int lwn[MAXL+1]; int *lw[MAXL+1]; int nbk[MAXL+1]; uint64_t *bits[MAXL+1][MAXL][26];
 unsigned short *nzk[MAXL+1][MAXL][26]; int nzn[MAXL+1][MAXL][26];   // chunks where bits[L][i][l] is nonzero
 // slots
@@ -56,8 +59,18 @@ int restrict_(int t,int j,int mask){ int nb=sl[t].nb;
    save(t); for(int k=0;k<nb;k++) dom[t][k]&=tmpm[k]; }
  cnt[t]=popc(dom[t],nb); BUMP(t); return cnt[t]?1:-1; }
 int inq[MAXS];
+// slots whose remaining words are all weak (only whole-word slots count)
+static inline int forced_weak(int s){ if(sl[s].kind||sdrop[s]||!cnt[s]) return 0; int nb=sl[s].nb; uint64_t*sb=strongb[sl[s].L]; for(int k=0;k<nb;k++) if(dom[s][k]&sb[k]) return 0; return 1; }
+int budget_excess(){ if(!WEAKMAX) return 0; int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); return fw>WEAKMAX? fw-WEAKMAX : 0; }
+// after propagation: more forced-weak slots than the budget fails; exactly the budget leaves only strong words elsewhere
+int budget_step(){ int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); if(fw>WEAKMAX) return -1; if(fw<WEAKMAX) return 0;
+ int any=0; for(int s=0;s<ns;s++){ if(sl[s].kind||sdrop[s]||!cnt[s]||forced_weak(s)) continue; int nb=sl[s].nb; uint64_t*sb=strongb[sl[s].L]; int ch=0;
+   for(int k=0;k<nb;k++) if(dom[s][k]&~sb[k]){ ch=1; break; } if(!ch) continue;
+   save(s); for(int k=0;k<nb;k++) dom[s][k]&=sb[k]; cnt[s]=popc(dom[s],nb); BUMP(s); inq[s]=1; any=1; }
+ return any; }
 int propagate(int *q,int nq){ // q: initial changed slots
  for(int i=0;i<nq;i++) inq[q[i]]=1;
+ again:
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0; props++;
   int s=best;
   for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ sheat[t]++; for(int u=0;u<ns;u++) inq[u]=0; return 0;} if(r>0) inq[t]=1; }
@@ -65,6 +78,7 @@ int propagate(int *q,int nq){ // q: initial changed slots
   if(cnt[s]==1&&sl[s].kind==0){ int L=sl[s].L,nb=sl[s].nb,k=0; while(!dom[s][k])k++; uint64_t bit=dom[s][k]&-dom[s][k];
     if(!sdrop[s]) for(int u=0;u<ns;u++) if(u!=s&&!sdrop[u]&&sl[u].kind==0&&sl[u].L==L&&(dom[u][k]&bit)){ save(u); dom[u][k]&=~bit; cnt[u]--; BUMP(u); if(!cnt[u]){ sheat[u]++; for(int v=0;v<ns;v++) inq[v]=0; return 0;} inq[u]=1; } }
  }
+ if(WEAKMAX){ int r=budget_step(); if(r<0){ for(int v=0;v<ns;v++) inq[v]=0; return 0; } if(r>0) goto again; }
  return 1; }
 #ifndef TOPK
 #define TOPK 30
@@ -97,7 +111,7 @@ int search(){
  if(br<0){ solved_flag=1; return 1; }
  // value order: letters by descending product
  int lets[26],nl=0; double pr[26];
- for(int l=0;l<26;l++) if(bmask>>l&1){ double pa=1,pd=1; for(int d=0;d<2;d++){int s=slotAt[br][bc][d]; if(s<0)continue; int n=wcount(s,posAt[br][bc][d],l); if(d==0)pa=n; else pd=n;} pr[l]=pa*pd*(0.85+0.3*rand()/(double)RAND_MAX); lets[nl++]=l; }
+ for(int l=0;l<26;l++) if(bmask>>l&1){ double pa=1,pd=1; for(int d=0;d<2;d++){int s=slotAt[br][bc][d]; if(s<0)continue; double n=wcount(s,posAt[br][bc][d],l); if(WEAKMAX&&sl[s].kind==0){ int i2=posAt[br][bc][d],L=sl[s].L; unsigned short*z=nzk[L][i2][l]; int zn=nzn[L][i2][l]; uint64_t*b=sl[s].bt[i2][l],*sb=strongb[L]; int ns_=0; for(int q=0;q<zn;q++){ int k=z[q]; ns_+=__builtin_popcountll(dom[s][k]&b[k]&sb[k]); } n=ns_+0.05*(n-ns_); } if(d==0)pa=n; else pd=n;} pr[l]=pa*pd*(0.85+0.3*rand()/(double)RAND_MAX); lets[nl++]=l; }
  for(int i=0;i<nl;i++)for(int j=i+1;j<nl;j++) if(pr[lets[j]]>pr[lets[i]]){int t=lets[i];lets[i]=lets[j];lets[j]=t;}
  for(int i=0;i<nl;i++){ int l=lets[i]; int mark=ntr; level++; int q[2],nq=0; int ok=1;
    for(int d=0;d<2&&ok;d++){int s=slotAt[br][bc][d]; if(s<0)continue; int r=restrict_(s,posAt[br][bc][d],1<<l); if(r<0) ok=0; else if(r>0) q[nq++]=s;}
@@ -107,10 +121,13 @@ int search(){
  }
  return 0; }
 
-void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); FILE*f=fopen(fn,"r"); char b[64]; while(fscanf(f,"%63s",b)==1){int L=strlen(b); if(L<2||L>MAXL||L>N) continue; W[nw++]=strdup(b);} fclose(f);
+void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); wkW=calloc(600000,1); { const char*e=getenv("WEAKMAX"); WEAKMAX=e?atoi(e):0; }
+ FILE*f=fopen(fn,"r"); char b[64]; while(fscanf(f,"%63s",b)==1){int L=strlen(b); int weak=0; if(L&&b[L-1]=='*'){ if(!WEAKMAX) continue; b[--L]=0; weak=1; }
+   if(L<2||L>MAXL||L>N) continue; if(nw>=600000) break; wkW[nw]=weak; W[nw++]=strdup(b);} fclose(f);
  for(int i=0;i<nw;i++) lwn[strlen(W[i])]++;
  for(int L=2;L<=MAXL;L++){ lw[L]=malloc(sizeof(int)*(lwn[L]+1)); nbk[L]=(lwn[L]+63)/64; if(!nbk[L]) nbk[L]=1; for(int i=0;i<L;i++)for(int c=0;c<26;c++) bits[L][i][c]=calloc(nbk[L],8); lwn[L]=0; }
- for(int i=0;i<nw;i++){int L=strlen(W[i]); int k=lwn[L]++; lw[L][k]=i; for(int j=0;j<L;j++) bits[L][j][W[i][j]-'a'][k/64]|=1ULL<<(k%64);}
+ for(int L=2;L<=MAXL;L++) strongb[L]=calloc(nbk[L],8);
+ for(int i=0;i<nw;i++){int L=strlen(W[i]); int k=lwn[L]++; lw[L][k]=i; for(int j=0;j<L;j++) bits[L][j][W[i][j]-'a'][k/64]|=1ULL<<(k%64); if(!wkW[i]) strongb[L][k/64]|=1ULL<<(k%64);}
  for(int L=2;L<=MAXL;L++) for(int i=0;i<L;i++) for(int c=0;c<26;c++){ int n=0; for(int k=0;k<nbk[L];k++) n+=bits[L][i][c][k]!=0; nzk[L][i][c]=malloc(sizeof(unsigned short)*(n+1)); nzn[L][i][c]=0; for(int k=0;k<nbk[L];k++) if(bits[L][i][c][k]) nzk[L][i][c][nzn[L][i][c]++]=(unsigned short)k; } }
 int dom_alloc=0;
 // a slot's starting domain: every word of its table that matches the fixed letters in grid[][]

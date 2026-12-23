@@ -42,7 +42,7 @@ class Pool {
         this._pump();
       }, job.timeoutMs);
       slot.w.postMessage({ cmd: 'run', id: job.id, tool: job.tool, args: job.args, env: job.env || {}, files: job.files || {},
-        dictExtra: job.dictExtra, stream: true });
+        dictExtra: job.dictExtra, budget: !!job.budget, stream: true });
     }
   }
   run(job) {
@@ -274,7 +274,14 @@ class Engine {
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
-  run(job) { return this.pool.run(Object.assign({ tag: this.tag }, job)); }
+  // jobs that read the dictionary (dictExtra) get the weak-word budget when it is on (worker appends xwb.txt, tools see WEAKMAX)
+  run(job) {
+    const j = Object.assign({ tag: this.tag }, job);
+    if (this.weakMax > 0 && j.dictExtra !== undefined && !j.noBudget) { j.budget = true; j.env = Object.assign({ WEAKMAX: this.weakMax }, j.env || {}); }
+    return this.pool.run(j);
+  }
+  // entries of a filled grid that score below the chosen minimum (theme words excepted)
+  weakEntries(g) { return runsOf(g, this.N).filter(e => !this.themeSet.has(e.w) && !this.wordSet.has(e.w)).map(e => ({ w: e.w, r: e.r, c: e.c, d: e.d, score: this.wordScore ? this.wordScore.get(e.w) || 0 : 0 })); }
   halted() { return this.stopFlag || this.abort; }
   // early-stop test: a 0/0 target needs a real fill; other targets ignore clean patterns proven unfillable
   hasClean(maxDead = 0, maxWipe = 0) {
@@ -405,7 +412,7 @@ class Engine {
     const files = Object.assign(this.layoutFiles(L), { 'a.txt': patToSolver(pattern) });
     let dict = 'd.txt', extra = this.dictExtra(L);
     if (score !== this.minScore && this.dictFor) { files['f.txt'] = concatBytes(this.dictFor(score), new TextEncoder().encode('\n' + L.ents.map(e => e.w).join('\n') + '\n')); dict = 'f.txt'; extra = undefined; }
-    const res = await this.run({ tool: 'acsolve', args: ['a.txt', dict, secs, this.nextSeed() % 100000], files, dictExtra: extra, timeoutMs: (secs + 20) * 1000, priority });
+    const res = await this.run({ tool: 'acsolve', args: ['a.txt', dict, secs, this.nextSeed() % 100000], files, dictExtra: extra, noBudget: score !== this.minScore, timeoutMs: (secs + 20) * 1000, priority });
     const lines = res.stdout.split('\n'), r = lines.find(l => l.startsWith('RESULT'));
     if (!r) return { status: 'timeout' };
     if (/solved/.test(r)) { const i = lines.indexOf(r); return { status: 'solved', grid: lines.slice(i + 1, i + 1 + this.N).join('\n') + '\n' }; }
@@ -453,7 +460,14 @@ class Engine {
     if (white < this.minWhite) return false;
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (L.g[r][c] && g[r][c] !== L.g[r][c]) return false;
     const runs = runsOf(g, N);
-    for (const e of runs) if (e.w.length < 3 || !(this.wordSet.has(e.w) || this.themeSet.has(e.w))) return false;
+    let weak = 0;
+    for (const e of runs) {
+      if (e.w.length < 3) return false;
+      if (this.wordSet.has(e.w) || this.themeSet.has(e.w)) continue;
+      const sc = this.wordScore ? this.wordScore.get(e.w) : undefined;   // weaker entry: allowed within the budget
+      if (this.weakMax > 0 && sc !== undefined && sc >= (this.weakFloor || 0) && ++weak <= this.weakMax) continue;
+      return false;
+    }
     // every letter crossed
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) {
       const h = (c > 0 && g[r][c - 1]) || (c < N - 1 && g[r][c + 1]), v = (r > 0 && g[r - 1][c]) || (r < N - 1 && g[r + 1][c]);
@@ -463,7 +477,9 @@ class Engine {
   }
   foundSolution(L, sol) {
     if (this.solution) return;
-    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0 }; this.log(`SOLVED on layout #${L.id}!`); this.stopFlag = true; if (this.onSolved) this.onSolved(this.solution); this.update();
+    const g = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase())), weak = this.weakEntries(g);
+    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak };
+    this.log(`SOLVED on layout #${L.id}!` + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); this.stopFlag = true; if (this.onSolved) this.onSolved(this.solution); this.update();
   }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
