@@ -580,6 +580,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    78%/55+ (L611) best 5 failing; 80%+2 at 50+ best 2 (L611), 3 (L839), 5 (L253); no fill. Conclusion: at 80% the clean check is far too
    weak a signal (fills fail by a wide margin); the only full fills so far were at 74%.
 
+45. **User grids 2026-12-23 + weak budget only in the last two stages.**
+   - Two hand-edited 21×21 grids (89 blacks, 79.8%, every letter crossed, all 22 families): no fill at 55+ (fail at root, both lists),
+     50+, 45+ (proven), 40+ proven/timeout. Propagation wipes 25 → 20 slots at 55+ after the user's edits (8 at 50+); failures spread
+     over the grid (row-19 `?X?` only fits AXE). patac6 120 s × 2 from the first grid: 80%+2 → 7/8 failing, 78% → 5/8 failing.
+   - User: the weak-word budget made layouts look better than they were. Now `engine.budgetOn` (default true) is switched off by
+     `strictStage()` around `layoutStage` and `eliteStage` (wrappers of `layoutStage0` / `eliteStage0`); `run()` adds WEAKMAX/budget only
+     when it is on, so the full fill attempt, the black-square search and fill checks outside the layout stages keep it. Jobs keep the
+     setting they started with. Help text and run log say so. Tests: `web/test/budgetstages.js` (unit), `WK=3 node web/test/layoutchecks.js`
+     (real 45 s stage: 18 dictionary jobs, 0 with the budget), `WK=2 node web/test/budget.js` (fill check still uses it).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

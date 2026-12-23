@@ -329,6 +329,8 @@ class Engine {
     this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0, fillChecks: 0, cleanUnsat: 0, swapRuns: 0, freshRuns: 0 };
     // opts may also give: minScore, dictFor(score) -> Uint8Array word list, wordScore Map, fallbackScores [45, 40], fillCheckSecs, ab (A/B generator test)
     this.fillChecked = new Map(); this.fallbacks = []; this.famStats = {}; this.timeline = []; this.swapTried = new Map(); this.relocTried = new Map();
+    // weak-word budget only in the last two stages: in the layout stages it made layouts look better than they were (user, 2026-12-23)
+    this.budgetOn = true;
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
@@ -336,7 +338,7 @@ class Engine {
   run(job) {
     const j = Object.assign({ tag: this.tag }, job);
     if (this.longMax > 0) j.env = Object.assign({ LONGMAX: this.longMax }, j.env || {});
-    if (this.weakMax > 0 && j.dictExtra !== undefined && !j.noBudget) { j.budget = true; j.env = Object.assign({ WEAKMAX: this.weakMax }, j.env || {}); }
+    if (this.weakMax > 0 && this.budgetOn && j.dictExtra !== undefined && !j.noBudget) { j.budget = true; j.env = Object.assign({ WEAKMAX: this.weakMax }, j.env || {}); }
     return this.pool.run(j);
   }
   // entries of a filled grid that score below the chosen minimum (theme words excepted)
@@ -778,7 +780,11 @@ class Engine {
   // Layout search: keep `gens` generator runs going (fresh or elite-seeded). Snapshots are checked while the generator runs
   // (the newest one whenever the previous check is done); a run ends a few seconds after its first layout with a starting pattern,
   // since later snapshots of a run get starting patterns less often (user exports: 50% for the first, 16-18% for the last).
-  async layoutStage({ minutes, runSecs = 15, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search', stopAt = null, graceSecs = 3 }) {
+  // the layout stages judge layouts with strong words only (no weak-word budget); jobs started here keep that setting
+  async layoutStage(opts) { return this.strictStage(() => this.layoutStage0(opts)); }
+  async eliteStage(opts) { return this.strictStage(() => this.eliteStage0(opts)); }
+  async strictStage(fn) { const prev = this.budgetOn; this.budgetOn = false; try { return await fn(); } finally { this.budgetOn = prev; } }
+  async layoutStage0({ minutes, runSecs = 15, elite = null, probe = true, probeCfg = { startSecs: 2, annealSecs: 8 }, label = 'Layout search', stopAt = null, graceSecs = 3 }) {
     const until = Date.now() + minutes * 60000, pending = new Set(); let k = 0;
     const gens = Math.max(1, Math.floor(this.pool.n / 2));
     const startRun = () => {
@@ -844,7 +850,7 @@ class Engine {
 
   // Elite refinement: restart the generator from the best layouts of the most promising families. Which family gets the next
   // restart is chosen by its track record (upper confidence bound): variants with starting patterns and new family bests earn reward.
-  async eliteStage({ minutes, topK = 2, runSecs = 15, stopAt = null }) {
+  async eliteStage0({ minutes, topK = 2, runSecs = 15, stopAt = null }) {
     if (stopAt && this.hasClean(stopAt.dead, stopAt.wipe)) { const m = stopAt.dead <= 0 && stopAt.wipe <= 0 ? 'a complete fill already exists' : `a pattern with at most ${stopAt.dead} dead squares and ${stopAt.wipe} failing slots already exists`; this.log(`Refine best families: skipped, ${m}.`); return { skipped: m }; }
     const cands = () => { const fams = new Set(), out = [];
       for (const L of this.ranked()) { if (fams.has(L.family) || this.overLong(L) || !(L.probe && L.probe.cost < 999) && !L.patterns.length) continue; fams.add(L.family); out.push(L); if (out.length >= Math.max(3 * topK, 6)) break; }

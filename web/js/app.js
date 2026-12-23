@@ -471,7 +471,7 @@ async function run() {
   engine.longMax = Math.max(0, Math.min(c.N, Math.round(+val('longmax') || 0)));
   engine.fillExtra = Math.max(0, Math.min(10, Math.round(+val('fill-xb') || 0)));
   if (engine.longMax) log(`Longest fill word: ${engine.longMax} letters. Layouts that force a longer one are skipped, and longer fill slots count as failing.`);
-  if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed (${wk.n.toLocaleString()} such words).`);
+  if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed in the full fill attempt and black-square search (${wk.n.toLocaleString()} such words); the layout stages use strong words only.`);
   // the "room for crossing words / avoid one-square gaps" generator setting did not raise fill chances (user A/B export), so it is off;
   // the 45+/40+ fallback fill is replaced by the weaker-entries budget
   engine.genWeights = { GPW: 0, RMW: 0 }; engine.ab = false; engine.fallbackScores = [];

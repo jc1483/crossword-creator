@@ -23,9 +23,14 @@ eng.longMax = +(process.env.LM || 12);
 (async () => {
   // layout stage with the new checks (line check, word-aware line check in exact4, no structure check)
   eng.seed = 7; const t1 = Date.now();
+  // weak-word budget on: no layout-stage job may carry it (it is for the last two stages only)
+  if (process.env.WK) { eng.weakMax = +process.env.WK; const orig = pool.run.bind(pool); eng.budgetJobs = 0; eng.dictJobs = 0;
+    pool.run = j => { if (j.dictExtra !== undefined) eng.dictJobs++; if (j.budget) eng.budgetJobs++; return orig(j); }; }
   await eng.layoutStage({ minutes: +(process.env.MIN || 1.5), runSecs: 15 });
   const reasons = {}; for (const r of eng.rejected) { const k = r.reason.replace(/:.*/, '').replace(/\d+\+ letters \(limit \d+\)/, 'N+ letters'); reasons[k] = (reasons[k] || 0) + 1; }
   console.log('stats', JSON.stringify({ evaluated: eng.stats.evaluated, passing: eng.stats.passing, withStart: eng.stats.withStart, probed: eng.stats.probed, lineWords: eng.stats.lineWords, forcedLong: eng.stats.forcedLong, forcedImpossible: eng.stats.forcedImpossible }));
   console.log('rejected', JSON.stringify(reasons), 'best', eng.ranked()[0] && eng.ranked()[0].best ? `${eng.ranked()[0].best.dead} dead ${eng.ranked()[0].best.wipe} failing` : '-', 'secs', ((Date.now() - t1) / 1000).toFixed(0));
+  if (process.env.WK) { console.log(`budget check: ${eng.dictJobs} dictionary jobs in the layout stage, ${eng.budgetJobs} with the weak-word budget`);
+    if (!eng.dictJobs || eng.budgetJobs) { console.error('FAIL: layout-stage jobs must not use the weak-word budget'); pool.stop(); process.exit(1); } }
   pool.stop(); process.exit(0);
 })();
