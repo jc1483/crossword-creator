@@ -89,6 +89,61 @@ if abruns or taruns:
     print('\nA/B balance between tests that ran in the same session:')
     if abruns: _xtab(abruns, 'arm', 'rc', 'steer', 'recomb'); _xtab(abruns, 'arm', 'ta', 'steer', 'alts')
     if taruns: _xtab(taruns, 'arm', 'rc', 'alts', 'recomb'); _xtab(taruns, 'arm', 'bp', 'alts', 'steer')
+# ---- paired factorial experiments (exports after 2026-12-23 15:00): trials in blocks that share a start pattern and seed.
+# For each setting: pairs inside a block that differ only in that setting. Outcomes: fill, reached a clean grid, lower final cost.
+# b = pairs where on did better, c = off better (ties dropped). Always-valid p: Beta(1,1)-mixture sequential test (max over time);
+# mid-p: exact McNemar mid-p; P(on better) = P(share > 1/2 | Beta(b+1, c+1)).
+import math
+def _lg(x): return math.lgamma(x)
+def _logmix(b, c): return _lg(b + 1) + _lg(c + 1) - _lg(b + c + 2) + (b + c) * math.log(2)
+def _pbetter(b, c):
+    n = b + c + 1; return min(1.0, sum(math.exp(_lg(n + 1) - _lg(k + 1) - _lg(n - k + 1) - n * math.log(2)) for k in range(b + 1)))
+def _midp(b, c):
+    n = b + c
+    if n == 0: return 1.0
+    k = min(b, c); pmf = lambda i: math.exp(_lg(n + 1) - _lg(i + 1) - _lg(n - i + 1) - n * math.log(2))
+    return min(1.0, 2 * (sum(pmf(i) for i in range(k)) + 0.5 * pmf(k)))
+trials = [dict(x, _f=fi) for fi, f in enumerate(sys.argv[1:]) for x in (json.load(open(f))['results'].get('trials') or [])]
+if trials:
+    names = {'bp': 'estimate steering', 'ta': 'theme alternates', 'rc': 'recombination'}
+    blocks = collections.defaultdict(list)
+    for x in trials: blocks[(x['_f'], x['block'])].append(x)
+    print(f"\npaired experiments: {len(trials)} trials in {len(blocks)} blocks, {sum(x['solved'] for x in trials)} fills, "
+          f"{sum(x['secs'] for x in trials) / 60:.0f} run-minutes")
+    reached = lambda x: bool(x['solved'] or (x.get('clean') and sum(x['clean']) > 0))
+    cost = lambda x: 1e9 if x.get('cost') is None else x['cost']
+    for F in ('bp', 'ta', 'rc'):
+        pairs = []
+        for runs in blocks.values():
+            if F not in runs[0]['exp']: continue
+            others = [e for e in runs[0]['exp'] if e != F]; g = collections.defaultdict(lambda: [None, None])
+            for x in runs: g[tuple(x['f'].get(o) for o in others)][1 if x['f'].get(F) else 0] = x
+            pairs += [v for v in g.values() if v[0] and v[1]]
+        if not pairs: continue
+        pairs.sort(key=lambda p: max(p[0]['t'], p[1]['t']))
+        print(f"  {names[F]}: {len(pairs)} pairs ({len({(p[0]['_f'], p[0]['block']) for p in pairs})} blocks)")
+        for label, fn in (('fill', lambda on, off: on['solved'] - off['solved']),
+                          ('reached a clean grid', lambda on, off: reached(on) - reached(off)),
+                          ('lower final cost', lambda on, off: (cost(off) > cost(on)) - (cost(off) < cost(on)))):
+            b = c = 0; mx = 0.0
+            for off, on in pairs:
+                v = fn(on, off)
+                if v > 0: b += 1
+                elif v < 0: c += 1
+                else: continue
+                mx = max(mx, _logmix(b, c))
+            print(f"    {label:22s} on better {b:4d}, off better {c:4d}; P(on better) {_pbetter(b, c):.2f}; mid-p {_midp(b, c):.3f}; always-valid p {min(1, math.exp(-mx)):.3f}")
+        d = [cost(off) - cost(on) for off, on in pairs if off.get('cost') is not None and on.get('cost') is not None]
+        if d: print(f"    mean cost difference (off - on, both with a result): {sum(d) / len(d):+.2f} over {len(d)} pairs")
+    # factorial cells: fill rate and mean cost per combination of the settings varied in search blocks
+    cells = collections.defaultdict(lambda: [0, 0, 0.0, 0])
+    for x in trials:
+        if not x['exp'] or x['exp'] == ['rc']: continue
+        k = tuple((e, x['f'].get(e)) for e in sorted(x['exp'])); cl = cells[k]; cl[0] += 1; cl[1] += x['solved']
+        if x.get('cost') is not None: cl[2] += x['cost']; cl[3] += 1
+    if cells:
+        print('  factorial cells (runs / fills / mean cost):')
+        for k, v in sorted(cells.items()): print(f"    {', '.join(f'{names[e]} {'on' if a else 'off'}' for e, a in k)}: {v[0]} / {v[1]} / {v[2] / max(1, v[3]):.2f}")
 ms = [(fi, x) for fi, f in enumerate(sys.argv[1:]) for x in (json.load(open(f))['results'].get('moreSolutions') or [])]
 if ms: print(f"\nmore complete fills after the first (A/B runs keep going): {len(ms)}, on layouts {sorted({x['layout'] for _, x in ms})}")
 if taruns:

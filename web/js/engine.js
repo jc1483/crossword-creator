@@ -94,6 +94,18 @@ function parseGroups(text) {            // one group per line: "preferred alt1 a
 }
 const groupsFileText = gs => gs.map(g => (g.required ? 'must ' : 'low ') + g.words.join(' ')).join('\n') + '\n';
 
+// ---------------------------------------------------------------- experiment statistics
+function lgam(x) {   // log Gamma (Lanczos, g = 7)
+  const g = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (x < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - lgam(1 - x);
+  x -= 1; let a = g[0]; const t = x + 7.5; for (let i = 1; i < 9; i++) a += g[i] / (x + i);
+  return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
+}
+// log likelihood ratio of a Beta(1,1) mixture against p = 1/2 for b of b+c discordant pairs (mixture sequential test)
+function logMix(b, c) { return lgam(b + 1) + lgam(c + 1) - lgam(b + c + 2) + (b + c) * Math.LN2; }
+// P(p > 1/2) for p ~ Beta(b+1, c+1), = P(Binomial(b+c+1, 1/2) <= b)
+function probShareAbove(b, c) { const n = b + c + 1; let s = 0; for (let k = 0; k <= b; k++) s += Math.exp(lgam(n + 1) - lgam(k + 1) - lgam(n - k + 1) - n * Math.LN2); return Math.min(1, s); }
+
 // ---------------------------------------------------------------- common word forms
 // Plural / singular, past tense, -ing, -y and -er forms of a word, kept only if they are real English words (ENABLE list).
 // For a compound like BLUESTRIPES only the last word changes (STRIPES -> STRIPED), and both parts must be English words.
@@ -339,6 +351,7 @@ class Engine {
     this.rcMode = this.rcMode || 'off'; this.rcRuns = this.rcRuns || []; this.rcCount = 0;
     // theme alternates in the fill (idea 4): taMode off | on | ab; each last-stage black-square run recorded in taRuns
     this.taMode = this.taMode || 'off'; this.taRuns = this.taRuns || []; this.taCount = 0;
+    this.trials = this.trials || []; this.blockSeq = this.blockSeq || 0;   // experiment trials (see anneal / expSummary)
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
@@ -443,49 +456,101 @@ class Engine {
   }
 
   // --- one black-square annealing run (patac6) from a start pattern; registers the result
+  // ---- last-stage experiments ("A/B test" settings): a full factorial design run in blocks with common random numbers.
+  // Every setting in A/B mode is crossed with every other one, so each run informs every test (Fisher's factorial design). A block
+  // runs all combinations at the same time, from the same start pattern, with the same random seed: the runs differ only in the
+  // settings under test, and the paired differences carry far less noise than comparisons of unrelated runs (common random numbers).
+  // Each run is one trial in engine.trials; expSummary() gives paired, always-valid results.
+  expFactors(L) {   // settings varied inside a search block (recombination is varied per recombination job, see recombineJob)
+    const f = [];
+    if (this.bpMode === 'ab') f.push('bp');
+    if (this.taMode === 'ab' && this.themeAlt(L)) f.push('ta');
+    return f;
+  }
+  expBlockSize(L) { return this.inFill ? 1 << this.expFactors(L).length : 1; }   // parallel runs one search job becomes
+
   async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal', meta = null) {
+    const fac = this.inFill && extraEnv.FLIP === undefined && !(meta && meta.arms) ? this.expFactors(L) : [];
+    if (!fac.length) return this.anneal1(L, start, secs, priority, temp, extraEnv, source, meta);
+    const block = ++this.blockSeq, seed = this.nextSeed(), metas = [];
+    for (let m = 0; m < (1 << fac.length); m++) { const arms = {}; fac.forEach((f, i) => { arms[f] = (m >> i) & 1; }); metas.push({ arms, seed, block, exp: fac }); }
+    const recs = await Promise.all(metas.map(m => this.anneal1(L, start, secs, priority, temp, extraEnv, source, m)));
+    if (meta) meta.solved = metas.some(m => m.solved);
+    return recs.filter(Boolean).sort((x, y) => costOf(x) - costOf(y))[0] || null;
+  }
+  // one patac6 run; meta.arms fixes the settings under test, meta.seed / meta.block / meta.exp mark it as a trial of a block
+  async anneal1(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal', meta = null) {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
     if (this.slack) extraEnv = Object.assign({ TBSOFT: this.TB }, extraEnv);
-    // last stage: steer by the estimated fill count (flip mode excluded: it has its own score); A/B alternates per run
-    let arm = null;
-    if (this.inFill && this.bpMode !== 'off' && extraEnv.FLIP === undefined) {
-      arm = this.bpMode === 'on' ? 1 : (Math.random() < 0.5 ? 1 : 0);   // independent coin per run (not a shared counter)
-      if (arm) extraEnv = Object.assign({ BPW: 1, BPREF: this.bpRef }, extraEnv);
-    }
-    // last stage: theme alternates in the fill (idea 4); A/B alternates per run
-    let tarm = null, ta = null, dx = this.dictExtra(L);
-    if (this.inFill && this.taMode !== 'off' && extraEnv.FLIP === undefined && (ta = this.themeAlt(L))) {
-      tarm = this.taMode === 'on' ? 1 : (Math.random() < 0.5 ? 1 : 0);
-      if (tarm) { files['ta.txt'] = ta.text; extraEnv = Object.assign({ THEMEALT: 'ta.txt' }, extraEnv); dx = [dx, ...ta.words.filter(w => !this.wordSet.has(w))].filter(Boolean).join('\n'); }
-      else ta = null;
-    }
+    const arms = (meta && meta.arms) || {}, live = this.inFill && extraEnv.FLIP === undefined;
+    // steering by the estimated fill count (flip mode excluded: it has its own score)
+    const bp = arms.bp !== undefined ? arms.bp : (live && this.bpMode === 'on' ? 1 : 0);
+    if (bp) extraEnv = Object.assign({ BPW: 1, BPREF: this.bpRef }, extraEnv);
+    // theme alternates in the fill (idea 4)
+    let ta = null, dx = this.dictExtra(L);
+    const taOn = arms.ta !== undefined ? arms.ta : (live && this.taMode === 'on' ? 1 : 0);
+    if (taOn && (ta = this.themeAlt(L))) { files['ta.txt'] = ta.text; extraEnv = Object.assign({ THEMEALT: 'ta.txt' }, extraEnv); dx = [dx, ...ta.words.filter(w => !this.wordSet.has(w))].filter(Boolean).join('\n'); }
     const t0 = Date.now(), prev = L.best ? costOf(L.best) : null;
-    const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.tb, 1000000000, 1, this.nextSeed(), temp, 's.txt'],
+    const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.tb, 1000000000, 1, (meta && meta.seed) || this.nextSeed(), temp, 's.txt'],
       env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: dx, timeoutMs: (secs + 60) * 1000, priority });
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
     const si = lines.findIndex(l => l.startsWith('SOLVED'));
-    if (meta) { meta.solved = si >= 0; meta.bp = arm; meta.ta = tarm; }   // arms of the other A/B tests, recorded with each run
+    if (meta) meta.solved = si >= 0;
     if (si >= 0) {
       const sol = parsePattern(lines.slice(si + 1, si + 1 + this.N), this.N);
       if (sol && this.verifySolution(L, sol, ta)) { this.foundSolution(L, sol); }
     }
     const cc = lines.find(l => l.startsWith('CLEANCHECK')); if (cc) this.stats.cleanUnsat += +(cc.split(' ')[4] || 0);
-    if (arm !== null) {   // one A/B record per run: arm, how long, whether it filled, its clean-grid fill checks
-      const c = cc ? cc.split(' ') : [];
-      if (this.abRuns.length < 200000) this.abRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, source, arm, secs: Math.round((Date.now() - t0) / 100) / 10,
-        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null, ta: tarm, rc: meta && meta.rc !== undefined ? meta.rc : null });
-      this.stats.abRuns = (this.stats.abRuns || 0) + 1; if (si >= 0) this.stats['abFills' + arm] = (this.stats['abFills' + arm] || 0) + 1;
-    }
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
     const pat = bi < 0 ? null : parsePattern(lines.slice(bi + 1), this.N);
     const rec = pat ? await this.registerPattern(L, pat, source) : null;
-    if (tarm !== null) {   // theme-alternates A/B record (cost is scored without alternates)
-      if (this.taRuns.length < 200000) this.taRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, source, arm: tarm, secs: Math.round((Date.now() - t0) / 100) / 10,
-        solved: si >= 0, cost: rec ? costOf(rec) : null, prev, bp: arm, rc: meta && meta.rc !== undefined ? meta.rc : null });
-      this.stats.taRuns = (this.stats.taRuns || 0) + 1; if (si >= 0) this.stats['taFills' + tarm] = (this.stats['taFills' + tarm] || 0) + 1;
+    if (meta && meta.block) {   // one trial: settings, outcome (fill, clean grids reached, result cost scored without alternates)
+      const c = cc ? cc.split(' ') : [];
+      this.addTrial({ t: t0 - this.t0, block: meta.block, exp: meta.exp || [], layout: L.id, family: L.family, kind: source,
+        f: { bp, ta: ta ? 1 : 0, rc: arms.rc !== undefined ? arms.rc : null }, secs: Math.round((Date.now() - t0) / 100) / 10,
+        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null, cost: rec ? costOf(rec) : null, prev });
     }
     return rec;
+  }
+  addTrial(x) { if (this.trials.length < 300000) this.trials.push(x); this.stats.trials = (this.stats.trials || 0) + 1; }
+
+  // paired results of the experiments: for each setting, pairs of runs in the same block that differ only in that setting.
+  // Three outcomes per pair: complete fill, reached a clean grid (a fill check ran or it filled), lower result cost. Only pairs whose
+  // two runs differ in an outcome count (b = on better, c = off better). Always-valid p (Johari et al.'s mixture sequential test,
+  // Beta(1,1) mixture on the share of b among discordant pairs, maximum of the likelihood ratio over time) stays valid however
+  // often the results are looked at; "chance on is better" = P(share > 1/2 | data) under a uniform prior.
+  expSummary() {
+    const names = { bp: 'estimate steering', ta: 'theme alternates', rc: 'recombination' }, out = [];
+    const blocks = new Map(); for (const x of this.trials) { if (!blocks.has(x.block)) blocks.set(x.block, []); blocks.get(x.block).push(x); }
+    for (const F of ['bp', 'ta', 'rc']) {
+      const pairs = [];
+      for (const runs of blocks.values()) {
+        if (!runs[0].exp.includes(F)) continue;
+        const others = runs[0].exp.filter(e => e !== F), groups = new Map();
+        for (const x of runs) { const k = others.map(o => x.f[o]).join(','); if (!groups.has(k)) groups.set(k, [null, null]); groups.get(k)[x.f[F] ? 1 : 0] = x; }
+        for (const [off, on] of groups.values()) if (off && on) pairs.push([off, on]);
+      }
+      if (!pairs.length) continue;
+      pairs.sort((p, q) => Math.max(p[0].t, p[1].t) - Math.max(q[0].t, q[1].t));
+      const reached = x => x.solved || (x.clean && x.clean[0] + x.clean[1] + x.clean[2] > 0);
+      const cost = x => x.cost === null || x.cost === undefined ? 1e9 : x.cost;
+      const metric = (better) => {   // better(on, off) -> 1 on better, -1 off better, 0 tie
+        let b = 0, c = 0, maxL = 0;
+        for (const [off, on] of pairs) { const v = better(on, off); if (v > 0) b++; else if (v < 0) c++; else continue; maxL = Math.max(maxL, logMix(b, c)); }
+        return { b, c, p: Math.min(1, Math.exp(-maxL)), pBetter: probShareAbove(b, c) };
+      };
+      out.push({ factor: F, name: names[F], pairs: pairs.length,
+        fill: metric((on, off) => on.solved - off.solved),
+        clean: metric((on, off) => reached(on) - reached(off)),
+        cost: metric((on, off) => Math.sign(cost(off) - cost(on))) });
+    }
+    return out;
+  }
+  logExperiments() {
+    const pc = v => `${Math.round(100 * v)}%`;
+    for (const e of this.expSummary()) this.log(`Experiment, ${e.name}: ${e.pairs} paired runs. Fills: on ahead in ${e.fill.b} pairs, off ahead in ${e.fill.c} (chance on is better ${pc(e.fill.pBetter)}, p ${e.fill.p.toFixed(3)}). ` +
+      `Reaching a clean grid: ${e.clean.b} vs ${e.clean.c} (${pc(e.clean.pBetter)}, p ${e.clean.p.toFixed(3)}). Lower final cost: ${e.cost.b} vs ${e.cost.c} (${pc(e.cost.pBetter)}, p ${e.cost.p.toFixed(3)}).`);
   }
 
   // ---- theme alternates in the fill (idea 4): a theme entry with a same-length word from its own family may change to that word
@@ -653,12 +718,15 @@ class Engine {
     for (const p of [...L.patterns].sort((a, b) => costOf(a) - costOf(b) || b.white - a.white)) if (p.pattern && !seen.has(p.pattern)) { seen.add(p.pattern); out.push(p); }
     return out;
   }
-  async recombine(L, secs = 30, meta = null) {
+  pickParent(L) {   // tournament of two among the layout's six best distinct patterns
+    const top = this.uniquePatterns(L).slice(0, 6); if (top.length < 2) return top[0] || null;
+    const i = Math.floor(Math.random() * top.length); let j = Math.floor(Math.random() * (top.length - 1)); if (j >= i) j++;
+    return top[Math.min(i, j)];
+  }
+  async recombine(L, secs = 30, meta = null, parent = null) {
     const N = this.N, pats = this.uniquePatterns(L); if (pats.length < 2) return null;
     const grid = p => p.pattern.trim().split('\n').map(r => r.trim().split(/\s+/).map(t => t === '.' ? '#' : t));
-    const top = pats.slice(0, 6), i = Math.floor(Math.random() * top.length);
-    let j = Math.floor(Math.random() * (top.length - 1)); if (j >= i) j++;
-    const a = top[Math.min(i, j)], A = grid(a);
+    const top = pats.slice(0, 6), a = parent || this.pickParent(L), A = grid(a);
     const diff = p => { const P = grid(p); let n = 0; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (P[r][c] !== A[r][c]) n++; return n; };
     const cand = pats.slice(0, 10).filter(p => p !== a && diff(p) >= 12), pool2 = cand.length ? cand : top.filter(p => p !== a);
     const b = pool2[Math.floor(Math.random() * pool2.length)], B = grid(b);
@@ -685,28 +753,30 @@ class Engine {
     if (si >= 0) { if (meta) meta.solved = true; const sol = parsePattern(lines.slice(si + 1, si + 1 + N), N); if (sol && this.verifySolution(L, sol)) this.foundSolution(L, sol); }
     let k = -1; lines.forEach((l, x) => { if (l.startsWith('IMPROVED')) k = x; });
     if (meta) meta.op = op;
-    if (k < 0) { this.stats.recombNoChild = (this.stats.recombNoChild || 0) + 1; return null; }
-    const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N); if (!pat) return null;
-    const left = Math.max(10, secs - (Date.now() - t0) / 1000), m2 = { rc: meta ? meta.rc : undefined };
+    const pat = k < 0 ? null : parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N);
+    if (!pat) {   // no child: in an experiment this still counts as a (failed) crossover trial
+      this.stats.recombNoChild = (this.stats.recombNoChild || 0) + 1;
+      if (meta && meta.block) this.addTrial({ t: t0 - this.t0, block: meta.block, exp: meta.exp || [], layout: L.id, family: L.family, kind: 'recombine',
+        f: { bp: meta.arms.bp || 0, ta: meta.arms.ta || 0, rc: 1 }, secs: Math.round((Date.now() - t0) / 100) / 10, solved: si >= 0, clean: null, cost: null, prev: L.best ? costOf(L.best) : null, noChild: true });
+      return null;
+    }
+    const left = Math.max(10, secs - (Date.now() - t0) / 1000);
+    const m2 = meta && meta.block ? { arms: meta.arms, seed: meta.seed, block: meta.block, exp: meta.exp } : {};
     const rec = await this.anneal(L, pat, left, 2, 3.0, {}, 'recombine', m2);
-    if (meta) { if (m2.solved) meta.solved = true; meta.bp = m2.bp; meta.ta = m2.ta; }
+    if (meta && m2.solved) meta.solved = true;
     return rec;
   }
-  // one recombination job in the last stage: in A/B mode alternate a crossover with a plain run of the same length from one of
-  // the layout's best patterns (the control), and record both in rcRuns
+  // one recombination job in the last stage. In A/B mode it is a block of two runs started together with the same seed: a crossover
+  // of parent A with another pattern, and a plain run from parent A itself (the control). Settings varied inside search blocks
+  // (steering, theme alternates) get one coin per block here, shared by both runs.
   async recombineJob(L, secs) {
-    const arm = this.rcMode === 'ab' ? (Math.random() < 0.5 ? 1 : 0) : 1, t0 = Date.now(), prev = L.best ? costOf(L.best) : null, meta = {};
-    let rec;
-    meta.rc = this.rcMode === 'ab' ? arm : null;
-    if (arm) rec = await this.recombine(L, secs, meta);
-    else {
-      const top = this.uniquePatterns(L).slice(0, 6), x = top[Math.floor(Math.random() * top.length)], y = top[Math.floor(Math.random() * top.length)];
-      rec = await this.anneal(L, (costOf(x) <= costOf(y) ? x : y).pattern, secs, 2, 3.0, {}, 'rc-control', meta);
-    }
-    if (this.rcMode === 'ab' && this.rcRuns.length < 200000) this.rcRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, arm, op: meta.op || null,
-      secs: Math.round((Date.now() - t0) / 100) / 10, solved: !!meta.solved, cost: rec ? costOf(rec) : null, prev,
-      bp: meta.bp !== undefined ? meta.bp : null, ta: meta.ta !== undefined ? meta.ta : null });
-    return rec;
+    if (this.rcMode !== 'ab') return this.recombine(L, secs);
+    const a = this.pickParent(L); if (!a) return null;
+    const arms = {}; for (const f of this.expFactors(L)) arms[f] = Math.random() < 0.5 ? 1 : 0;
+    const block = ++this.blockSeq, seed = this.nextSeed();
+    const mR = { arms: Object.assign({ rc: 1 }, arms), seed, block, exp: ['rc'] }, mC = { arms: Object.assign({ rc: 0 }, arms), seed, block, exp: ['rc'] };
+    const recs = await Promise.all([this.recombine(L, secs, mR, a), this.anneal(L, a.pattern, secs, 2, 3.0, {}, 'rc-control', mC)]);
+    return recs.filter(Boolean).sort((x, y) => costOf(x) - costOf(y))[0] || null;
   }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
@@ -1043,11 +1113,11 @@ class Engine {
     this.slack = Math.max(0, this.fillExtra || 0);
     if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
     if (this.bpMode !== 'off') this.log(this.bpMode === 'on' ? `Black-square search: steering by the estimated fill count.`
-      : `Black-square search: A/B test of steering by the estimated fill count (alternate runs); the search keeps going after a fill to collect more trials.`);
+      : `Black-square search: A/B test of steering by the estimated fill count (paired runs from the same start and seed); the search keeps going after a fill to collect more trials.`);
     if (this.rcMode !== 'off') this.log(this.rcMode === 'on' ? `Black-square search: recombining near-miss patterns (a quarter of the runs).`
-      : `Black-square search: A/B test of recombining near-miss patterns (alternating with plain runs from the best patterns); the search keeps going after a fill to collect more trials.`);
+      : `Black-square search: A/B test of recombining near-miss patterns (each crossover paired with a plain run from the same parent); the search keeps going after a fill to collect more trials.`);
     if (this.taMode !== 'off') this.log(this.taMode === 'on' ? `Black-square search: theme entries may change to a same-length word from their family during the fill.`
-      : `Black-square search: A/B test of theme alternates in the fill (alternate runs); the search keeps going after a fill to collect more trials.`);
+      : `Black-square search: A/B test of theme alternates in the fill (paired runs from the same start and seed); the search keeps going after a fill to collect more trials.`);
     this.inFill = true;
     try { return await this.fillStage0(opts); } finally { this.slack = 0; this.inFill = false; }
   }
@@ -1060,7 +1130,7 @@ class Engine {
     const usable = () => this.ranked().filter(L => !this.overLong(L) && (L.patterns.length || (L.probe && L.probe.cost < 999)));
     if (!usable().length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
     this.log(`Black-square search: ${minutes} min, ${this.pool.n} parallel runs; fresh starts on the top ${topK * 3} layouts, deeper work on the top ${topK}`);
-    const pending = new Set(), famState = new Map(), staleMs = staleMin * 60000;
+    const pending = new Map(), famState = new Map(), staleMs = staleMin * 60000;
     const famBest = new Map();   // family -> lowest cost of any of its layouts (refreshed each pick)
     const perFamily = () => {
       famBest.clear(); for (const L of this.layouts) if (L.best) { const c = costOf(L.best); if (!famBest.has(L.family) || c < famBest.get(L.family)) famBest.set(L.family, c); }
@@ -1085,17 +1155,17 @@ class Engine {
       const all = perFamily(), core = all.slice(0, topK), wide = all.slice(0, topK * 3);
       const secs = Math.max(10, Math.min(restartSecs, (until - Date.now()) / 1000));
       const kinds = [repair && 'window', flip && 'flip', swap && 'swap', relocate && 'relocate'].filter(Boolean);
-      const roll = Math.random(); let p;
+      const roll = Math.random(); let p, w = 1;   // w: parallel runs this job takes (experiment blocks run several)
       const coreFail = core.filter(L => L.best && (L.best.wipe > 0 || (L.hotPat && repair)));
       // recombination on: a quarter of the runs, taken proportionally from the other kinds
       const rc = this.rcMode !== 'off', rcShare = rc ? 0.25 : 0, sc = 1 - rcShare, fS = freshShare * sc, rS = repairShare * sc;
       const rcCands = rc ? all.slice(0, topK * 3).filter(L => this.uniquePatterns(L).length >= 2) : [];
       if (rc && roll >= 1 - rcShare && rcCands.length) {
         const L = rcCands[Math.floor(rcCands.length * Math.random() * Math.random())];
-        p = this.recombineJob(L, Math.min(secs, 30));
+        p = this.recombineJob(L, Math.min(secs, 30)); w = this.rcMode === 'ab' ? 2 : 1;
       } else if (roll < fS || !core.some(L => L.patterns.length)) {
         const L = wide[Math.floor(wide.length * Math.random() * Math.random())];
-        p = this.freshStart(L, secs);
+        p = this.freshStart(L, secs); w = this.expBlockSize(L);
       } else if (roll < fS + rS && kinds.length && coreFail.length) {
         const L = coreFail[Math.floor(Math.random() * coreFail.length)], kind = kinds[Math.floor(Math.random() * kinds.length)];
         const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repair can aim at its hot slots
@@ -1105,15 +1175,19 @@ class Engine {
         const withPats = core.filter(L => L.patterns.length), L = withPats[Math.floor(Math.random() * withPats.length)];
         const pats = [...L.patterns].sort((a, b) => costOf(a) - costOf(b));
         const pick = Math.random() < 0.5 ? pats[0] : pats[Math.floor(Math.random() * pats.length)];
-        p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0, {}, 'anneal');
+        p = this.anneal(L, pick.pattern, secs, 2, Math.random() < 0.25 ? 6.0 : 3.0, {}, 'anneal'); w = this.expBlockSize(L);
       }
-      p = Promise.resolve(p).then(() => this.update()); pending.add(p); p.then(() => pending.delete(p));
+      p = Promise.resolve(p).then(() => this.update()); pending.set(p, w); p.then(() => pending.delete(p));
     };
+    const load = () => { let n = 0; for (const v of pending.values()) n += v; return n; };
+    let nextLog = Date.now() + 10 * 60000;
     while (!this.stopFlag && Date.now() < until - 5000) {
-      while (pending.size < this.pool.n && Date.now() < until - 5000 && !this.stopFlag) one();
-      await Promise.race([...pending, new Promise(r => setTimeout(r, 1000))]);
+      while (load() < this.pool.n && Date.now() < until - 5000 && !this.stopFlag) one();
+      await Promise.race([...pending.keys(), new Promise(r => setTimeout(r, 1000))]);
+      if (this.trials.length && Date.now() > nextLog) { nextLog = Date.now() + 10 * 60000; this.logExperiments(); }
     }
-    await Promise.all(pending);
+    await Promise.all([...pending.keys()]);
+    if (this.trials.length) this.logExperiments();
   }
 
   // ---- a layout pasted by the user: theme letters g (null = empty) and an optional black-square pattern
@@ -1150,7 +1224,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, rcMode: this.rcMode, taRuns: this.taRuns, taMode: this.taMode };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, rcMode: this.rcMode, taRuns: this.taRuns, taMode: this.taMode, trials: this.trials, experiments: this.expSummary() };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
@@ -1178,7 +1252,7 @@ class Engine {
 
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, moreSolutions: this.moreSolutions || [], focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, elapsedMs: Date.now() - this.t0,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, moreSolutions: this.moreSolutions || [], focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, trials: this.trials, blockSeq: this.blockSeq, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
         score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
@@ -1207,6 +1281,7 @@ class Engine {
     if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
     if (Array.isArray(j.rcRuns)) this.rcRuns = j.rcRuns;
     if (Array.isArray(j.taRuns)) this.taRuns = j.taRuns;
+    if (Array.isArray(j.trials)) { this.trials = j.trials; this.blockSeq = Math.max(j.blockSeq || 0, ...j.trials.map(x => x.block || 0), 0); }
     if (j.rejected) this.rejected = j.rejected;
     if (j.events) this.events = j.events;
     if (j.stats) Object.assign(this.stats, j.stats);
@@ -1218,4 +1293,4 @@ class Engine {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { LAY_SCALE, hashStr, linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };
+if (typeof module !== 'undefined') module.exports = { lgam, logMix, probShareAbove, LAY_SCALE, hashStr, linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

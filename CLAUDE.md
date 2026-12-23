@@ -733,6 +733,25 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    `bench/analyze_export.py` prints an "A/B balance" table (runs/fills per arm pair; older exports: recombination arm from the run source).
    Test: all three A/B on, `STAGE=2 fillcheck.js`: records carry every arm.
 
+58. **Paired factorial experiments (2026-12-23, user asked for the most efficient multivariate testing).** Research basis: full factorial
+   designs estimate every factor (and interactions) from the same runs (Fisher); common random numbers / paired seeds cut variance when
+   outcomes correlate (efficiency ~1/(1−ρ); McNemar uses discordant pairs only); equal 50/50 allocation maximises power (bandits trade
+   power for reward); sensitive proxy metrics for a rare north-star outcome; always-valid sequential p-values (Johari, Pekelis & Walsh,
+   mixture SPRT) allow continuous monitoring.
+   - Engine: `anneal()` in the last stage (not flip) with any setting in A/B mode becomes a **block**: all 2^m combinations of the varied
+     settings (`expFactors(L)`: bp; ta if the layout has alternates) run at once from the same start pattern with the same patac6 seed
+     (`anneal1` = one run; `meta.arms/seed/block/exp`). Recombination A/B (`recombineJob`): block of two runs with one seed, crossover of
+     parent A (`pickParent`) vs a plain run from parent A; bp/ta get one coin per block (not compared inside rc blocks). Failed crossovers
+     (no child) are recorded as trials (`noChild`). fillStage0 counts a block's parallel runs against the worker count (`expBlockSize`,
+     pending is a Map of job → runs). Each run → `engine.trials` {t, block, exp, layout, family, kind, f:{bp,ta,rc}, secs, solved, clean,
+     cost, prev} (session + export; old abRuns/taRuns/rcRuns no longer written). `expSummary()`: per setting, pairs inside blocks that differ
+     only in that setting; outcomes fill / reached a clean grid / lower final cost; b/c discordant counts, P(on better) (Beta posterior),
+     always-valid p (max Beta(1,1)-mixture likelihood ratio over time). Logged every 10 min and at the end of the stage; export has
+     `experiments`. Help text `#abhelp` explains it; option label now "A/B test".
+   - `bench/analyze_export.py`: "paired experiments" section (same statistics + exact McNemar mid-p, mean cost difference, factorial cells).
+   - Tests: all three A/B on, `STAGE=3 fillcheck.js`: 3 blocks of 4, 12 trials, log lines; `RCMODE=ab STAGE=2`: 2 rc blocks; plain
+     `STAGE=2` still fills; browser9 axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
