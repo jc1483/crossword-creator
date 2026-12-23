@@ -665,6 +665,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - `bench/analyze_export.py` prints a recombination A/B section (fills per run / run-hour, improvements, by cut, z, families).
      Test: `RCMODE=ab STAGE=3 node web/test/fillcheck.js`.
 
+51. **User A/B runs of the fill-count estimate (exports 2026-12-23 10:30 and 11:12, `bench/fit_v3/user_run_20261223-1030.json`, `-1112.json`).**
+   16 workers; app version before recombination (no rcRuns). 10:30: 21×21, **78%, 55+**, +3 extra blacks, 26 min (last stage ~10 min):
+   148 runs (74 per arm), **no run reached a clean grid**, so steering never acted (it only scores clean grids): the arms are identical
+   by construction; best 1 failing (#483). 11:12: **76%, 50+**, 14 min (last stage ~4.5 min): 78 runs, 10 reached clean grids
+   (off 501 unsat + 78 timeouts, steering 89 + 77; steering visits fewer clean grids), 0 fills in either arm; three layouts got clean
+   but unfillable patterns (#260, #266, #276). No evidence either way; a useful test needs settings where fills happen (74%/50+) and a
+   long last stage (≥ 60 min).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
