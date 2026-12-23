@@ -167,6 +167,15 @@ static void ta_load(){ ta_loaded=1; const char*fn=getenv("THEMEALT"); if(!fn) re
       for(int k=0;k<lwn[L];k++) if(!strcmp(W[lw[L][k]],w)){ T->k[T->n++]=k; break; } }
     if(T->n) ta_ns++; } }
  fclose(f); }
+// open the theme squares, but only those whose alternates slot is a whole run in this pattern (black square or edge at both ends):
+// in a longer run the slot would not be restricted to family words, so the theme letters there stay fixed (code review 2026-12-23)
+static void ta_open_squares(void){ static char ok[64];
+ for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int dr=T->d, dc=1-T->d, r0=T->r-dr, c0=T->c-dc, r1=T->r+dr*T->L, c1=T->c+dc*T->L; ok[t]=1;
+   if(r0>=0&&c0>=0&&grid[r0][c0]!='#') ok[t]=0; if(r1<N&&c1<N&&grid[r1][c1]!='#') ok[t]=0;
+   for(int i=0;i<T->L;i++){ int r=T->r+dr*i, c=T->c+dc*i; if(r>=N||c>=N||grid[r][c]=='#') ok[t]=0; } }
+ for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(!ta_open[r][c]||grid[r][c]=='#') continue; int cov=0, bad=0;
+   for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int dr=T->d, i=dr?r-T->r:c-T->c; if((dr?c!=T->c:r!=T->r)||i<0||i>=T->L) continue; if(ok[t]) cov=1; else bad=1; }
+   if(cov&&!bad) grid[r][c]='.'; } }
 static int ta_apply(){ static uint64_t m[4096]; int ok=1;
  for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int s=slotAt[T->r][T->c][T->d]; if(s<0||sl[s].r!=T->r||sl[s].c!=T->c||sl[s].L!=T->L||sl[s].kind) continue;
    int nb=sl[s].nb; memset(m,0,8*nb); for(int i=0;i<T->n;i++) m[T->k[i]/64]|=1ULL<<(T->k[i]%64);
@@ -175,7 +184,7 @@ static int ta_apply(){ static uint64_t m[4096]; int ok=1;
 // build slots + domains from grid[][]; returns 0 if some slot has no words initially
 int setup_grid(){
  if(!ta_loaded) ta_load();
- if(ta_ns) for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(ta_open[r][c]&&grid[r][c]!='#') grid[r][c]='.';
+ if(ta_ns) ta_open_squares();
  while(ntr>0){ntr--; free(trail[ntr].save);} level=0; if(stamp) memset(stamp,-1,sizeof(int)*MAXS);
  memset(slotAt,-1,sizeof slotAt); ns=0; memset(sdrop,0,sizeof sdrop); memset(sheat,0,sizeof sheat);
  for(int d=0;d<2;d++)for(int a=0;a<N;a++){int bb=0; while(bb<N){int r=d?bb:a,c=d?a:bb; if(grid[r][c]=='#'){bb++;continue;} int s0=bb; while(bb<N&&grid[d?bb:a][d?a:bb]!='#') bb++; int L=bb-s0; if(L<2) continue;

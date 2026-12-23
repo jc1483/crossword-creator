@@ -470,7 +470,10 @@ class Engine {
   expBlockSize(L) { return this.inFill ? 1 << this.expFactors(L).length : 1; }   // parallel runs one search job becomes
 
   async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal', meta = null) {
-    const fac = this.inFill && extraEnv.FLIP === undefined && !(meta && meta.arms) ? this.expFactors(L) : [];
+    // blocks only for plain runs and fresh starts, the jobs fillStage0 counts as a block's worth of workers (code review 2026-12-23:
+    // a theme-word move or a recombination with the setting On started up to 4 runs while counted as 1)
+    const blockable = source === 'anneal' || source === 'fresh';
+    const fac = this.inFill && blockable && extraEnv.FLIP === undefined && !(meta && meta.arms) ? this.expFactors(L) : [];
     if (!fac.length) return this.anneal1(L, start, secs, priority, temp, extraEnv, source, meta);
     const block = ++this.blockSeq, seed = this.nextSeed(), metas = [];
     for (let m = 0; m < (1 << fac.length); m++) { const arms = {}; fac.forEach((f, i) => { arms[f] = (m >> i) & 1; }); metas.push({ arms, seed, block, exp: fac }); }
@@ -505,7 +508,10 @@ class Engine {
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
     const pat = bi < 0 ? null : parsePattern(lines.slice(bi + 1), this.N);
     const rec = pat ? await this.registerPattern(L, pat, source) : null;
-    if (meta && meta.block) {   // one trial: settings, outcome (fill, clean grids reached, result cost)
+    // a run that was stopped, cancelled or killed by its timeout is not a trial: it lost time, not a comparison (code review
+    // 2026-12-23: at Stop the queued arm of a block, more often 'on', was counted as a loss); its partner then has no pair
+    const cutShort = res.code === -3 || res.timedOut;
+    if (meta && meta.block && !cutShort) {   // one trial: settings, outcome (fill, clean grids reached, result cost)
       const c = cc ? cc.split(' ') : [];
       // a run with theme alternates is scored with them open (a fill that changes a theme entry to a family word counts), so both
       // arms are judged on their own terms; scoring it without them (before 2026-12-23 15:00) favoured runs without alternates
@@ -674,6 +680,8 @@ class Engine {
       if (!s.words.has(w)) return false;
     }
     const runs = runsOf(g, N);
+    // no entry twice (the fill engine's uniqueness propagation already prevents it; this is a last check on the result)
+    if (new Set(runs.map(e => e.w)).size !== runs.length) return false;
     let weak = 0;
     for (const e of runs) {
       if (e.w.length < 3) return false;
@@ -694,7 +702,7 @@ class Engine {
       if (!this.moreSolutions) this.moreSolutions = [];
       if (sol !== this.solution.grid && !this.moreSolutions.some(x => x.grid === sol) && this.moreSolutions.length < 200) {
         const g2 = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
-        this.moreSolutions.push({ layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2) });
+        this.moreSolutions.push({ layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2), ws: this.entryScores(g2) });
         this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; the first one stays in the Finished puzzle panel, the rest are in the export).`);
         this.update();
       }
@@ -709,12 +717,14 @@ class Engine {
       let w = ''; for (let i = 0; i < e.w.length; i++) w += g[e.r + e.d * i][e.c + (1 - e.d) * i] || '?';
       if (w !== e.w) themeChanges.push({ from: e.w, to: w });
     }
-    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb, themeChanges };
+    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb, themeChanges, ws: this.entryScores(g) };
     this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); if (!this.abTesting()) this.stopFlag = true;   // A/B test: keep collecting trials
     if (themeChanges.length) this.log(`Theme entries changed by the fill: ${themeChanges.map(x => `${x.from.toUpperCase()} → ${x.to.toUpperCase()}`).join(', ')}.`);
     if (this.onSolved) this.onSolved(this.solution); this.update();
   }
 
+  // word-list scores of a fill's entries when it was found ({word: score}), so its ranking survives a later word-list switch
+  entryScores(g) { const o = {}; if (this.wordScore) for (const e of runsOf(g, this.N)) { const v = this.wordScore.get(e.w); if (v !== undefined) o[e.w] = v; } return o; }
   abTesting() { return this.bpMode === 'ab' || this.rcMode === 'ab' || this.taMode === 'ab'; }
 
   // ---- recombination (idea 2): cross two of a layout's patterns (row cut, column cut, or a box of the second one around a failing
@@ -762,9 +772,9 @@ class Engine {
     let k = -1; lines.forEach((l, x) => { if (l.startsWith('IMPROVED')) k = x; });
     if (meta) meta.op = op;
     const pat = k < 0 ? null : parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N);
-    if (!pat) {   // no child: in an experiment this still counts as a (failed) crossover trial
+    if (!pat) {   // no child: in an experiment this still counts as a (failed) crossover trial, unless the repair was stopped
       this.stats.recombNoChild = (this.stats.recombNoChild || 0) + 1;
-      if (meta && meta.block) this.addTrial({ t: t0 - this.t0, block: meta.block, exp: meta.exp || [], layout: L.id, family: L.family, kind: 'recombine',
+      if (meta && meta.block && res.code !== -3 && !this.halted()) this.addTrial({ t: t0 - this.t0, block: meta.block, exp: meta.exp || [], layout: L.id, family: L.family, kind: 'recombine',
         f: { bp: meta.arms.bp || 0, ta: meta.arms.ta || 0, rc: 1 }, secs: Math.round((Date.now() - t0) / 100) / 10, solved: si >= 0, clean: null, cost: null, prev: L.best ? costOf(L.best) : null, noChild: true });
       return null;
     }
@@ -1066,7 +1076,15 @@ class Engine {
   }
 
   // complete fills of a layout (the first fill, then later ones), oldest first
-  fillsOf(id) { return [this.solution, ...(this.moreSolutions || [])].filter(x => x && x.layout === id && x.grid); }
+  // (indexed by layout and cached until a fill is added or the word list changes: the page asks several times per update, and
+  // scanning every fill for every layout took ~17 ms a call on a 13,000-layout session with 200 fills)
+  _fillsKey() { return `${this.solution ? this.solution.t + '|' + this.solution.layout : '-'}|${(this.moreSolutions || []).length}|${this.layouts.length}`; }
+  _fillIndex() {
+    const k = this._fillsKey(); if (this._fiKey === k) return this._fi;
+    const m = new Map(); for (const x of [this.solution, ...(this.moreSolutions || [])]) if (x && x.grid) { if (!m.has(x.layout)) m.set(x.layout, []); m.get(x.layout).push(x); }
+    this._fi = m; this._fiKey = k; this._rf = null; return m;
+  }
+  fillsOf(id) { return this._fillIndex().get(id) || []; }
   // quality of a complete fill: average word-list score of its 10 weakest fill entries (theme entries left out: they are fixed by the
   // theme; user choice 2026-12-23, was the average of all fill entries), white-square share, and the ranking score =
   // (worst-10 average + white %) / 2, so one point of that average counts the same as one point of white % (about 4.4 squares on 21x21).
@@ -1079,7 +1097,7 @@ class Engine {
     const themePos = new Set(L ? L.ents.filter(e => this.themeSet.has(e.w)).map(e => `${e.r},${e.c},${e.d},${e.w.length}`) : []);
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     const ent = runsOf(g, N).filter(e => !themePos.has(`${e.r},${e.c},${e.d},${e.w.length}`) && !this.themeSet.has(e.w));
-    const sc = ent.map(e => (this.wordScore && this.wordScore.get(e.w)) || 0);
+    const sc = ent.map(e => (this.wordScore && this.wordScore.get(e.w)) ?? (fill.ws && fill.ws[e.w]) ?? 0);
     const worst = [...sc].sort((a, b) => a - b).slice(0, 10), mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
     const worst10 = mean(worst), whitePct = 100 * white / (N * N);
     const q = { worst10, avg: mean(sc), whitePct, white, entries: sc.length, min: sc.length ? Math.min(...sc) : 0, rank: (worst10 + whitePct) / 2 };
@@ -1087,9 +1105,10 @@ class Engine {
   }
   // every complete fill, best ranking score first: [{fill, L, k (index in fillsOf), q}]
   rankedFills() {
-    const out = [];
-    for (const L of this.layouts) this.fillsOf(L.id).forEach((f, k) => out.push({ fill: f, L, k, q: this.fillQuality(f) }));
-    return out.sort((a, b) => b.q.rank - a.q.rank || a.fill.t - b.fill.t);
+    const idx = this._fillIndex(); if (this._rf && this._rfWS === this.wordScore) return this._rf;
+    const byId = new Map(this.layouts.filter(L => idx.has(L.id)).map(L => [L.id, L])), out = [];
+    for (const [id, fills] of idx) { const L = byId.get(id); if (L) fills.forEach((f, k) => out.push({ fill: f, L, k, q: this.fillQuality(f) })); }
+    this._rfWS = this.wordScore; return (this._rf = out.sort((a, b) => b.q.rank - a.q.rank || a.fill.t - b.fill.t));
   }
   ranked() {   // filled layouts first (by their best fill's ranking score), then probe/fill cost, then score; over-long layouts go last
     const fr = new Map(); for (const x of this.rankedFills()) if (!fr.has(x.L.id)) fr.set(x.L.id, x.q.rank);
@@ -1165,7 +1184,7 @@ class Engine {
     const usable = () => this.ranked().filter(L => !this.overLong(L) && (L.patterns.length || (L.probe && L.probe.cost < 999)));
     if (!usable().length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
     this.log(`Black-square search: ${minutes} min, ${this.pool.n} parallel runs; fresh starts on the top ${topK * 3} layouts, deeper work on the top ${topK}`);
-    const pending = new Map(), famState = new Map(), staleMs = staleMin * 60000;
+    const pending = new Map(), famState = new Map(), staleMs = staleMin * 60000, win = Math.max(10, 5 * topK);
     const famBest = new Map();   // family -> lowest cost of any of its layouts (refreshed each pick)
     // complete fills per family: a family at cost 0 cannot improve its cost, so a new fill counts as progress (export 14:55: the family
     // that filled at 27 and 31 min was set aside 10 min later and got no more work)
@@ -1180,8 +1199,10 @@ class Engine {
     const perFamily = () => {
       famBest.clear(); for (const L of this.layouts) if (L.best) { const c = costOf(L.best); if (!famBest.has(L.family) || c < famBest.get(L.family)) famBest.set(L.family, c); }
       const now = Date.now(), seen = new Set(), out = [], fills = famFills();
+      // only the top `win` families take part: walking further down the ranking (as set-asides pile up) would leave the best
+      // families idle for the rest of the stage (code review 2026-12-23: a 200-family simulation drifted to ranks 38-51)
       for (const L of usable()) {
-        if (seen.has(L.family)) continue; seen.add(L.family);
+        if (seen.has(L.family)) continue; if (seen.size >= win) break; seen.add(L.family);
         const st = famState.get(L.family), c = famBest.has(L.family) ? famBest.get(L.family) : 999, nf = fills.get(L.family) || 0;
         if (!st) { out.push(L); continue; }
         if (c < st.best || nf > st.fills) { st.best = Math.min(st.best, c); st.fills = nf; st.t = now; st.stale = false; }
@@ -1189,9 +1210,9 @@ class Engine {
           this.log(`Black-square search: layout family ${L.family} made no progress in ${staleMin} min (best ${c}); moving on to other families.`); }
         if (!st.stale) out.push(L);
       }
-      if (!out.length && seen.size) {   // every family set aside: start over with all of them
+      if (!out.length && seen.size) {   // every family in the window set aside: start over with all of them
         for (const [f, st] of famState) { st.stale = false; st.t = now; st.fills = fills.get(f) || 0; }
-        this.log('Black-square search: every layout family has been set aside once; going round them again.');
+        this.log(`Black-square search: every layout family in the top ${win} has been set aside once; going round them again.`);
         return perFamily();
       }
       return out;

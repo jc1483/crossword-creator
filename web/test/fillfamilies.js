@@ -19,7 +19,7 @@ e.update = () => {};
   const fams = new Set(touched); console.log('jobs', touched.length, 'per family', JSON.stringify(touched.reduce((m, f) => (m[f] = (m[f] || 0) + 1, m), {})));
   assert(fams.size === 5, 'every family got work (not just the top-ranked family A)');
   assert(logs.some(l => /made no progress/.test(l)), 'a family without progress was set aside');
-  assert(logs.some(l => /every layout family has been set aside/.test(l)), 'all families come back once every family is set aside');
+  assert(logs.some(l => /every layout family in the top \d+ has been set aside/.test(l)), 'all families come back once every family is set aside');
   const firstFew = touched.slice(0, 12); assert(new Set(firstFew).size >= 2, 'from the start, the top two families share the work');
   // (2) a family at cost 0 that keeps finding fills is not set aside; families that never got work are never 'set aside'
   logs.length = 0; touched.length = 0; id = 0;
@@ -30,5 +30,13 @@ e.update = () => {};
   assert(!logs.some(l => /family F made no progress/.test(l)), 'a family that keeps filling stays in the search');
   const set = logs.filter(l => /made no progress/.test(l)).map(l => l.match(/family (\S+)/)[1]);
   const worked = new Set(touched); assert(set.every(f => worked.has(f)), 'only families that got work are set aside (' + set.length + ' set aside)');
+  // (3) many families: the search stays on the top ones and comes back to them (it used to drift down the ranking for good)
+  logs.length = 0; touched.length = 0; id = 0; e.solution = null; e.moreSolutions = [];
+  e.layouts = Array.from({ length: 200 }, (_, i) => mk('M' + i, 1 + Math.floor(i / 10)));
+  e.anneal = job;
+  await e.fillStage0({ minutes: 0.15, topK: 2, staleMin: 0.01, restartSecs: 10 });
+  const tail = touched.slice(-Math.floor(touched.length / 4)).map(f => +f.slice(1));
+  assert(Math.max(...tail) < 10, 'late in the stage the work is still on the top 10 families (max rank ' + Math.max(...tail) + ')');
+  assert(tail.includes(0), 'the top family gets work again after being set aside');
   console.log('PASS');
 })();

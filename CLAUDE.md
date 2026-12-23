@@ -797,6 +797,25 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    grid and the grid view (a fill with a theme alternate shows the alternate). Browser check on export 14:55: rows 1–3 switch the answers,
    a non-filled row keeps the top fill; axe clean.
 
+65. **Code-review fixes (2026-12-23, user asked to fix all six findings).**
+   - **Family rotation (regression from entry 60):** untouched families never went stale, so the last stage walked down the ranking and
+     never returned to the best families (200-family simulation: ranks 38–51 late in the stage, no resets). Now only the top
+     `win` = max(10, 5·topK) families take part; when all of them are set aside they all come back (log "every layout family in the top N…").
+     Simulation: late work stays in the top 6, top family worked again, 9 resets. `fillfamilies.js` case 3.
+   - **Repeated entries: finding was wrong.** aclib `propagate` already has uniqueness propagation (a singleton word is removed from every
+     other same-length slot), so fills cannot repeat an entry (native check: a 3×3 grid whose only fill repeats words fails at the root;
+     a distinct word square fills). Added only a last check in `verifySolution` (no repeated runs).
+   - **Fill lookups cached:** `_fillIndex()` (layout → fills, keyed by first fill + number of later fills + layout count) and a cached
+     `rankedFills()` (also keyed by word list). 13,000 layouts / 200 fills: rankedFills 17 → 0 ms, ranked 32 → 13 ms (the base sort).
+   - **A/B trials:** a patac6 run that was stopped/cancelled (code −3) or killed by its timeout records no trial (its pair drops); a
+     recombination with no child counts only if lnsrepair was not stopped (its normal time-limit kill still counts).
+   - **Blocks only for `anneal` and `fresh` runs** (the ones fillStage0 weights by `expBlockSize`); relocation and recombination-On runs are single.
+   - **Edge cases:** aclib `ta_open_squares()` opens a theme square only if every alternates slot covering it is a whole run (black square
+     or edge at both ends); native test: a 2-letter alternates slot inside a 3-letter run keeps its letters (no fill), the whole-run version
+     fills. Fills store `ws` (entry → score when found; `entryScores`) and `fillQuality` falls back to it when the current list lacks a word.
+   - All wasm tools rebuilt. Tests: fillfamilies (3 cases), `WK=2 budget.js`, `hotrepair.js`, `TAMODE=ab STAGE=3 fillcheck.js` (fills,
+     experiment log), browser9 + puzzle-panel check (axe clean).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
