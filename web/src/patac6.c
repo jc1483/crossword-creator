@@ -28,7 +28,7 @@ int ac_deadcount(){ // full propagation that continues past wipeouts; returns #s
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&!dead[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0;
   int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; nl+=!ac_long[t]; if(nl>ac_limit){ for(int u=0;u<ns;u++) inq[u]=0; ac_aborted=1; return nd; } } else if(r>0) inq[t]=1; } }
  for(int s=0;s<ns;s++) inq[s]=0;
- return nd+budget_excess()+long_excess(); }
+ return nd+strict_excess(dead)+long_excess(); }   // strict_excess replaces budget_excess (it counts forced-weak slots too)
 long acoks=0; char bestblk[MAXN][MAXN]; int TBF; char fixedc[MAXN][MAXN]; char capm[MAXN][MAXN]; char blk[MAXN][MAXN];
 int fr[MAXN*MAXN][2], nf;
 int structural(){ int bad=0;

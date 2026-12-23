@@ -85,6 +85,21 @@ int propagate(int *q,int nq){ // q: initial changed slots
  }
  if(WEAKMAX){ int r=budget_step(); if(r<0){ for(int v=0;v<ns;v++) inq[v]=0; return 0; } if(r>0) goto again; }
  return 1; }
+// honest weak-word scoring (user's overnight run, 2026-12-23): with the budget on, propagation keeps weak words in every slot, so a
+// pattern could pass while needing dozens of weak entries (clean grids that were 19+ failing at 55+). strict_excess reruns the
+// propagation with strong words only (continuing past wipeouts, on a trail level that is undone) and counts the slots that wipe out
+// there but not in the budget pass; each needs a weak entry, so the ones beyond WEAKMAX count as failing. dead[s]: wiped in the budget pass.
+int strict_excess(const int *dead){ if(!WEAKMAX) return 0;
+ int mark=ntr; level++; int sd[MAXS], n=0;
+ for(int s=0;s<ns;s++){ sd[s]=dead[s]||!cnt[s]; inq[s]=0; if(sd[s]) continue;
+   if(sl[s].kind==0&&!sdrop[s]){ int nb=sl[s].nb; uint64_t*sb=strongb[sl[s].L]; int ch=0; for(int k=0;k<nb;k++) if(dom[s][k]&~sb[k]){ ch=1; break; }
+     if(ch){ save(s); for(int k=0;k<nb;k++) dom[s][k]&=sb[k]; cnt[s]=popc(dom[s],nb); BUMP(s); if(!cnt[s]){ sd[s]=1; n++; continue; } }
+     inq[s]=1; } }
+ while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&!sd[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0;
+   int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||sd[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ sd[t]=1; n++; } else if(r>0) inq[t]=1; } }
+ for(int s=0;s<ns;s++) inq[s]=0;
+ undo_to(mark); level++;
+ return n>WEAKMAX? n-WEAKMAX : 0; }
 #ifndef TOPK
 #define TOPK 30
 #endif

@@ -590,6 +590,26 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      setting they started with. Help text and run log say so. Tests: `web/test/budgetstages.js` (unit), `WK=3 node web/test/layoutchecks.js`
      (real 45 s stage: 18 dictionary jobs, 0 with the budget), `WK=2 node web/test/budget.js` (fill check still uses it).
 
+46. **Overnight user run (export 2026-12-23 08:43, `bench/fit_v3/user_run_20261223-0843.json`) + two fixes.** 21×21, **80% + 2 extra, 55+,
+   weak budget 3 at 35+**, longest fill 10, extra lists, 16 workers, **9.3 h** (layout 180 min, refine 60, fill 320), app version before
+   entry 45. 13,002 layouts, 6,998 with a start, 102k snapshots, **1.6 M clean-but-unfillable states**, 27 layouts with a clean best,
+   all from 4 families (relocate 17, refine 9, swap 1). No fill.
+   - **The budget made "clean" meaningless:** checked strictly at 55+ (no weak words) those 27 have 19–25 failing slots; none passes
+     propagation at 50+ either; almost all are unsat even at 40+ or with 10 weak words ≥ 40. Cause: budget propagation keeps weak words in
+     every slot and only fails when > WEAKMAX slots have nothing but weak words. Top 400 layouts by budget cost: strict cost ≥ 19 for all.
+   - Strict 55+ patac6 (45 s, from 3 of the run's best layouts, best failing slots): 80% 8/9/10, **78% 2/3/6**, 76% 2/4/5, 74% 1/4/6 → the
+     big lever is 80 → 78% (not adopted: user chose the two code changes below; default stays the user's setting).
+   - Methods (fill stage): anneal from existing patterns 23/1,721 improvements, fresh 137/2,261, hot-slot repair 90/1,085, relocate 2/30
+     and swap 1/3 (vs parent), flip 0/5; the fill stage spent 5 h on 4 families.
+   - **Fix 1, honest budget scoring** (`aclib.h strict_excess(dead)`): after the budget-mode propagation, rerun propagation with strong words
+     only (trail level, undone) and count slots wiped only there; failing += max(0, that − WEAKMAX) (replaces `budget_excess`) in patac6,
+     pateval, lnsrepair. No budget → identical results. Clean grids from the run: 0 → 17–24 failing (strict counts 19–25). `budget.js`:
+     WK=2 still fills the 2-weak test grid, WK=1 doesn't.
+   - **Fix 2, fill stage spread over families** (`fillStage0`): candidates are one layout per family (ranked order); a family whose best cost
+     hasn't improved for `staleMin` (10) minutes is set aside (log line, stat `famSetAside`); when all are set aside they all come back.
+     Shares fresh 0.5 / repair 0.4 / anneal 0.1 (was 0.4/0.3/0.3). Test: `web/test/fillfamilies.js` (stubbed jobs: all 5 families get work);
+     `STAGE=3 node web/test/fillcheck.js` still fills #1434.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

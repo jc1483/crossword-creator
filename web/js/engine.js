@@ -898,14 +898,38 @@ class Engine {
     if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
     try { return await this.fillStage0(opts); } finally { this.slack = 0; }
   }
-  async fillStage0({ minutes, topK = 2, restartSecs = 60, repair = true, flip = true, swap = true, relocate = true, freshShare = 0.4, repairShare = 0.3 }) {
+  // Overnight user run (2026-12-23): the top 2-6 layouts were all one or two families (moves and swaps make new layouts in the same
+  // family), so 5 h went to 4 families, and restarts from existing patterns improved 1.3% of the time vs 6-8% for fresh starts and
+  // repairs. Now: one layout per family, a family that makes no progress for staleMin minutes is set aside (all come back once every
+  // family is set aside), and the shares lean to fresh starts and repairs.
+  async fillStage0({ minutes, topK = 2, restartSecs = 60, repair = true, flip = true, swap = true, relocate = true, freshShare = 0.5, repairShare = 0.4, staleMin = 10 }) {
     const until = Date.now() + minutes * 60000;
     const usable = () => this.ranked().filter(L => !this.overLong(L) && (L.patterns.length || (L.probe && L.probe.cost < 999)));
     if (!usable().length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
     this.log(`Black-square search: ${minutes} min, ${this.pool.n} parallel runs; fresh starts on the top ${topK * 3} layouts, deeper work on the top ${topK}`);
-    const pending = new Set();
+    const pending = new Set(), famState = new Map(), staleMs = staleMin * 60000;
+    const famBest = new Map();   // family -> lowest cost of any of its layouts (refreshed each pick)
+    const perFamily = () => {
+      famBest.clear(); for (const L of this.layouts) if (L.best) { const c = costOf(L.best); if (!famBest.has(L.family) || c < famBest.get(L.family)) famBest.set(L.family, c); }
+      const now = Date.now(), seen = new Set(), out = [];
+      for (const L of usable()) {
+        if (seen.has(L.family)) continue; seen.add(L.family);
+        const st = famState.get(L.family), c = famBest.has(L.family) ? famBest.get(L.family) : 999;
+        if (!st) famState.set(L.family, { best: c, t: now, stale: false });
+        else if (c < st.best) { st.best = c; st.t = now; st.stale = false; }
+        else if (!st.stale && now - st.t > staleMs) { st.stale = true; this.stats.famSetAside = (this.stats.famSetAside || 0) + 1;
+          this.log(`Black-square search: layout family ${L.family} made no progress in ${staleMin} min (best ${c}); moving on to other families.`); }
+        if (!famState.get(L.family).stale) out.push(L);
+      }
+      if (!out.length && seen.size) {   // every family set aside: start over with all of them
+        for (const st of famState.values()) { st.stale = false; st.t = now; }
+        this.log('Black-square search: every layout family has been set aside once; going round them again.');
+        return perFamily();
+      }
+      return out;
+    };
     const one = () => {
-      const all = usable(), core = all.slice(0, topK), wide = all.slice(0, topK * 3);
+      const all = perFamily(), core = all.slice(0, topK), wide = all.slice(0, topK * 3);
       const secs = Math.max(10, Math.min(restartSecs, (until - Date.now()) / 1000));
       const kinds = [repair && 'window', flip && 'flip', swap && 'swap', relocate && 'relocate'].filter(Boolean);
       const roll = Math.random(); let p;
