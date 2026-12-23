@@ -456,6 +456,8 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      188 usable, 114 with a start (61%); on 280 usable (all), 180 with a start (64%). Per run: on had more starts in 10 of 16 (mean 11.3
      vs 7.1, paired t ≈ 1.7, not significant); first start earlier in 9 (off) vs 7 (on), median 3.3 s vs 2.6 s. The earlier quality
      drop did not replicate (small sample, old exact_pat2); the app-relevant measure (time to the first start) is a tie. Data: /tmp/lg (not kept).
+     Short fill attempt (app probe: start + 8 s patac6, LONGMAX 12) on 26 sampled starts per setting: off median cost 10, mean 16.6,
+     best 4, 13 of 26 at ≤10; on median 8, mean 13.3, best 2, 17 of 26 at ≤10. Leans toward on (small sample, probe cost is noisy).
    - (2) **exact_struct dropped** from evaluate/import (L.struct = 'lines'): over both exports it rejected 26 layouts, all caught by
      the line check, and it never rejected one the line check passes; after the line check it was 'feasible' ~98% of the time.
    - (3) **Word-aware line check** (`src/lineprop.h`, in exact4 and exact_pat2; env `NOLINES` off, `LINEONLY` stop after it): nonogram
