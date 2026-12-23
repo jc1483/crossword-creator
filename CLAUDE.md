@@ -752,6 +752,13 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Tests: all three A/B on, `STAGE=3 fillcheck.js`: 3 blocks of 4, 12 trials, log lines; `RCMODE=ab STAGE=2`: 2 rc blocks; plain
      `STAGE=2` still fills; browser9 axe clean.
 
+59. **Presets rebalanced (2026-12-23, user request).** Evidence from the exports with events (1506–1321): the global best mostly comes
+   from layout-search probes in the first 5–10 min (e.g. 1321: cost 3 at 0.7 min, 2 at 2.4, 1 at 11.9), later layout time adds near misses
+   only slowly; refine turns the best families into many near misses within ~1 min (1321: 11 of 34 cost ≤ 1 layouts, and the filling
+   layout #484); every fill came from the full attempt / black-square search (1126 at 11.4 min, 1321 at 14.9 min; 1321 then filled 10 times
+   in 20 min at a steady rate). New minutes (layout / refine / black-square search): quick 1.5/0.5/3 (was 2/1/2), balanced 6/4/20
+   (8/6/15), long 15/10/95 (30/20/70), overnight 45/30/405 (90/60/330). Preset help text says most time goes to the last stage.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

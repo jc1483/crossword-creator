@@ -712,11 +712,15 @@ $('al-notify').addEventListener('change', async () => {
 $('al-test').addEventListener('click', () => { const s = val('al-sound'), n = val('al-notify'); if (!s && !n) { beep(); log('Played the sound (tick a box to get alerts during runs).'); return; } alertUser('Test alert', 'Alerts are working.'); log('Sent a test alert.'); setTimeout(() => { document.title = 'Crossword generator'; }, 3000); });
 
 // ---------------------------------------------------------------- presets
+// Timing from the user's exports (2026-12-22/23): layout search finds most of its best layouts in the first 5-10 minutes, then near
+// misses trickle in; refine turns the best families into many near misses within a few minutes (the 13:21 fill came from a refined
+// layout); every complete fill came from the full attempt and the black-square search, at a steady rate once good layouts exist
+// (13:21: 10 fills in 20 minutes; first fills at 11 and 15 minutes). So the black-square search gets most of the time.
 const PRESETS = {
-  quick: { label: 'Quick check (5 min)', 'min-layout': 2, 'min-elite': 1, 'min-fill': 2 },
-  balanced: { label: 'Balanced (30 min)', 'min-layout': 8, 'min-elite': 6, 'min-fill': 15 },
-  long: { label: 'Long (2 hours)', 'min-layout': 30, 'min-elite': 20, 'min-fill': 70 },
-  overnight: { label: 'Overnight (8 hours)', 'min-layout': 90, 'min-elite': 60, 'min-fill': 330 },
+  quick: { label: 'Quick check (5 min)', 'min-layout': 1.5, 'min-elite': 0.5, 'min-fill': 3 },
+  balanced: { label: 'Balanced (30 min)', 'min-layout': 6, 'min-elite': 4, 'min-fill': 20 },
+  long: { label: 'Long (2 hours)', 'min-layout': 15, 'min-elite': 10, 'min-fill': 95 },
+  overnight: { label: 'Overnight (8 hours)', 'min-layout': 45, 'min-elite': 30, 'min-fill': 405 },
 };
 document.querySelector('.presets').addEventListener('click', e => {
   const b = e.target.closest('[data-preset]'); if (!b) return; const P = PRESETS[b.dataset.preset];
