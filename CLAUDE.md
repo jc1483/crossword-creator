@@ -426,6 +426,26 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    "Best grid in this stage: layout #N, D dead squares, F failing slots" (from `engine.events` between the stage's start and end times;
    "completely filled" if the solution came in that stage; notes when that clean pattern cannot be filled or is still being checked).
 
+36. **Long fill words + theme-word moves (2026-12-22, user request).**
+   - Data (exports 1506 + 1814): a forced long fill slot is a layout property. E.g. #532: WHITTLE and SCENEBOOK down column 2 force column 3
+     white rows 2–18 (every letter needs a 3+ across), so a 17-letter down slot can never be broken. Nonogram-style line solving
+     (`linesFeasible` / `forcedLongest` in engine.js, 2 ms per layout; sound: 0 violations on 706 real dead-free patterns) gives the shortest
+     possible "longest fill run". Layouts forcing ≤12: start rate ~0.70, 50 of 54 near misses (cost ≤5); 13–15: 0.47–0.59, 1; 16+: 0.21, 3;
+     ~35% of generated layouts have no valid black squares at all (now rejected in ms instead of 2–4 s of exact4/exact_struct).
+     Patterns (layouts forced ≤12): longest fill ≤12 → 6.6% reach cost ≤5, 13–15 → 4.3%, 16+ → 1.4%. The only full fill's longest entry is 11.
+   - App input "Longest fill word (letters)", default 12 (0 = off; `engine.longMax`): `forcedCheck` rejects layouts at evaluation
+     (reasons in rejected; stats `forcedLong`, `forcedImpossible`), swap candidates must pass `linesFeasible`, `overLong` layouts
+     from older sessions rank last and are skipped by the stages. aclib `LONGMAX` env (every job): `long_excess()` (slots longer than the
+     limit with an open cell, not already wiped) is added to the failing count in patac6 / pateval / lnsrepair; pateval prints `LONG r c d L`
+     (wipes entry with 5th field 1; grid slot details say "too long to fill"); exact_pat2 starts never use such runs.
+   - **Theme-word relocation** (`relocateCandidates` / `relocateRepair`, fill-stage repair kind 'relocate', toggle "moving theme words into
+     open slots"): keep the black squares, move one theme word (or a family alternate/form) into an open slot it fits exactly; checks
+     incidental runs (real words and whole slots), coverage, edge rule; one pateval per candidate (12 per call); the best is kept if better,
+     or a tie / near miss (≤ +2) gets a 20 s patac6 run and is kept only if it then beats the original. 7–19 candidates on the top near misses.
+     A/B on the 6 best layouts of export 1814 (20 s each): relocate 1 improvement (2 → 1), plain anneal 1 (on a different layout).
+     Browser: a move took the #1434 session from 1 failing to a clean pattern (then proven unfillable). Tests: `web/test/relocate.js`, `browser7.py`.
+   - Fix: `loadJSON` drops patterns without text and keeps the export's `best` pattern (exports store only that one).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

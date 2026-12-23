@@ -153,6 +153,50 @@ function quickV3(rows, N) {
   return 0.4054 * (need ? room / need : 0) - 0.3174 * gap1 - 1.1347;
 }
 
+
+// ---- forced fill-run check (nonogram-style line solving; ignores words, black budget and connectivity, so it is sound):
+// cells are theme letters (white), caps at the ends of letter runs (black) or open. Every white run in a line must be 3+ long
+// (an all-letter run is a theme entry and may be any length 2+), and a run with an open cell may be at most cap long.
+// Lines are solved over and over, fixing cells that are white (or black) in every valid line, until nothing changes.
+// Returns false when no black-square pattern exists under these rules.
+function linesFeasible(g, N, cap) {
+  const st = new Uint8Array(N * N);            // 0 open, 1 letter, 2 forced white, 3 black
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c]) st[r * N + c] = 1;
+  for (const e of runsOf(g, N)) { const L = e.w.length; for (const [rr, cc] of [[e.r - e.d, e.c - (1 - e.d)], [e.r + e.d * L, e.c + (1 - e.d) * L]]) if (rr >= 0 && rr < N && cc >= 0 && cc < N) st[rr * N + cc] = 3; }
+  const S = 2 * (N + 2), F = new Uint8Array((N + 1) * S), G = new Uint8Array((N + 1) * S), cells = new Uint8Array(N), canB = new Uint8Array(N), canW = new Uint8Array(N);
+  const endOk = (r, h) => r === 0 || r >= 3 || (r >= 2 && !h);
+  const solveLine = () => {          // fills canB/canW; false if no valid line
+    F.fill(0); G.fill(0); F[0] = 1;
+    for (let i = 0; i < N; i++) { const c = cells[i], o = i * S, o2 = o + S;
+      for (let x = 0; x < S; x++) { if (!F[o + x]) continue; const r = x >> 1, h = x & 1;
+        if (c !== 3) { const r2 = r + 1, h2 = h | (c !== 1 ? 1 : 0); if (!(h2 && r2 > cap) && r2 <= N) F[o2 + (r2 << 1 | h2)] = 1; }
+        if (c < 1 || c === 3) { if (endOk(r, h)) F[o2] = 1; } } }
+    let any = 0; const oN = N * S; for (let x = 0; x < S; x++) if (F[oN + x] && endOk(x >> 1, x & 1)) { G[oN + x] = 1; any = 1; }
+    if (!any) return false;
+    canB.fill(0); canW.fill(0);
+    for (let i = N - 1; i >= 0; i--) { const c = cells[i], o = i * S, o2 = o + S;
+      for (let x = 0; x < S; x++) { if (!F[o + x]) continue; const r = x >> 1, h = x & 1;
+        if (c !== 3) { const r2 = r + 1, h2 = h | (c !== 1 ? 1 : 0); if (!(h2 && r2 > cap) && r2 <= N && G[o2 + (r2 << 1 | h2)]) { G[o + x] = 1; canW[i] = 1; } }
+        if ((c < 1 || c === 3) && endOk(r, h) && G[o2]) { G[o + x] = 1; canB[i] = 1; } } }
+    return true;
+  };
+  let changed = true;
+  while (changed) { changed = false;
+    for (let d = 0; d < 2; d++) for (let a = 0; a < N; a++) {
+      for (let b = 0; b < N; b++) cells[b] = st[d ? b * N + a : a * N + b];
+      if (!solveLine()) return false;
+      for (let b = 0; b < N; b++) if (cells[b] === 0 && (!canB[b] || !canW[b])) { st[d ? b * N + a : a * N + b] = canB[b] ? 3 : 2; changed = true; }
+    }
+  }
+  return true;
+}
+// shortest "longest fill run" any pattern for this layout can have (99 = no valid pattern at all)
+function forcedLongest(g, N) {
+  if (!linesFeasible(g, N, N)) return 99;
+  let lo = 3, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (linesFeasible(g, N, m)) hi = m; else lo = m + 1; }
+  return lo;
+}
+
 // ---------------------------------------------------------------- layout helpers
 function runsOf(g, N) {
   const out = [];
@@ -270,13 +314,14 @@ class Engine {
     this.tag = 'stage'; this.abort = false; this.genWeights = this.genWeights || { GPW: 30, RMW: 38 }; this.pickByScore = !!this.pickByScore; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
     this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0, fillChecks: 0, cleanUnsat: 0, swapRuns: 0, freshRuns: 0 };
     // opts may also give: minScore, dictFor(score) -> Uint8Array word list, wordScore Map, fallbackScores [45, 40], fillCheckSecs, ab (A/B generator test)
-    this.fillChecked = new Map(); this.fallbacks = []; this.famStats = {}; this.timeline = []; this.swapTried = new Map();
+    this.fillChecked = new Map(); this.fallbacks = []; this.famStats = {}; this.timeline = []; this.swapTried = new Map(); this.relocTried = new Map();
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
   // jobs that read the dictionary (dictExtra) get the weak-word budget when it is on (worker appends xwb.txt, tools see WEAKMAX)
   run(job) {
     const j = Object.assign({ tag: this.tag }, job);
+    if (this.longMax > 0) j.env = Object.assign({ LONGMAX: this.longMax }, j.env || {});
     if (this.weakMax > 0 && j.dictExtra !== undefined && !j.noBudget) { j.budget = true; j.env = Object.assign({ WEAKMAX: this.weakMax }, j.env || {}); }
     return this.pool.run(j);
   }
@@ -318,6 +363,7 @@ class Engine {
     for (const e of ents) if (!this.themeSet.has(e.w) && !this.wordSet.has(e.w)) { this.reject(family, src, snap.rows, 'non-word run: ' + e.w); return null; } // incidental runs must be real words
     const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null, gen: snap.gen || null };
     L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
+    const why = this.forcedCheck(L); if (why) { this.reject(family, src, snap.rows, why, L.feat); return null; }
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
     if (this.halted()) return null;
     const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
@@ -334,6 +380,15 @@ class Engine {
     if (probe && !this.halted()) await this.probe(L, probeCfg);
     this.update();
     return L;
+  }
+
+  // layout-level check (2 ms): no black-square pattern at all, or every pattern has a fill word longer than longMax
+  // (user exports: layouts that force a 13+ letter fill word almost never got close to a fill)
+  forcedCheck(L) {
+    const fl = forcedLongest(L.g, this.N); if (L.feat) L.feat.forcedLong = fl;
+    if (fl === 99) { this.stats.forcedImpossible = (this.stats.forcedImpossible || 0) + 1; return 'impossible (no valid black squares)'; }
+    if (this.longMax > 0 && fl > this.longMax) { this.stats.forcedLong = (this.stats.forcedLong || 0) + 1; return `forces a fill word of ${fl}+ letters (limit ${this.longMax})`; }
+    return null;
   }
 
   reject(family, src, rows, reason, feat) {
@@ -383,6 +438,8 @@ class Engine {
     const m = res.stdout.match(/struct (\d+) conn (\d) dead (\d+) wipeouts (\d+) white (\d+)/);
     if (!m) return null;
     const wipes = res.stdout.split('\n').filter(l => l.startsWith('WIPE')).map(l => l.split(' ').slice(1).map(Number));
+    // fill slots longer than the limit count as failing too (5th field 1 marks them for the grid's slot details)
+    for (const l of res.stdout.split('\n')) if (l.startsWith('LONG')) wipes.push([...l.split(' ').slice(1).map(Number), 1]);
     return { struct: +m[1], conn: +m[2], dead: +m[3], wipe: +m[4], white: +m[5], wipes };
   }
 
@@ -561,6 +618,7 @@ class Engine {
         const runs = runsOf(g, N), names = new Set(ents.map(x => x.w));
         if (runs.some(x => !names.has(x.w) && !this.wordSet.has(x.w))) continue;
         if (!this.coverOk(runs.filter(x => names.has(x.w)).map(x => x.w))) continue;
+        if (!linesFeasible(g, N, this.longMax > 0 ? this.longMax : N)) continue;
         const changed = [...cellsOf(e.w.length, e.r, e.c, e.d), ...cellsOf(a.length, nr, nc, nd)];
         out.push({ rank: [a.length - e.w.length, Math.abs(dl) + Math.abs(off) + 2 * (nd !== e.d)], from: e.w, to: a, pos: [nr, nc, nd], g, changed, key: `${e.w}>${a}@${nr},${nc},${nd}` });
       }
@@ -598,6 +656,81 @@ class Engine {
     L2.id = ++this.lastId; this.layouts.push(L2);
     await this.registerPattern(L2, pat, 'swap');
     this.log(`Layout #${L.id}: swapped ${cand.from} for ${cand.to}, new layout #${L2.id} has ${ev.dead} dead, ${ev.wipe} failing slots.`);
+    return L2.best;
+  }
+
+  // ---- theme-word relocation: keep the black squares, move one theme word (or an approved alternate of its family) out of its
+  // place into an open slot of the current pattern that it fits exactly. Its old cells become ordinary fill. Every candidate is
+  // checked like a layout (incidental runs are real words and complete slots, all families covered, edge rule) and scored
+  // with the same pattern (one pateval each); the best one is kept if it beats the current pattern.
+  relocateCandidates(L, cur) {
+    const N = this.N, P = cur.pattern.trim().split('\n').map(r => r.trim().split(/\s+/));
+    const black = (r, c) => r < 0 || c < 0 || r >= N || c >= N || P[r][c] === '.' || P[r][c] === '#';
+    const themeEnts = L.ents.filter(e => this.themeSet.has(e.w));
+    const cellsOf = (len, r, c, d) => Array.from({ length: len }, (_, i) => [r + d * i, c + (1 - d) * i]);
+    const slots = [];
+    for (let d = 0; d < 2; d++) for (let a = 0; a < N; a++) { let b = 0;
+      while (b < N) { const r0 = d ? b : a, c0 = d ? a : b; if (black(r0, c0)) { b++; continue; } const s0 = b; while (b < N && !black(d ? b : a, d ? a : b)) b++;
+        if (b - s0 >= 3) slots.push(d ? { r: s0, c: a, d, len: b - s0 } : { r: a, c: s0, d, len: b - s0 }); } }
+    const bad = new Set();       // cells of failing slots and hot slots: words touching them are tried first
+    for (const w of (cur.wipes || []).concat(cur.hot || [])) { const [r, c, d, len] = w; for (const [x, y] of cellsOf(len, r, c, d)) bad.add(x * N + y); }
+    const near = cells => cells.some(([x, y]) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => bad.has((x + dx) * N + y + dy)));
+    const edgeOk = (w, r, c, d) => w.length <= 5 || cellsOf(w.length, r, c, d).every(([a, b]) => a > 0 && b > 0 && a < N - 1 && b < N - 1);
+    const out = [];
+    themeEnts.forEach((e, k) => {
+      const others = themeEnts.filter((_, i) => i !== k), keep = new Set();
+      for (const x of others) for (const [a, b] of cellsOf(x.w.length, x.r, x.c, x.d)) keep.add(a * N + b);
+      const used = new Set(others.map(x => x.w));
+      const alts = new Set(this.groups.filter(g => g.words.includes(e.w)).flatMap(g => g.words).filter(w => !used.has(w)));
+      const eCells = cellsOf(e.w.length, e.r, e.c, e.d), prio = near(eCells) ? 0 : 1;
+      for (const s of slots) for (const a of alts) {
+        if (a.length !== s.len || (s.r === e.r && s.c === e.c && s.d === e.d)) continue;
+        if (!edgeOk(a, s.r, s.c, s.d)) continue;
+        const g = L.g.map(row => row.slice());
+        for (const [x, y] of eCells) if (!keep.has(x * N + y)) g[x][y] = null;
+        let ok = true;
+        cellsOf(a.length, s.r, s.c, s.d).forEach(([x, y], i) => { if (g[x][y] && g[x][y] !== a[i]) ok = false; else g[x][y] = a[i]; });
+        if (!ok) continue;
+        const runs = runsOf(g, N), names = new Set(others.map(x => x.w).concat([a]));
+        // every letter run of 2+ is a whole slot of this pattern (so its ends are black) and a theme word or a real word
+        if (runs.some(x => (!names.has(x.w) && !this.wordSet.has(x.w)) || !black(x.r - x.d, x.c - (1 - x.d)) || !black(x.r + x.d * x.w.length, x.c + (1 - x.d) * x.w.length))) continue;
+        if (!this.coverOk(runs.filter(x => names.has(x.w)).map(x => x.w))) continue;
+        const tp = cellsOf(a.length, s.r, s.c, s.d).some(([x, y]) => bad.has(x * N + y)) ? 0 : 1;   // a slot in the failing area
+        out.push({ rank: prio * 2 + tp + Math.random() * 0.5, from: e.w, to: a, pos: [s.r, s.c, s.d], g, key: `${e.w}>${a}@${s.r},${s.c},${s.d}|${cur.pattern.length}` });
+      }
+    });
+    return out.sort((x, y) => x.rank - y.rank);
+  }
+
+  async relocateRepair(L, batch = 12, annealSecs = 20) {
+    const cur = L.best; if (!cur || !cur.pattern) return null;
+    const tried = this.relocTried.get(L.id) || new Set(); this.relocTried.set(L.id, tried);
+    const cands = this.relocateCandidates(L, cur).filter(c => !tried.has(c.key)).slice(0, batch); if (!cands.length) return null;
+    this.stats.relocRuns = (this.stats.relocRuns || 0) + 1;
+    const N = this.N, P = cur.pattern.trim().split('\n').map(r => r.trim().split(/\s+/));
+    let best = null;
+    for (const cand of cands) {
+      if (this.halted()) break;
+      tried.add(cand.key);
+      const g = cand.g, ents = runsOf(g, N);
+      const L2 = { id: 0, family: L.family, src: 'relocate', g, ents, placed: ents.filter(e => this.themeSet.has(e.w)).map(e => e.w), patterns: [], best: null, probe: null, gen: L.gen || null, parent: L.id,
+        swap: `${cand.from}→${cand.to} at row ${cand.pos[0] + 1}, column ${cand.pos[1] + 1} ${cand.pos[2] ? 'down' : 'across'}` };
+      const pat = P.map((row, x) => row.map((t, y) => (t === '.' || t === '#') ? '.' : (g[x][y] ? g[x][y].toUpperCase() : '_')).join(' ')).join('\n') + '\n';
+      const ev = await this.evalPattern(L2, pat);
+      if (!ev || ev.struct || !ev.conn || ev.white < this.minWhite) continue;
+      if (this.debugReloc) this.debugReloc.push(`${cand.from}>${cand.to}:${costOf(ev)}`);
+      if (!best || costOf(ev) < costOf(best.ev)) best = { L2, pat, ev, cand };
+    }
+    if (!best || costOf(best.ev) > costOf(cur) + 2) return null;
+    const { L2, pat, ev, cand } = best;
+    L2.feat = this.layscore.features(L2.g, N, L2.ents); L2.score = L2.feat.score; L2.m0 = 'pass'; L2.struct = 'feasible'; L2.t = Date.now() - this.t0;
+    L2.id = ++this.lastId; this.layouts.push(L2);
+    await this.registerPattern(L2, pat, 'relocate');
+    // a tie or near miss gets a short black-square run of its own; the moved layout is kept only if it ends up better
+    if (costOf(ev) >= costOf(cur) && annealSecs > 0 && !this.halted()) await this.anneal(L2, pat, annealSecs, 2, 3.0, {}, 'relocate');
+    if (!L2.best || costOf(L2.best) >= costOf(cur)) { this.layouts.splice(this.layouts.indexOf(L2), 1); return null; }
+    this.stats.relocKept = (this.stats.relocKept || 0) + 1;
+    this.log(`Layout #${L.id}: moved ${cand.from === cand.to ? cand.from : cand.from + ' (as ' + cand.to + ')'} to row ${cand.pos[0] + 1}, column ${cand.pos[1] + 1} ${cand.pos[2] ? 'down' : 'across'}; new layout #${L2.id} has ${L2.best.dead} dead, ${L2.best.wipe} failing slots (was ${cur.dead} dead, ${cur.wipe} failing).`);
     return L2.best;
   }
 
@@ -668,8 +801,16 @@ class Engine {
     if (this.ab && !elite) { const r = this.abReport(); this.log('A/B test so far: ' + Object.entries(r).map(([k, v]) => `${k === 'new' ? 'new setting' : 'old setting'}: ${v.starts} of ${v.layouts} layouts with a starting pattern (${v.layouts ? Math.round(100 * v.starts / v.layouts) : 0}%), best cost ${v.best >= 1000 ? 'none' : v.best}`).join('; ') + '.'); }
   }
 
-  ranked() {   // best layouts first: probe/fill cost, then score
-    const cost = L => L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000);
+  // a layout (from an older session or limit) whose every pattern has a fill word longer than longMax; pasted layouts are kept
+  overLong(L) {
+    if (!(this.longMax > 0) || L.src === 'pasted' || L.id === this.focus) return false;
+    if (!L.feat) L.feat = {};
+    if (L.feat.forcedLong === undefined) L.feat.forcedLong = forcedLongest(L.g, this.N);
+    return L.feat.forcedLong > this.longMax;
+  }
+
+  ranked() {   // best layouts first: probe/fill cost, then score; layouts over the fill-word length limit go last
+    const cost = L => this.overLong(L) ? 5000 : L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000);
     const r = [...this.layouts].sort((a, b) => cost(a) - cost(b) || b.score - a.score);
     if (this.focus) { const i = r.findIndex(L => L.id === this.focus); if (i > 0) r.unshift(r.splice(i, 1)[0]); }
     return r;
@@ -680,7 +821,7 @@ class Engine {
   async eliteStage({ minutes, topK = 2, runSecs = 15, stopAt = null }) {
     if (stopAt && this.hasClean(stopAt.dead, stopAt.wipe)) { const m = stopAt.dead <= 0 && stopAt.wipe <= 0 ? 'a complete fill already exists' : `a pattern with at most ${stopAt.dead} dead squares and ${stopAt.wipe} failing slots already exists`; this.log(`Refine best families: skipped, ${m}.`); return { skipped: m }; }
     const cands = () => { const fams = new Set(), out = [];
-      for (const L of this.ranked()) { if (fams.has(L.family) || !(L.probe && L.probe.cost < 999) && !L.patterns.length) continue; fams.add(L.family); out.push(L); if (out.length >= Math.max(3 * topK, 6)) break; }
+      for (const L of this.ranked()) { if (fams.has(L.family) || this.overLong(L) || !(L.probe && L.probe.cost < 999) && !L.patterns.length) continue; fams.add(L.family); out.push(L); if (out.length >= Math.max(3 * topK, 6)) break; }
       return out; };
     if (!cands().length) { this.log('Refine best families: skipped, no layout has a starting pattern yet.'); return { skipped: 'no layout has a starting pattern yet' }; }
     const fs = this.famStats; let total = 0;
@@ -711,7 +852,7 @@ class Engine {
 
   // Full fill attempt (longer start search + anneal) on the top layouts.
   async fullAttempt({ topK = 3, startSecs = 10, annealSecs = 30 }) {
-    const top = this.ranked().filter(L => !L.probe || L.probe.cost < 999).slice(0, topK);
+    const top = this.ranked().filter(L => !this.overLong(L) && (!L.probe || L.probe.cost < 999)).slice(0, topK);
     if (!top.length) { this.log('Full fill attempt: skipped, no layout has a starting pattern yet.'); return { skipped: 'no layout has a starting pattern yet' }; }
     this.log(`Full fill attempt on ${top.length} layout(s)`);
     await Promise.all(top.map(L => this.probe(L, { startSecs, annealSecs }, 'full')));
@@ -720,16 +861,16 @@ class Engine {
   // Black-square search + fill. Each run is one of: a fresh starting pattern (new seed) on one of the top ~3k layouts,
   // a run from an existing pattern of the top k layouts, or a repair of the failing slots (window search, flipping, theme-word swap).
   // User data: 150 long restarts from the current best improved nothing; fresh attempts gave every improvement.
-  async fillStage({ minutes, topK = 2, restartSecs = 60, repair = true, flip = true, swap = true, freshShare = 0.4, repairShare = 0.3 }) {
+  async fillStage({ minutes, topK = 2, restartSecs = 60, repair = true, flip = true, swap = true, relocate = true, freshShare = 0.4, repairShare = 0.3 }) {
     const until = Date.now() + minutes * 60000;
-    const usable = () => this.ranked().filter(L => L.patterns.length || (L.probe && L.probe.cost < 999));
+    const usable = () => this.ranked().filter(L => !this.overLong(L) && (L.patterns.length || (L.probe && L.probe.cost < 999)));
     if (!usable().length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
     this.log(`Black-square search: ${minutes} min, ${this.pool.n} parallel runs; fresh starts on the top ${topK * 3} layouts, deeper work on the top ${topK}`);
     const pending = new Set();
     const one = () => {
       const all = usable(), core = all.slice(0, topK), wide = all.slice(0, topK * 3);
       const secs = Math.max(10, Math.min(restartSecs, (until - Date.now()) / 1000));
-      const kinds = [repair && 'window', flip && 'flip', swap && 'swap'].filter(Boolean);
+      const kinds = [repair && 'window', flip && 'flip', swap && 'swap', relocate && 'relocate'].filter(Boolean);
       const roll = Math.random(); let p;
       const coreFail = core.filter(L => L.best && (L.best.wipe > 0 || (L.hotPat && repair)));
       if (roll < freshShare || !core.some(L => L.patterns.length)) {
@@ -738,7 +879,8 @@ class Engine {
       } else if (roll < freshShare + repairShare && kinds.length && coreFail.length) {
         const L = coreFail[Math.floor(Math.random() * coreFail.length)], kind = kinds[Math.floor(Math.random() * kinds.length)];
         const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repair can aim at its hot slots
-        p = hotOnly ? this.repair(L) : kind === 'flip' ? this.flipRepair(L, Math.min(60, secs)) : kind === 'swap' ? this.swapRepair(L) : this.repair(L);
+        p = kind === 'relocate' ? this.relocateRepair(L).then(r => r || (hotOnly ? this.repair(L) : null))
+          : hotOnly ? this.repair(L) : kind === 'flip' ? this.flipRepair(L, Math.min(60, secs)) : kind === 'swap' ? this.swapRepair(L) : this.repair(L);
       } else {
         const withPats = core.filter(L => L.patterns.length), L = withPats[Math.floor(Math.random() * withPats.length)];
         const pats = [...L.patterns].sort((a, b) => costOf(a) - costOf(b));
@@ -768,7 +910,8 @@ class Engine {
     L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
     this.layouts.push(L); this.focus = L.id;
     this.log(`Pasted layout added as #${L.id}: ${placed.length} theme words, layout score ${L.score.toFixed(1)}` +
-      (L.m0 !== 'pass' ? ', WARNING: the quick check says it cannot be filled at this black-square budget' : '') + (L.struct === 'impossible' ? ', WARNING: no valid black-square structure exists' : '') + '.');
+      (L.m0 !== 'pass' ? ', WARNING: the quick check says it cannot be filled at this black-square budget' : '') + (L.struct === 'impossible' ? ', WARNING: no valid black-square structure exists' : '') +
+      ((L.feat.forcedLong = forcedLongest(g, N)) < 99 && this.longMax > 0 && L.feat.forcedLong > this.longMax ? `, WARNING: its theme words force a fill word of ${L.feat.forcedLong}+ letters (limit ${this.longMax})` : '') + '.');
     if (pattern) {
       const rec = await this.registerPattern(L, pattern, 'pasted');
       if (!rec) this.log('The pasted black squares could not be evaluated.');
@@ -807,6 +950,8 @@ class Engine {
       const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
       const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, gen: s.gen || null, probe: s.probe, full: s.full || null, fresh: s.fresh || null, parent: s.parent || null, swap: s.swap || null, hotPat: s.hotPat || null, patterns: s.patterns, best: null };
       L.feat = this.layscore.features(g, this.N, L.ents); L.score = L.feat.score;   // always the current score version
+      L.patterns = (L.patterns || []).filter(p => p.pattern);   // exported runs keep only the best pattern's text
+      if (s.best && s.best.pattern && !L.patterns.some(p => p.pattern === s.best.pattern)) L.patterns.push(Object.assign({}, s.best));
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
       L.best = [...L.patterns].sort((a, b) => costOf(a) - costOf(b))[0] || null;
       this.layouts.push(L); this.seen.add(s.rows.join('').toUpperCase().replace(/\./g, '.'));
@@ -825,4 +970,4 @@ class Engine {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };
+if (typeof module !== 'undefined') module.exports = { linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

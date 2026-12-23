@@ -26,7 +26,7 @@ int ac_deadcount(){ // full propagation that continues past wipeouts; returns #s
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&!dead[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0;
   int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; } else if(r>0) inq[t]=1; } }
  for(int s=0;s<ns;s++) inq[s]=0;
- return nd+budget_excess(); }
+ return nd+budget_excess()+long_excess(); }
 long acoks=0; char bestblk[MAXN][MAXN]; int TBF; char fixedc[MAXN][MAXN]; char capm[MAXN][MAXN]; char blk[MAXN][MAXN];
 int fr[MAXN*MAXN][2], nf;
 int structural(){ int bad=0;
@@ -82,5 +82,5 @@ int main(int argc,char**argv){
  if(setup_grid()) wipe=ac_deadcount(); else wipe=999;
  int L=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) L+=!blk[r][c];
  printf("struct %d conn %d dead %d wipeouts %d white %d\n",st,cn,d,wipe,L);
- if(getenv("WIPES")&&wipe<999) for(int s=0;s<ns;s++) if(cnt[s]==0) printf("WIPE %d %d %d %d\n",sl[s].r,sl[s].c,sl[s].d,sl[s].L);
+ if(getenv("WIPES")&&wipe<999){ for(int s=0;s<ns;s++) if(cnt[s]==0) printf("WIPE %d %d %d %d\n",sl[s].r,sl[s].c,sl[s].d,sl[s].L); for(int s=0;s<ns;s++) if(cnt[s]>0&&is_long(s)) printf("LONG %d %d %d %d\n",sl[s].r,sl[s].c,sl[s].d,sl[s].L); }
  return 0; }

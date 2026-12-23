@@ -133,7 +133,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
         <div class="sbody" id="sb-fill" hidden>
         <p>Fresh starting patterns on the top layouts, short restarts from the best patterns, and repair of failing slots. Every pattern with 0 dead squares and 0 failing slots gets a real fill attempt; ones that can't be filled are marked and the search moves past them. Stops when a grid fills.</p>
         <div class="opts"><label>Minutes <input type="number" id="min-fill" value="10" min="0.5" step="0.5"></label><label>Seconds per restart <select id="fill-run"><option value="auto" selected>Auto (recommended)</option><option value="30">30 s: many quick restarts</option><option value="60">60 s</option><option value="90">90 s</option><option value="120">120 s</option><option value="180">180 s</option><option value="300">300 s: few long restarts</option></select></label><label>Layouts <input type="number" id="fill-k" value="2" min="1" max="8"></label></div>
-        <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label><label class="ck"><input type="checkbox" id="st-swap" checked> theme-word swaps</label></div>
+        <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label><label class="ck"><input type="checkbox" id="st-swap" checked> theme-word swaps</label><label class="ck"><input type="checkbox" id="st-relocate" checked> moving theme words into open slots</label></div>
         </div>
         <div class="st" id="s-fill" aria-live="polite"></div>
       </div>
@@ -212,10 +212,12 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
       <label for="fill">Minimum white squares (%)</label><input type="number" id="fill" value="78" min="60" max="90" step="1">
       <label for="minscore">Fill-word quality (min score)</label><input type="number" id="minscore" value="50" min="30" max="80" step="5">
       <label for="weakmax">Weaker entries allowed</label><span class="pair"><input type="number" id="weakmax" value="3" min="0" max="20" step="1" aria-describedby="weakhelp"> scoring at least <input type="number" id="weakfloor" value="40" min="20" max="80" step="5" aria-label="Lowest score allowed for weaker entries"></span>
+      <label for="longmax">Longest fill word (letters)</label><input type="number" id="longmax" value="12" min="0" max="31" step="1" aria-describedby="longhelp">
       <label for="workers">Parallel workers</label><input type="number" id="workers" min="1" max="64">
       <label for="wlfile">Own word list (optional)</label><input type="file" id="wlfile" accept=".txt,.dict,.csv">
     </div>
     <p class="help" id="weakhelp">Weaker entries: a fill may use up to this many words scoring below the quality score (but at least the second number). The search prefers strong words, so a fill with fewer weak entries comes first when one exists. 0 turns this off. Weak entries are underlined on the grid and listed in the log.</p>
+    <p class="help" id="longhelp">Longest fill word: layouts whose theme words force a longer fill word anywhere are skipped (checked in a few milliseconds), and in black-square patterns a fill slot longer than this counts as failing. Theme words may be longer. In your runs, layouts forcing 13+ letter fill words almost never came close to filling. 0 turns this off.</p>
     <p class="help" id="wlinfo">Word list: Crossword Nexus collaborative list (MIT licence), loading…</p>
     <p class="help">Rules always enforced: every letter crossed, no 2-letter words, all required families placed, theme words longer than 5 letters kept off the outer edge, longest words pulled toward the quarter lines.</p>
     </div></div>

@@ -61,6 +61,11 @@ int restrict_(int t,int j,int mask){ int nb=sl[t].nb;
 int inq[MAXS];
 // slots whose remaining words are all weak (only whole-word slots count)
 static inline int forced_weak(int s){ if(sl[s].kind||sdrop[s]||!cnt[s]) return 0; int nb=sl[s].nb; uint64_t*sb=strongb[sl[s].L]; for(int k=0;k<nb;k++) if(dom[s][k]&sb[k]) return 0; return 1; }
+// over-long fill slots: a slot longer than LONGMAX with at least one open cell counts as failing (env LONGMAX; 0 = off).
+// Data from the user's runs: patterns whose longest fill slot is 16+ letters almost never get close to a fill.
+int LONGMAX=0;
+int is_long(int s){ if(!LONGMAX||sl[s].L<=LONGMAX) return 0; for(int i=0;i<sl[s].L;i++) if(grid[sl[s].cr[i]][sl[s].cc[i]]=='.') return 1; return 0; }
+int long_excess(){ if(!LONGMAX) return 0; int n=0; for(int s=0;s<ns;s++) n+=cnt[s]>0&&is_long(s); return n; }   // a slot already wiped out counts once
 int budget_excess(){ if(!WEAKMAX) return 0; int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); return fw>WEAKMAX? fw-WEAKMAX : 0; }
 // after propagation: more forced-weak slots than the budget fails; exactly the budget leaves only strong words elsewhere
 int budget_step(){ int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); if(fw>WEAKMAX) return -1; if(fw<WEAKMAX) return 0;
@@ -121,7 +126,7 @@ int search(){
  }
  return 0; }
 
-void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); wkW=calloc(600000,1); { const char*e=getenv("WEAKMAX"); WEAKMAX=e?atoi(e):0; }
+void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); wkW=calloc(600000,1); { const char*e=getenv("WEAKMAX"); WEAKMAX=e?atoi(e):0; e=getenv("LONGMAX"); LONGMAX=e?atoi(e):0; }
  FILE*f=fopen(fn,"r"); char b[64]; while(fscanf(f,"%63s",b)==1){int L=strlen(b); int weak=0; if(L&&b[L-1]=='*'){ if(!WEAKMAX) continue; b[--L]=0; weak=1; }
    if(L<2||L>MAXL||L>N) continue; if(nw>=600000) break; wkW[nw]=weak; W[nw++]=strdup(b);} fclose(f);
  for(int i=0;i<nw;i++) lwn[strlen(W[i])]++;

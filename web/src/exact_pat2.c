@@ -29,14 +29,14 @@ int connected(){ static int seen[MAXN][MAXN]; memset(seen,0,sizeof seen); int q[
 int closeA(int r,int c,int L){ if(L==0) return 1; if(L<3) return 0; return okA[r][c-L+1][c]; char p[MAXN+1]; for(int i=0;i<L;i++){char ch=fixedc[r][c-L+1+i]; p[i]=ch?ch:'?';} p[L]=0; int*m=patmask(p); if(!m[0]) return 0; for(int i=0;i<L;i++) amask[r][c-L+1+i]=m[i]; return 1; }
 int closeD(int r,int c,int L){ if(L==0) return 1; if(L<3) return 0; return okD[c][r-L+1][r]; char p[MAXN+1]; for(int i=0;i<L;i++){char ch=fixedc[r-L+1+i][c]; p[i]=ch?ch:'?';} p[L]=0; int*m=patmask(p); if(!m[0]) return 0; for(int i=0;i<L;i++){ if(!(amask[r-L+1+i][c]&m[i])) return 0; } return 1; }
 int colLen[MAXN];
-void precompute_ok(){ char p[MAXN+1];
+void precompute_ok(){ char p[MAXN+1]; int LM=getenv("LONGMAX")?atoi(getenv("LONGMAX")):0;
  for(int r=0;r<N;r++) for(int s=0;s<N;s++) for(int e=s+2;e<N;e++){ int bad=0; for(int c=s;c<=e;c++) if(capm[r][c]) bad=1; if(bad) break; int n=0; for(int c=s;c<=e;c++){char ch=fixedc[r][c]; p[n++]=ch?ch:'?';} p[n]=0;
    // run must be bounded: before s and after e are black/edge -> fixed letters there would extend run
    if(s>0&&fixedc[r][s-1]) continue; if(e<N-1&&fixedc[r][e+1]) continue;
-   int*m=patmask(p); okA[r][s][e]=m[0]?1:0; }
+   int*m=patmask(p); okA[r][s][e]=m[0]?1:0; if(LM&&n>LM&&strchr(p,'?')) okA[r][s][e]=0; }
  for(int c=0;c<N;c++) for(int s=0;s<N;s++) for(int e=s+2;e<N;e++){ int bad=0; for(int r=s;r<=e;r++) if(capm[r][c]) bad=1; if(bad) break; int n=0; for(int r=s;r<=e;r++){char ch=fixedc[r][c]; p[n++]=ch?ch:'?';} p[n]=0;
    if(s>0&&fixedc[s-1][c]) continue; if(e<N-1&&fixedc[e+1][c]) continue;
-   int*m=patmask(p); okD[c][s][e]=m[0]?1:0; } }
+   int*m=patmask(p); okD[c][s][e]=m[0]?1:0; if(LM&&n>LM&&strchr(p,'?')) okD[c][s][e]=0; } }
 int canEndA(int r,int s,int c){ int maxe=c+availR[r][c]; for(int e=(c>s+2?c:s+2);e<=maxe;e++) if(okA[r][s][e]) return 1; return 0; }
 int canEndD(int c,int s,int r){ int maxe=r+availD[r][c]; for(int e=(r>s+2?r:s+2);e<=maxe;e++) if(okD[c][s][e]) return 1; return 0; }
 int leaf(){

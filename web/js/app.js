@@ -33,7 +33,7 @@ treadmill walkingpad runningpad pad`;
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
   'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip',
-  'st-swap', 'al-notify', 'al-sound', 'weakmax', 'weakfloor'];
+  'st-swap', 'st-relocate', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -441,6 +441,8 @@ async function run() {
   const wk = weakBudget(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'xwb.txt': wk.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
   engine.weakMax = wk.max; engine.weakFloor = wk.floor;
+  engine.longMax = Math.max(0, Math.min(c.N, Math.round(+val('longmax') || 0)));
+  if (engine.longMax) log(`Longest fill word: ${engine.longMax} letters. Layouts that force a longer one are skipped, and longer fill slots count as failing.`);
   if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed (${wk.n.toLocaleString()} such words).`);
   // the "room for crossing words / avoid one-square gaps" generator setting did not raise fill chances (user A/B export), so it is off;
   // the 45+/40+ fallback fill is replaced by the weaker-entries budget
@@ -466,7 +468,7 @@ async function run() {
       if (s === 'layout') r = await engine.layoutStage({ minutes: mins, runSecs: layoutSecs(), stopAt: stopAt('layout') });
       if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: layoutSecs(), stopAt: stopAt('elite') });
       if (s === 'full') r = await engine.fullAttempt({ topK: c.workers });   // one layout per worker
-      if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip'), swap: val('st-swap') });
+      if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip'), swap: val('st-swap'), relocate: val('st-relocate') });
       stageT1[s] = Date.now() - engine.t0;
       stationState(s, r && r.skipped ? `Skipped: ${r.skipped}.` : `Done in ${fmt((Date.now() - start) / 1000)}. ` + stageSummary(s), false);
     }
@@ -503,8 +505,9 @@ function stageSummary(s) {
 function stageSummary0(s) {
   const st = engine.stats, best = engine.ranked()[0];
   const clean = engine.solution ? ' Found a complete fill.' : '';
-  const extra = [st.freshRuns && `${st.freshRuns} fresh starts`, st.flipRuns && `${st.flipRuns} flipping repairs`, st.repairRuns && `${st.repairRuns} window repairs`, st.swapRuns && `${st.swapRuns} theme-word swaps`, st.fillChecks && `${st.fillChecks} full fill checks`].filter(Boolean).join(', ');
-  if (s === 'layout' || s === 'elite') return `${st.layoutRuns} generator runs, ${st.passing} layouts kept, ${st.withStart} with a starting pattern.` + clean;
+  const extra = [st.freshRuns && `${st.freshRuns} fresh starts`, st.flipRuns && `${st.flipRuns} flipping repairs`, st.repairRuns && `${st.repairRuns} window repairs`, st.swapRuns && `${st.swapRuns} theme-word swaps`, st.relocRuns && `${st.relocRuns} theme-word moves (${st.relocKept || 0} kept)`, st.fillChecks && `${st.fillChecks} full fill checks`].filter(Boolean).join(', ');
+  const skipped = [st.forcedLong && `${st.forcedLong} skipped for forcing a fill word over ${engine.longMax} letters`, st.forcedImpossible && `${st.forcedImpossible} with no valid black squares`].filter(Boolean).join(', ');
+  if (s === 'layout' || s === 'elite') return `${st.layoutRuns} generator runs, ${st.passing} layouts kept, ${st.withStart} with a starting pattern${skipped ? ' (' + skipped + ')' : ''}.` + clean;
   if (s === 'full') return best && best.best ? `Best: ${resultText(best.best)}.` : 'No pattern found yet.';
   return engine.solution ? 'Filled!' : best && best.best ? `Best: ${resultText(best.best)}${extra ? '; ' + extra : ''}.` : '';
 }
@@ -623,9 +626,10 @@ function cellInfo() {
     const sl = slotAt(S.cells, S.N, r, c, d); if (!sl) continue;
     const name = d ? 'Down' : 'Across', show = sl.pat.toUpperCase().replace(/\?/g, '_');
     if (sl.len < 3) { parts.push(`${name}: ${sl.len === 1 ? 'no word (the letter is not crossed this way)' : 'only 2 squares (too short)'}`); continue; }
-    const failing = S.wipes && S.wipes.some(([a, b, dd, len]) => dd === d && (d ? (b === c && r >= a && r < a + len) : (a === r && c >= b && c < b + len)));
+    const hit = S.wipes && S.wipes.find(([a, b, dd, len]) => dd === d && (d ? (b === c && r >= a && r < a + len) : (a === r && c >= b && c < b + len)));
+    const failing = !!hit, tooLong = !!(hit && hit[4]);
     const n = sl.pat.includes('?') ? fitCount(sl.pat) : null;
-    parts.push(`${name} <b>${esc(show)}</b>${n === null ? '' : `: ${n.toLocaleString()} word${n === 1 ? '' : 's'} fit`}${failing ? ' (failing slot: no fill works with its crossings)' : ''}`);
+    parts.push(`${name} <b>${esc(show)}</b>${n === null ? '' : `: ${n.toLocaleString()} word${n === 1 ? '' : 's'} fit`}${tooLong ? ` (failing slot: longer than ${engine.longMax} letters, too long to fill)` : failing ? ' (failing slot: no fill works with its crossings)' : ''}`);
   }
   const dead = S.dead && S.dead.has(r * S.N + c) ? ' Dead square: no across word and down word agree on a letter here.' : '';
   box.innerHTML = `<b>${where}</b>: ${parts.join(' · ')}.${dead}`;
@@ -934,7 +938,7 @@ function stationSummaries() {
   set('sum-layout', `${val('min-layout')} min · ${restart('layout-run')} · ${stop('layout')}`);
   set('sum-elite', `${val('min-elite')} min · top ${val('elite-k')} families · ${stop('elite')}`);
   set('sum-full', `${+val('workers') || 1} layouts (one per worker)`);
-  const rp = [val('st-repair') && 'window', val('st-flip') && 'flipping', val('st-swap') && 'swaps'].filter(Boolean).join(', ') || 'no repair';
+  const rp = [val('st-repair') && 'window', val('st-flip') && 'flipping', val('st-swap') && 'swaps', val('st-relocate') && 'moves'].filter(Boolean).join(', ') || 'no repair';
   set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${rp}`);
 }
 document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
