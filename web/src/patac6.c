@@ -1,4 +1,5 @@
 #include "aclib.h"
+#include "bpest.h"
 #ifndef ACPEN
 #define ACPEN 30.0
 #endif
@@ -180,6 +181,7 @@ int main(int argc,char**argv){
  int dc=deadcells(); double cur=TOT(dc,nb0,structural(),connected()), best=1e18; int bestL=0;
  if(argc<=9){ fprintf(stderr,"patac6 needs a structurally valid start pattern (arg 9)\n"); return 1; }
  { int st0=structural(); if(st0||!connected()){ fprintf(stderr,"start pattern not structurally valid (struct %d)\n",st0); return 1; } }
+ double BPW=envd("BPW",0), BPREF=envd("BPREF",100);
  long rejected=0, wipeevals=0; int lastwipe=-1; double SLK=envd("ASLACK",0.02), UNSATP=envd("UNSATP",WP);
  // TBSOFT (env): the target black count; blacks above it (up to the hard budget TB) cost XBW each, so patterns within the target win ties
  int TBS=getenv("TBSOFT")?atoi(getenv("TBSOFT"))-caps:1<<30; double XBW=envd("XBW",4.0);
@@ -201,7 +203,7 @@ int main(int argc,char**argv){
   for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
   int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
   int nlr=0; if(nbl>TBF||structural()||!connected()||(nlr=longruns())>curLR){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }
-  int d2=deadcells(); int wipe=99; int acpass=0; double slk=0; int drawn=0;   // drawn: uacc was drawn for this move
+  int d2=deadcells(); int wipe=99; int acpass=0; double slk=0; int drawn=0; double bpv=0;   // drawn: uacc was drawn for this move
   if(d2==0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
      if(setup_grid()){
        if(EARLY){ // threshold drawn before the evaluation: reject as soon as the cost provably exceeds it
@@ -209,17 +211,23 @@ int main(int argc,char**argv){
          int nlong=0; for(int q=0;q<ns;q++){ ac_long[q]=is_long(q); nlong+=ac_long[q]; }
          double lim=floor((thr+slk0)/WP)-nlong; if(lim<0){ early0++; goto reject; } ac_limit=lim>1e6?1<<30:(int)lim; ac_aborted=0; }
        wipe=ac_deadcount(); ac_limit=1<<30; memset(ac_long,0,ns); wipeevals++; if(EARLY&&ac_aborted){ earlyab++; goto reject; }
-       slk=slack_now(SLK); if(wipe==0){ setup_grid(); double ls; if(root_ac(&ls)) acpass=1; else wipe=1; } } }
+       slk=slack_now(SLK); if(wipe==0){ setup_grid(); double ls; if(root_ac(&ls)){ acpass=1; if(BPW>0) bpv=bp_estimate(30,0,0); } else wipe=1; } } }
   double nc=EVAL(d2,wipe,nbl)-slk;
+  // estimated fill count (env BPW, idea 1): a clean grid estimated below BPREF (log2) fills costs BPW*(BPREF-est)/10, capped at
+  // BPW*15 (one failing slot), so the search drifts toward clean grids likelier to fill
+  if(acpass&&BPW>0){ double sh=(BPREF-(bpv<BPREF?bpv:BPREF))/10.0; if(sh>15) sh=15; nc+=BPW*sh; }
   if(acpass){ uint64_t hh=blkhash(); int mm=memo_get(hh); int L=0; for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) L+=!blk[rr][cc];
     if(!mm){ int res=solve(solsec); acoks++; mm=res==1?1:res==0?2:3; memo_put(hh,mm);
       if(mm==1) n_solved++; else if(mm==2) n_unsat++; else n_tout++;
       fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,mm==1?"SOLVED":mm==3?"timeout":"unsat",nodes);
-      if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } }
+      if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); }
+      // experiments (env CLEANDUMP=file): append every new clean state's grid and its fill result
+      if(getenv("CLEANDUMP")){ FILE*cf=fopen(getenv("CLEANDUMP"),"a"); if(cf){ fprintf(cf,"CLEAN %s\n",mm==1?"solved":mm==2?"unsat":"timeout");
+        for(int rr=0;rr<N;rr++){ for(int cc=0;cc<N;cc++) fprintf(cf,"%c ",blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.')); fprintf(cf,"\n"); } fclose(cf); } } }
     if(mm==2) nc+=UNSATP; else if(mm==3) nc+=UNSATP*0.5; }
   if(nc<=cur||exp((cur-nc)/T)>(drawn?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe; curLR=nlr;
   } else { reject: for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; }
-  if(bestL) break;
+  if(bestL&&!getenv("NOSTOP")) break;   // NOSTOP (experiments): keep searching after a fill
   if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld cost %.2f dead %d wipeouts %d blacks %d (rejected %ld)\n",it,cur,d2,wipe==99?-1:wipe,nbl,rejected);}
  }
  fprintf(stderr,"ITERS %ld\n",itdone); fprintf(stderr,"EVALS %ld early-skip %ld early-abort %ld\n",wipeevals,early0,earlyab); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout);

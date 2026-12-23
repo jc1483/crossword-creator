@@ -619,6 +619,22 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    from the user's grid 2 long runs stay 2 (budget full; removing them needs several coordinated moves); from 2 fresh exact_pat2 starts
    0 long runs at the end. `hotrepair.js` and `STAGE=3 fillcheck.js` pass (still fills #1434).
 
+48. **Research round + idea 1, estimated fill count (2026-12-23).** Web research (Orca, Dr.Fill, Botea & Bulitko's optimization
+   crosswords, constraint-solving literature) → 8 ideas, ranked in the user's planning doc "Crossword generator improvement plan"
+   (claude.ai artifact https://claude.ai/artifact/7kWtsufxbpWUPoFthgjVBi; status column per idea). Idea 1 tested:
+   - `web/src/bpest.h` (`bp_estimate(iters,&e1,&its)`): after arc consistency, log2 estimated fills by belief propagation between
+     crossing slots (letter messages per cell, damped 0.5, Bethe estimate log Z = Σ_s log Z_s − Σ_cells log Z_c; exact on a tree) and the
+     independent first-moment estimate e1. `web/src/fillest.c` = CLI (`fillest GRID DICT [iters] [solve_secs]`, prints `EST … e0 e1 bp`
+     and optionally the solve `RESULT`). ~66 ms per 21×21 grid with 30 rounds natively (8 rounds: 41 ms, AUC 0.83; 3: 23 ms, 0.82).
+   - patac6 gained experiment env: `CLEANDUMP=file` (append every new clean state + its fill result), `NOSTOP` (keep going after a fill),
+     `BPW`/`BPREF` (penalty BPW·min(15,(BPREF−est)/10) on clean states). Defaults off → behaviour unchanged; wasm not rebuilt.
+   - Prediction (clean grids, labels from the solver): #1434 at 50+ (882 grids from patac6, 105 fill / 777 unsat): bp AUC 0.95, e1 0.93,
+     product of domain sizes 0.82; fill median 2^75 vs unsat 2^32. #700 (export 1814) at 45+ (834: 600/234): bp 0.87, e1 0.82, e0 0.51.
+     Failing-slot count is 0 for all (AUC 0.5). Across exports' best grids the separation is confounded with fill % (74% vs 80%).
+   - **Steering by it did not help:** patac6 on #1434 50+, 60 s × 6 seeds: BPW=0 filled 4/6; BPW=1 BPREF=100 2/6; BPW=1 BPREF=60 2/6.
+     Not adopted in the search score. Next uses to try: longer solves for high-estimate timeouts (timeouts' median 2^66, close to fills),
+     rank families in the fill stage by their clean grids' estimates. Data: /tmp/est (not kept).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
