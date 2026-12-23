@@ -135,10 +135,12 @@ int main(int argc,char**argv){
  FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1) tok[nt++]=b[0]; fclose(f); N=(int)(sqrt(nt)+0.5);
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){char ch=tok[r*N+c]; fixedc[r][c]=(ch=='.'||ch=='_')?0:(ch>='A'&&ch<='Z'?ch+32:ch);}
  load_dict(argv[3]);
- // precompute okR
+ // precompute okR (fill runs over LONGMAX are not allowed: a run with an open square is fill)
+ int LM=LONGMAX;
  for(int d=0;d<2;d++) for(int line=0;line<N;line++) for(int s=0;s<N;s++) for(int e=s+2;e<N;e++){ char p[MAXN+1]; int n=0,bad=0; for(int i=s;i<=e;i++){int r,c; cellat(d,line,i,&r,&c); char ch=fixedc[r][c]; p[n++]=ch?ch:'?';} p[n]=0;
    int r,c; if(s>0){cellat(d,line,s-1,&r,&c); if(fixedc[r][c]) bad=1;} if(e<N-1){cellat(d,line,e+1,&r,&c); if(fixedc[r][c]) bad=1;}
-   okR[d][line][s][e]= (!bad && e-s+1<=MAXFILL && patmask(p)[0])?1:0; }
+   int open=0; for(int i=0;i<n;i++) if(p[i]=='?') open=1;
+   okR[d][line][s][e]= (!bad && e-s+1<=MAXFILL && !(LM&&open&&e-s+1>LM) && patmask(p)[0])?1:0; }
  int R,C,D; char w[64];
  for(int rsN=0;rsN<restarts;rsN++){
   memset(st,-1,sizeof st); memset(lvl,0,sizeof lvl); memset(rs,-1,sizeof rs); memset(re,-1,sizeof re); memset(rlvl,0,sizeof rlvl); for(int r=0;r<N;r++)for(int c=0;c<N;c++) msk[r][c][0]=msk[r][c][1]=0x3ffffff;

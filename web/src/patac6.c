@@ -29,6 +29,10 @@ int ac_deadcount(){ // full propagation that continues past wipeouts; returns #s
   int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; nl+=!ac_long[t]; if(nl>ac_limit){ for(int u=0;u<ns;u++) inq[u]=0; ac_aborted=1; return nd; } } else if(r>0) inq[t]=1; } }
  for(int s=0;s<ns;s++) inq[s]=0;
  return nd+strict_excess(dead)+long_excess(); }   // strict_excess replaces budget_excess (it counts forced-weak slots too)
+// fill runs longer than LONGMAX (a run with at least one non-theme square): a hard rule since 2026-12-23. As a soft +1 failing slot
+// the search traded them for other slots (user grid: 14- and 20-letter fill runs on a layout that can keep every run at 9).
+// A move may not raise the count; a start that already has some (pasted grid, old session) keeps them until a move removes one.
+int longruns(void);
 long acoks=0; char bestblk[MAXN][MAXN]; int TBF; char fixedc[MAXN][MAXN]; char capm[MAXN][MAXN]; char blk[MAXN][MAXN];
 int fr[MAXN*MAXN][2], nf;
 int structural(){ int bad=0;
@@ -36,6 +40,10 @@ int structural(){ int bad=0;
    int dr=d,dc=1-d,a=0,b=0,rr=r-dr,cc=c-dc; while(rr>=0&&cc>=0&&!blk[rr][cc]){a++;rr-=dr;cc-=dc;} rr=r+dr;cc=c+dc; while(rr<N&&cc<N&&!blk[rr][cc]){b++;rr+=dr;cc+=dc;}
    int L=a+b+1; if(L<3) bad+=(L==1?2:1); }
  return bad; }
+int longruns(void){ if(!LONGMAX) return 0; int n=0;
+ for(int d=0;d<2;d++) for(int a=0;a<N;a++){ int b=0; while(b<N){ int r=d?b:a, c=d?a:b; if(blk[r][c]){ b++; continue; }
+   int s=b, open=0; while(b<N){ int rr=d?b:a, cc=d?a:b; if(blk[rr][cc]) break; if(!fixedc[rr][cc]) open=1; b++; } if(open&&b-s>LONGMAX) n++; } }
+ return n; }
 int connected(){ static int seen[MAXN][MAXN]; memset(seen,0,sizeof seen); int q[MAXN*MAXN][2],h=0,t=0,tot=0;
  for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(!blk[r][c]){tot++; if(!t){q[t][0]=r;q[t][1]=c;t++;seen[r][c]=1;}}
  while(h<t){int r=q[h][0],c=q[h][1];h++; int dd[4][2]={{0,1},{1,0},{0,-1},{-1,0}}; for(int k=0;k<4;k++){int a=r+dd[k][0],b=c+dd[k][1]; if(a>=0&&b>=0&&a<N&&b<N&&!blk[a][b]&&!seen[a][b]){seen[a][b]=1;q[t][0]=a;q[t][1]=b;t++;}}}
@@ -93,10 +101,10 @@ static int g_TBS=1<<30; static double g_XBW=4.0; static int fl_nbl=0;
 // ---------------- FLIP mode: steepest-descent black-square flipping around the failing slots ----------------
 static double wall_end_g=0;
 static int focus[MAXN][MAXN];
-static double fl_solsec=10; static int fl_bestL=0;
+static double fl_solsec=10; static int fl_bestL=0; static int fl_lr0=1<<30;   // long fill runs of the flip start (may not rise)
 static int st_eval(int*dd,int*ww){ // full evaluation of blk; returns 1 if valid; sets dead/wipe; tries to solve if AC passes
  int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]]; fl_nbl=nbl;
- if(nbl>TBF||structural()||!connected()) return 0;
+ if(nbl>TBF||structural()||!connected()||longruns()>fl_lr0) return 0;
  int d=deadcells(); *dd=d; *ww=99; fl_slack=0; if(d) return 1;
  for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
  if(!setup_grid()) return 1;
@@ -182,7 +190,8 @@ int main(int argc,char**argv){
  fprintf(stderr,"start: dead %d wipeouts %d blacks %d (budget %d)\n",d0,d0?-1:w0,nbl0,TBF);
  double wall_end=getenv("WALL")?now_s()+atof(getenv("WALL")):0; long itdone=0;
  int EARLY=getenv("EARLY")?atoi(getenv("EARLY")):1; double uacc=1; long early0=0, earlyab=0;   // early rejection on by default (EARLY=0 turns it off)
- if(getenv("FLIP")){ g_TBS=TBS; g_XBW=XBW; wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
+ int curLR=longruns(); if(curLR) fprintf(stderr,"start has %d fill run(s) longer than %d letters\n",curLR,LONGMAX);
+ if(getenv("FLIP")){ fl_lr0=curLR; g_TBS=TBS; g_XBW=XBW; wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
  for(long it=0;it<iters;it++){ itdone=it;
   if(wall_end>0 && (it&63)==0 && now_s()>wall_end) break;
   double T=T0*(1-(double)it/iters)+0.02;
@@ -191,7 +200,7 @@ int main(int argc,char**argv){
   int extra=rand()%3; for(int e=0;e<extra;e++){ int rr=r+rand()%5-2, cc=c+rand()%5-2; if(rr<0||cc<0||rr>=N||cc>=N) continue; if(fixedc[rr][cc]||capm[rr][cc]) continue; int dup=0; for(int q=0;q<nm;q++) if(mr[q]==rr&&mc[q]==cc) dup=1; if(!dup){mr[nm]=rr;mc[nm]=cc;nm++;} }
   for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
   int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
-  if(nbl>TBF||structural()||!connected()){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }
+  int nlr=0; if(nbl>TBF||structural()||!connected()||(nlr=longruns())>curLR){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }
   int d2=deadcells(); int wipe=99; int acpass=0; double slk=0; int drawn=0;   // drawn: uacc was drawn for this move
   if(d2==0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
      if(setup_grid()){
@@ -208,7 +217,7 @@ int main(int argc,char**argv){
       fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,mm==1?"SOLVED":mm==3?"timeout":"unsat",nodes);
       if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } }
     if(mm==2) nc+=UNSATP; else if(mm==3) nc+=UNSATP*0.5; }
-  if(nc<=cur||exp((cur-nc)/T)>(drawn?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe;
+  if(nc<=cur||exp((cur-nc)/T)>(drawn?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe; curLR=nlr;
   } else { reject: for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; }
   if(bestL) break;
   if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld cost %.2f dead %d wipeouts %d blacks %d (rejected %ld)\n",it,cur,d2,wipe==99?-1:wipe,nbl,rejected);}

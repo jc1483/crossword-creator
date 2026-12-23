@@ -610,6 +610,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      Shares fresh 0.5 / repair 0.4 / anneal 0.1 (was 0.4/0.3/0.3). Test: `web/test/fillfamilies.js` (stubbed jobs: all 5 families get work);
      `STAGE=3 node web/test/fillcheck.js` still fills #1434.
 
+47. **Longest fill word is a hard limit in the black-square search (2026-12-23, user report).** A user grid from layout search (78%,
+   limit 10) had fill runs of 14 and 20 letters although the layout's forced longest run is 9: `long_excess` only added +1 failing slot per
+   long run, so patac6 traded long runs for other failing slots. Now patac6 `longruns()` (runs > LONGMAX with a non-theme square) is a
+   move constraint: a move may not raise the count (main loop and flip mode); a start that already has some (pasted grid, old session) keeps
+   them until a move removes one (log "start has N fill run(s) longer than…"). lnsrepair's run table (`okR`) now also excludes runs with an open
+   square over LONGMAX (it only had MAXFILL 12). exact_pat2 already never used them. Check (native, the user's layout, 78%, 55+, 45 s):
+   from the user's grid 2 long runs stay 2 (budget full; removing them needs several coordinated moves); from 2 fresh exact_pat2 starts
+   0 long runs at the end. `hotrepair.js` and `STAGE=3 fillcheck.js` pass (still fills #1434).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
