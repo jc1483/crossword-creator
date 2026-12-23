@@ -334,6 +334,9 @@ class Engine {
     // estimated fill count in the black-square search (improvement plan idea 1): 'off' | 'on' | 'ab' (alternate runs, keep going after a
     // fill, record each run in abRuns for the export). bpRef: estimates (log2 fills) at or above it cost nothing.
     this.bpMode = this.bpMode || 'off'; this.bpRef = this.bpRef || 60; this.abRuns = this.abRuns || []; this.abCount = 0; this.inFill = false;
+    // recombination (idea 2): rcMode off | on | ab (A/B: alternate a crossover with a plain run from one of the layout's best patterns,
+    // same time; each recorded in rcRuns)
+    this.rcMode = this.rcMode || 'off'; this.rcRuns = this.rcRuns || []; this.rcCount = 0;
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
@@ -438,7 +441,7 @@ class Engine {
   }
 
   // --- one black-square annealing run (patac6) from a start pattern; registers the result
-  async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal') {
+  async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal', meta = null) {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
     if (this.slack) extraEnv = Object.assign({ TBSOFT: this.TB }, extraEnv);
     // last stage: steer by the estimated fill count (flip mode excluded: it has its own score); A/B alternates per run
@@ -453,6 +456,7 @@ class Engine {
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
     const si = lines.findIndex(l => l.startsWith('SOLVED'));
+    if (meta) meta.solved = si >= 0;
     if (si >= 0) {
       const sol = parsePattern(lines.slice(si + 1, si + 1 + this.N), this.N);
       if (sol && this.verifySolution(L, sol)) { this.foundSolution(L, sol); }
@@ -576,7 +580,73 @@ class Engine {
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     const xb = this.extraBlacks(white);
     this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb };
-    this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); if (this.bpMode !== 'ab') this.stopFlag = true;   // A/B test: keep collecting trials if (this.onSolved) this.onSolved(this.solution); this.update();
+    this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); if (!this.abTesting()) this.stopFlag = true;   // A/B test: keep collecting trials
+    if (this.onSolved) this.onSolved(this.solution); this.update();
+  }
+
+  abTesting() { return this.bpMode === 'ab' || this.rcMode === 'ab'; }
+
+  // ---- recombination (idea 2): cross two of a layout's patterns (row cut, column cut, or a box of the second one around a failing
+  // slot of the first), re-solve a band along the seam with lnsrepair, then a short black-square search from the child.
+  // Offline test (2026-12-23, 5 min per arm): #1434 at 74%/50+ filled in 7 of 12 crossovers vs 2 of 8 plain runs from the pool;
+  // at 78%/55+ it tied with plain runs (both ~1 failing slot better than fresh starts).
+  uniquePatterns(L) {
+    const seen = new Set(), out = [];
+    for (const p of [...L.patterns].sort((a, b) => costOf(a) - costOf(b) || b.white - a.white)) if (p.pattern && !seen.has(p.pattern)) { seen.add(p.pattern); out.push(p); }
+    return out;
+  }
+  async recombine(L, secs = 30, meta = null) {
+    const N = this.N, pats = this.uniquePatterns(L); if (pats.length < 2) return null;
+    const grid = p => p.pattern.trim().split('\n').map(r => r.trim().split(/\s+/).map(t => t === '.' ? '#' : t));
+    const top = pats.slice(0, 6), i = Math.floor(Math.random() * top.length);
+    let j = Math.floor(Math.random() * (top.length - 1)); if (j >= i) j++;
+    const a = top[Math.min(i, j)], A = grid(a);
+    const diff = p => { const P = grid(p); let n = 0; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (P[r][c] !== A[r][c]) n++; return n; };
+    const cand = pats.slice(0, 10).filter(p => p !== a && diff(p) >= 12), pool2 = cand.length ? cand : top.filter(p => p !== a);
+    const b = pool2[Math.floor(Math.random() * pool2.length)], B = grid(b);
+    const ops = ['row', 'col'].concat(a.wipes && a.wipes.length ? ['block'] : []), op = ops[Math.floor(Math.random() * ops.length)];
+    const child = A.map(r => r.slice()), open = Array.from({ length: N }, () => Array(N).fill(false)), W = 2;
+    if (op !== 'block') {
+      const k = 5 + Math.floor(Math.random() * (N - 10));
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const x = op === 'row' ? r : c; if (x >= k) child[r][c] = B[r][c]; if (x >= k - W && x < k + W) open[r][c] = true; }
+    } else {
+      const [r0, c0, d, len] = a.wipes[Math.floor(Math.random() * a.wipes.length)], r1 = d ? r0 + len - 1 : r0, c1 = d ? c0 : c0 + len - 1;
+      const m = 2 + Math.floor(Math.random() * 3), R0 = Math.max(0, r0 - m), R1 = Math.min(N - 1, r1 + m), C0 = Math.max(0, c0 - m), C1 = Math.min(N - 1, c1 + m);
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+        if (r >= R0 && r <= R1 && c >= C0 && c <= C1) child[r][c] = B[r][c];
+        if (r >= R0 - 1 && r <= R1 + 1 && c >= C0 - 1 && c <= C1 + 1 && !(r > R0 && r < R1 && c > C0 && c < C1)) open[r][c] = true;
+      }
+    }
+    const st = child.map((row, r) => row.map((t, c) => open[r][c] && !/[A-Z]/.test(t) ? '?' : t).join(' ')).join('\n') + '\n';
+    const env = this.slack ? { TBSOFT: this.TB } : {}, t0 = Date.now(), rsecs = Math.min(10, Math.max(4, secs / 3));
+    this.stats.recombRuns = (this.stats.recombRuns || 0) + 1;
+    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, 3, 300000, 1000000, this.nextSeed() % 100000, 's.txt', 1000], env,
+      files: Object.assign(this.layoutFiles(L), { 's.txt': st }), dictExtra: this.dictExtra(L), timeoutMs: rsecs * 1000, priority: 2 });
+    const lines = res.stdout.split('\n');
+    const si = lines.findIndex(l => l.startsWith('SOLVED'));
+    if (si >= 0) { if (meta) meta.solved = true; const sol = parsePattern(lines.slice(si + 1, si + 1 + N), N); if (sol && this.verifySolution(L, sol)) this.foundSolution(L, sol); }
+    let k = -1; lines.forEach((l, x) => { if (l.startsWith('IMPROVED')) k = x; });
+    if (meta) meta.op = op;
+    if (k < 0) { this.stats.recombNoChild = (this.stats.recombNoChild || 0) + 1; return null; }
+    const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N); if (!pat) return null;
+    const left = Math.max(10, secs - (Date.now() - t0) / 1000), m2 = {};
+    const rec = await this.anneal(L, pat, left, 2, 3.0, {}, 'recombine', m2);
+    if (meta && m2.solved) meta.solved = true;
+    return rec;
+  }
+  // one recombination job in the last stage: in A/B mode alternate a crossover with a plain run of the same length from one of
+  // the layout's best patterns (the control), and record both in rcRuns
+  async recombineJob(L, secs) {
+    const arm = this.rcMode === 'ab' ? this.rcCount++ % 2 : 1, t0 = Date.now(), prev = L.best ? costOf(L.best) : null, meta = {};
+    let rec;
+    if (arm) rec = await this.recombine(L, secs, meta);
+    else {
+      const top = this.uniquePatterns(L).slice(0, 6), x = top[Math.floor(Math.random() * top.length)], y = top[Math.floor(Math.random() * top.length)];
+      rec = await this.anneal(L, (costOf(x) <= costOf(y) ? x : y).pattern, secs, 2, 3.0, {}, 'rc-control', meta);
+    }
+    if (this.rcMode === 'ab' && this.rcRuns.length < 200000) this.rcRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, arm, op: meta.op || null,
+      secs: Math.round((Date.now() - t0) / 100) / 10, solved: !!meta.solved, cost: rec ? costOf(rec) : null, prev });
+    return rec;
   }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
@@ -914,6 +984,8 @@ class Engine {
     if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
     if (this.bpMode !== 'off') this.log(this.bpMode === 'on' ? `Black-square search: steering by the estimated fill count.`
       : `Black-square search: A/B test of steering by the estimated fill count (alternate runs); the search keeps going after a fill to collect more trials.`);
+    if (this.rcMode !== 'off') this.log(this.rcMode === 'on' ? `Black-square search: recombining near-miss patterns (a quarter of the runs).`
+      : `Black-square search: A/B test of recombining near-miss patterns (alternating with plain runs from the best patterns); the search keeps going after a fill to collect more trials.`);
     this.inFill = true;
     try { return await this.fillStage0(opts); } finally { this.slack = 0; this.inFill = false; }
   }
@@ -953,10 +1025,16 @@ class Engine {
       const kinds = [repair && 'window', flip && 'flip', swap && 'swap', relocate && 'relocate'].filter(Boolean);
       const roll = Math.random(); let p;
       const coreFail = core.filter(L => L.best && (L.best.wipe > 0 || (L.hotPat && repair)));
-      if (roll < freshShare || !core.some(L => L.patterns.length)) {
+      // recombination on: a quarter of the runs, taken proportionally from the other kinds
+      const rc = this.rcMode !== 'off', rcShare = rc ? 0.25 : 0, sc = 1 - rcShare, fS = freshShare * sc, rS = repairShare * sc;
+      const rcCands = rc ? all.slice(0, topK * 3).filter(L => this.uniquePatterns(L).length >= 2) : [];
+      if (rc && roll >= 1 - rcShare && rcCands.length) {
+        const L = rcCands[Math.floor(rcCands.length * Math.random() * Math.random())];
+        p = this.recombineJob(L, Math.min(secs, 30));
+      } else if (roll < fS || !core.some(L => L.patterns.length)) {
         const L = wide[Math.floor(wide.length * Math.random() * Math.random())];
         p = this.freshStart(L, secs);
-      } else if (roll < freshShare + repairShare && kinds.length && coreFail.length) {
+      } else if (roll < fS + rS && kinds.length && coreFail.length) {
         const L = coreFail[Math.floor(Math.random() * coreFail.length)], kind = kinds[Math.floor(Math.random() * kinds.length)];
         const hotOnly = !(L.best && L.best.wipe > 0);   // a clean pattern that cannot be filled: only the window repair can aim at its hot slots
         p = kind === 'relocate' ? this.relocateRepair(L).then(r => r || (hotOnly ? this.repair(L) : null))
@@ -1010,7 +1088,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, rcRuns: this.rcRuns, rcMode: this.rcMode };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
@@ -1038,7 +1116,7 @@ class Engine {
 
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, elapsedMs: Date.now() - this.t0,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
         score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
@@ -1064,6 +1142,7 @@ class Engine {
     if (j.solution) this.solution = j.solution;
     if (j.focus) this.focus = j.focus;
     if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
+    if (Array.isArray(j.rcRuns)) this.rcRuns = j.rcRuns;
     if (j.rejected) this.rejected = j.rejected;
     if (j.events) this.events = j.events;
     if (j.stats) Object.assign(this.stats, j.stats);

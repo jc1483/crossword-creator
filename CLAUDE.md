@@ -647,6 +647,24 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      with fills. Test: `BPMODE=ab STAGE=2 node web/test/fillcheck.js` (writes /tmp/fillcheck_export.json): 3 runs, arm 0 filled at 54 s, the
      stage went on. browser9 + a load check: no page errors, axe clean.
 
+50. **Idea 2: recombining black-square patterns (2026-12-23).** Offline driver `bench/recomb/recomb.py LAYDIR TB LONGMAX ARM SEED BUDGET OUT`
+   (native tools in /tmp/r2/bin; env S/S2/RS/K/BAND/OPS): pool of a layout's patterns; crossover = row cut, column cut, or B's squares in a box
+   around one of A's failing slots; a band (2 squares each side of the seam, or a 1-square ring round the box) is reopened and re-solved by
+   lnsrepair (bestwipe 1000 = take any valid child, ≤10 s), then patac6 for the rest of 30 s. Parents: tournament of 2 from the top 6, the other
+   from the top 10 differing in ≥12 squares. Arms at equal time (5 min, 1 seed, 30 s units): fresh (exact_pat2 + patac6), recomb (3 fresh,
+   then crossovers), restart (3 fresh, then patac6 from a top-6 pool pattern). Results (`bench/recomb/results/`):
+   #1434 74%/50+: fills in 0/10 fresh, 2/8 restart, **7/12 crossover runs**; overnight layouts at 78%/55+ strict (best failing slots
+   fresh / recomb / restart): #11084 7/7/6, #11131 8/7/7, #12303 4/3/3. (#12183 gets no start at 78%.) One seed: suggestive only.
+   - In the app (user chose to build it now so their runs measure it): last-stage setting "Recombine patterns" (`fill-rc`: Off default / On /
+     A/B test). `engine.rcMode`, `recombine(L, secs, meta)`, `recombineJob` (A/B: arm 1 crossover, arm 0 plain patac6 run from a top-6 pattern,
+     same 30 s), `uniquePatterns`; fillStage0 gives it 25% of runs (other shares scaled by 0.75) on layouts of the top topK·3 families with ≥2
+     distinct patterns. `rcRuns` {t, layout, family, arm, op, secs, solved, cost, prev} in session + export; stats recombRuns, recombNoChild.
+     `anneal()` takes a `meta` out-param (solved). `abTesting()` = either A/B on → a fill does not stop the run.
+   - **Fixed a regression from entry 49:** the stop-after-fill edit had commented out `this.onSolved(...)` and `this.update()` in
+     foundSolution (one line with `//`), so the "Crossword filled!" alert/sound did not fire (09:57–11:03 versions).
+   - `bench/analyze_export.py` prints a recombination A/B section (fills per run / run-hour, improvements, by cut, z, families).
+     Test: `RCMODE=ab STAGE=3 node web/test/fillcheck.js`.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
