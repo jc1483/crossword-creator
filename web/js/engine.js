@@ -369,11 +369,10 @@ class Engine {
     const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
     L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
     if (this.halted()) return null;
-    if (L.m0 === 'pass') {
-      const st = await this.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 2500, priority: 5 });
-      L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
-    }
-    if (L.m0 !== 'pass' || L.struct === 'impossible') { this.reject(family, src, snap.rows, L.m0 !== 'pass' ? 'impossible (word check)' : 'impossible (structure)', L.feat); return null; }
+    // the structure check (exact_struct) is no longer run: in the user's exports the line check (forcedCheck) caught all 26 layouts
+    // it ever rejected and it never rejected one the line check passes; on hard layouts it only timed out (2.5 s)
+    L.struct = 'lines';
+    if (L.m0 !== 'pass') { this.reject(family, src, snap.rows, m0.stdout.includes('(lines)') ? 'impossible (word-aware line check)' : 'impossible (word check)', L.feat); if (m0.stdout.includes('(lines)')) this.stats.lineWords = (this.stats.lineWords || 0) + 1; return null; }
     if (this.halted()) return null;
     L.t = Date.now() - this.t0;
     this.stats.passing++; L.id = ++this.lastId; this.layouts.push(L);
@@ -906,8 +905,7 @@ class Engine {
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
     const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 3000, priority: 5 });
     L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
-    const st = await this.run({ tool: 'exact_struct', args: ['g.txt', 't.txt', 'none', this.TB, 1, 3000000, 3, 1, 23], files, timeoutMs: 3000, priority: 5 });
-    L.struct = st.stdout.includes('INFEASIBLE') ? 'impossible' : (st.stdout.includes('FEASIBLE') ? 'feasible' : 'unknown');
+    L.struct = linesFeasible(g, N, N) ? 'lines' : 'impossible';
     this.layouts.push(L); this.focus = L.id;
     this.log(`Pasted layout added as #${L.id}: ${placed.length} theme words, layout score ${L.score.toFixed(1)}` +
       (L.m0 !== 'pass' ? ', WARNING: the quick check says it cannot be filled at this black-square budget' : '') + (L.struct === 'impossible' ? ', WARNING: no valid black-square structure exists' : '') +

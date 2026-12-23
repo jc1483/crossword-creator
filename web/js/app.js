@@ -506,7 +506,7 @@ function stageSummary0(s) {
   const st = engine.stats, best = engine.ranked()[0];
   const clean = engine.solution ? ' Found a complete fill.' : '';
   const extra = [st.freshRuns && `${st.freshRuns} fresh starts`, st.flipRuns && `${st.flipRuns} flipping repairs`, st.repairRuns && `${st.repairRuns} window repairs`, st.swapRuns && `${st.swapRuns} theme-word swaps`, st.relocRuns && `${st.relocRuns} theme-word moves (${st.relocKept || 0} kept)`, st.fillChecks && `${st.fillChecks} full fill checks`].filter(Boolean).join(', ');
-  const skipped = [st.forcedLong && `${st.forcedLong} skipped for forcing a fill word over ${engine.longMax} letters`, st.forcedImpossible && `${st.forcedImpossible} with no valid black squares`].filter(Boolean).join(', ');
+  const skipped = [st.forcedLong && `${st.forcedLong} skipped for forcing a fill word over ${engine.longMax} letters`, st.forcedImpossible && `${st.forcedImpossible} with no valid black squares`, st.lineWords && `${st.lineWords} where no words fit the possible runs`].filter(Boolean).join(', ');
   if (s === 'layout' || s === 'elite') return `${st.layoutRuns} generator runs, ${st.passing} layouts kept, ${st.withStart} with a starting pattern${skipped ? ' (' + skipped + ')' : ''}.` + clean;
   if (s === 'full') return best && best.best ? `Best: ${resultText(best.best)}.` : 'No pattern found yet.';
   return engine.solution ? 'Filled!' : best && best.best ? `Best: ${resultText(best.best)}${extra ? '; ' + extra : ''}.` : '';

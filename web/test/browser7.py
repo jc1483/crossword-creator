@@ -21,7 +21,7 @@ async def main():
         for st in ('st-repair', 'st-flip', 'st-swap'): await pg.evaluate(f"document.getElementById('{st}').checked=false")
         await pg.evaluate("document.getElementById('st-relocate').checked=true")
         await pg.fill('#min-fill', '1'); await pg.fill('#workers', '2')
-        await pg.click('#run')
+        await pg.wait_for_timeout(1500); await pg.click('#run'); await pg.wait_for_timeout(1500); print('status after click:', await pg.inner_text('#status'))
         await pg.wait_for_function("!document.getElementById('run').disabled", timeout=200000)
         await pg.evaluate("for (const b of document.querySelectorAll('.tog')) if (b.getAttribute('aria-expanded') !== 'true') b.click()")
         print('fill stage line:', await pg.inner_text('#s-fill'))

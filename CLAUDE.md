@@ -446,6 +446,27 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      Browser: a move took the #1434 session from 1 failing to a clean pattern (then proven unfillable). Tests: `web/test/relocate.js`, `browser7.py`.
    - Fix: `loadJSON` drops patterns without text and keeps the export's `best` pattern (exports store only that one).
 
+37. **Search-speed round (2026-12-22, user request: items 1–4 of the research list).**
+   - Finding: the line check (entry 36) already removed the biggest waste: in export 1506, 607 layouts (35%) passed exact4, timed
+     out in exact_struct (2.5 s) and then failed their 2 s probe; all are line-impossible (~10% of that run's worker time).
+   - (1) **Line check inside the generator** (`layout.c`: `linesok`, penalty `LFW` when all families are placed, BEST only if it passes):
+     8 runs × 20 s, 22-family theme: 153 usable snapshots vs 111 of 219, but only 29 of 60 sampled got a start in 2 s vs 44 of 60
+     → same or fewer starts per minute. **Off** (`LFW` default 0; the JS check rejects those layouts in ms anyway).
+   - (2) **exact_struct dropped** from evaluate/import (L.struct = 'lines'): over both exports it rejected 26 layouts, all caught by
+     the line check, and it never rejected one the line check passes; after the line check it was 'feasible' ~98% of the time.
+   - (3) **Word-aware line check** (`src/lineprop.h`, in exact4 and exact_pat2; env `NOLINES` off, `LINEONLY` stop after it): nonogram
+     line solving over runs that some word fits (okA/okD tables, LONGMAX applied in exact4 too), forced white/black cells, forced-black
+     count vs budget; prints `INFEASIBLE (lines)` (engine reason "impossible (word-aware line check)", stat `lineWords`). On the
+     exports (layouts passing the 12-letter line check): rejects 353 of 380 layouts that never got a start, ~0.1 s each native; 12
+     layouts with a start are rejected, but all pass without LONGMAX and their patterns had 13–19 letter fill words (consistent).
+     Forced cells also speed exact_pat2: 60 of 60 starts either way, mean 120 ms vs 167 ms. App test (90 s, 2 workers): 37 evaluated,
+     30 rejected in ms (20 no valid blacks, 6 long fill, 4 word lines), 5 of 7 kept layouts got a start (`web/test/layoutchecks.js`).
+   - (4) **Early rejection in patac6** (env `EARLY`, default 1): the acceptance threshold u is drawn before the evaluation; propagation
+     stops once the non-long wiped slots exceed floor((cur − T·ln u + slack₀)/WP) − long slots (slack₀ = slack before propagation, an
+     upper bound; long slots count once whether wiped or not: a first version subtracted them twice and wrongly rejected moves, found
+     with an EARLY=2 debug run). 6 layouts × 2 seeds × 20 s: 8–43% more iterations, failing slots equal in 10 pairs, better in 2
+     (4 → 3, 8 → 7), never worse. Prints `EVALS n early-skip a early-abort b` to stderr.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

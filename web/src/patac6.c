@@ -19,11 +19,14 @@
 #endif
 #include <math.h>
 
+// early rejection: when ac_limit is set, propagation stops (ac_aborted=1) as soon as more than ac_limit slots are wiped out
+int ac_limit=1<<30, ac_aborted=0; char ac_long[MAXS];   // long slots count once whether wiped or not, so only other wipes count toward the limit
 int ac_deadcount(){ // full propagation that continues past wipeouts; returns #slots with empty domain
  int q[MAXS]; for(int s=0;s<ns;s++){ q[s]=s; inq[s]=1; }
- int dead[MAXS]={0}; int nd=0; for(int s=0;s<ns;s++) if(!cnt[s]){dead[s]=1;nd++;}
+ int dead[MAXS]={0}; int nd=0, nl=0; for(int s=0;s<ns;s++) if(!cnt[s]){dead[s]=1;nd++; nl+=!ac_long[s];}
+ if(nl>ac_limit){ for(int s=0;s<ns;s++) inq[s]=0; ac_aborted=1; return nd; }
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&!dead[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0;
-  int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; } else if(r>0) inq[t]=1; } }
+  int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; nl+=!ac_long[t]; if(nl>ac_limit){ for(int u=0;u<ns;u++) inq[u]=0; ac_aborted=1; return nd; } } else if(r>0) inq[t]=1; } }
  for(int s=0;s<ns;s++) inq[s]=0;
  return nd+budget_excess()+long_excess(); }
 long acoks=0; char bestblk[MAXN][MAXN]; int TBF; char fixedc[MAXN][MAXN]; char capm[MAXN][MAXN]; char blk[MAXN][MAXN];
@@ -174,6 +177,7 @@ int main(int argc,char**argv){
  cur=EVAL(d0,d0?99:w0,nbl0); best=1e18;
  fprintf(stderr,"start: dead %d wipeouts %d blacks %d (budget %d)\n",d0,d0?-1:w0,nbl0,TBF);
  double wall_end=getenv("WALL")?now_s()+atof(getenv("WALL")):0; long itdone=0;
+ int EARLY=getenv("EARLY")?atoi(getenv("EARLY")):1; double uacc=1; long early0=0, earlyab=0;   // early rejection on by default (EARLY=0 turns it off)
  if(getenv("FLIP")){ wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
  for(long it=0;it<iters;it++){ itdone=it;
   if(wall_end>0 && (it&63)==0 && now_s()>wall_end) break;
@@ -186,7 +190,13 @@ int main(int argc,char**argv){
   if(nbl>TBF||structural()||!connected()){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }
   int d2=deadcells(); int wipe=99; int acpass=0; double slk=0;
   if(d2==0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
-     if(setup_grid()){ wipe=ac_deadcount(); wipeevals++; slk=slack_now(SLK); if(wipe==0){ setup_grid(); double ls; if(root_ac(&ls)) acpass=1; else wipe=1; } } }
+     if(setup_grid()){
+       if(EARLY){ // threshold drawn before the evaluation: reject as soon as the cost provably exceeds it
+         uacc=(rand()+1.0)/(RAND_MAX+1.0); double thr=cur-T*log(uacc), slk0=slack_now(SLK);   // slack only shrinks during propagation
+         int nlong=0; for(int q=0;q<ns;q++){ ac_long[q]=is_long(q); nlong+=ac_long[q]; }
+         double lim=floor((thr+slk0)/WP)-nlong; if(lim<0){ early0++; goto reject; } ac_limit=lim>1e6?1<<30:(int)lim; ac_aborted=0; }
+       wipe=ac_deadcount(); ac_limit=1<<30; memset(ac_long,0,ns); wipeevals++; if(EARLY&&ac_aborted){ earlyab++; goto reject; }
+       slk=slack_now(SLK); if(wipe==0){ setup_grid(); double ls; if(root_ac(&ls)) acpass=1; else wipe=1; } } }
   double nc=EVAL(d2,wipe,nbl)-slk;
   if(acpass){ uint64_t hh=blkhash(); int mm=memo_get(hh); int L=0; for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) L+=!blk[rr][cc];
     if(!mm){ int res=solve(solsec); acoks++; mm=res==1?1:res==0?2:3; memo_put(hh,mm);
@@ -194,11 +204,11 @@ int main(int argc,char**argv){
       fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,mm==1?"SOLVED":mm==3?"timeout":"unsat",nodes);
       if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } }
     if(mm==2) nc+=UNSATP; else if(mm==3) nc+=UNSATP*0.5; }
-  if(nc<=cur||exp((cur-nc)/T)>(double)rand()/RAND_MAX){ cur=nc; lastwipe=wipe;
-  } else for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
+  if(nc<=cur||exp((cur-nc)/T)>(EARLY&&d2==0?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe;
+  } else { reject: for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; }
   if(bestL) break;
   if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld cost %.2f dead %d wipeouts %d blacks %d (rejected %ld)\n",it,cur,d2,wipe==99?-1:wipe,nbl,rejected);}
  }
- fprintf(stderr,"ITERS %ld\n",itdone); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout);
+ fprintf(stderr,"ITERS %ld\n",itdone); fprintf(stderr,"EVALS %ld early-skip %ld early-abort %ld\n",wipeevals,early0,earlyab); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout);
  dumpbest();
  return 0; }

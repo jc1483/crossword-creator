@@ -130,7 +130,32 @@ int roomterm(){ long tot=0; int need=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++)
    int hi=0; while(1){int rr=r+dr*(hi+1),cc=c+dc*(hi+1); if(rr>=N||cc>=N||capm[rr][cc]) break; hi++;}
    tot+=lo+hi+1; } }
  return need? (int)(RMW*tot/need) : 0; }
-int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen()-EDW*edgeneed()+XSW*xsupport()/100-GPW*gap1()+roomterm();}
+// ---- line check (same as linesFeasible in engine.js): theme letters white, caps (capm, from caps2) black; every white run in a
+// line 3+ long (an all-letter run 2+), a run with an open cell at most cap long; lines solved repeatedly, fixing cells that are
+// white (black) in every valid line. 0 = no black-square pattern can exist under these rules. LONGMAX env (0 = only the 3+ rule).
+int LONGMAX=0, LFW=0; long lchecks=0, lfails=0;
+static unsigned char Fs[MAXN+1][2*(MAXN+2)], Gs[MAXN+1][2*(MAXN+2)];
+static int endok_(int r,int h){ return r==0||r>=3||(r>=2&&!h); }
+static int solveline(const unsigned char*cl,int cap,unsigned char*cb,unsigned char*cw){
+ int S=2*(N+2); memset(Fs,0,sizeof Fs); memset(Gs,0,sizeof Gs); Fs[0][0]=1;
+ for(int i=0;i<N;i++){ int c=cl[i]; for(int x=0;x<S;x++){ if(!Fs[i][x]) continue; int r=x>>1,h=x&1;
+   if(c!=3){ int r2=r+1,h2=h|(c!=1); if(!(h2&&r2>cap)&&r2<=N) Fs[i+1][r2<<1|h2]=1; }
+   if((c<1||c==3)&&endok_(r,h)) Fs[i+1][0]=1; } }
+ int any=0; for(int x=0;x<S;x++) if(Fs[N][x]&&endok_(x>>1,x&1)){ Gs[N][x]=1; any=1; } if(!any) return 0;
+ memset(cb,0,N); memset(cw,0,N);
+ for(int i=N-1;i>=0;i--){ int c=cl[i]; for(int x=0;x<S;x++){ if(!Fs[i][x]) continue; int r=x>>1,h=x&1;
+   if(c!=3){ int r2=r+1,h2=h|(c!=1); if(!(h2&&r2>cap)&&r2<=N&&Gs[i+1][r2<<1|h2]){ Gs[i][x]=1; cw[i]=1; } }
+   if((c<1||c==3)&&endok_(r,h)&&Gs[i+1][0]){ Gs[i][x]=1; cb[i]=1; } } }
+ return 1; }
+int linesok(int cap){ // needs capm from caps2()
+ static unsigned char st[MAXN][MAXN]; unsigned char cl[MAXN],cb[MAXN],cw[MAXN]; lchecks++;
+ for(int r=0;r<N;r++)for(int c=0;c<N;c++) st[r][c]=capm[r][c]?3:(g[r][c]?1:0);
+ int changed=1; while(changed){ changed=0;
+  for(int d=0;d<2;d++)for(int a=0;a<N;a++){ for(int b=0;b<N;b++) cl[b]=d?st[b][a]:st[a][b];
+   if(!solveline(cl,cap,cb,cw)){ lfails++; return 0; }
+   for(int b=0;b<N;b++) if(cl[b]==0&&(!cb[b]||!cw[b])){ unsigned char v=cb[b]?3:2; if(d) st[b][a]=v; else st[a][b]=v; changed=1; } } }
+ return 1; }
+int score(){int s=0;for(int i=0;i<NT;i++)if(U[i])s+=(i<NG?1000:300)-W[i]*3; int cp=caps2(); lastunx=unx(); if(LFW&&count()==NG&&!linesok(LONGMAX>0?LONGMAX:N)) s-=LFW; return s-CAPW*cp-UXW*lastunx-SWW*sandw()-CRW*crowd()-DVW*divpen()-EDW*edgeneed()+XSW*xsupport()/100-GPW*gap1()+roomterm();}
 #define MAXCAND 1000000
 Cand cs[MAXCAND];
 int gen(int gi){int n=0;for(int wi=0;G[gi][wi];wi++){const char*w=G[gi][wi];int L=strlen(w);if(L>N)continue;
@@ -144,6 +169,7 @@ int main(int argc,char**argv){
  N=envi("N",21); XSW=envi("XSW",XSW); XMIN=envi("XMIN",XMIN); XW=envi("XW",XW); CONNREQ=envi("CONNREQ",CONNREQ); EM=envi("EM",EM);
  EDGEL=envi("EDGEL",EDGEL); LONGL=envi("LONGL",LONGL); DVW=envi("DVW",DVW); CRW=envi("CRW",CRW); UXW=envi("UXW",UXW); SWW=envi("SWW",SWW); CAPW=envi("CAPW",CAPW); EDW=envi("EDW",EDW); GPW=envi("GPW",GPW); RMW=envi("RMW",RMW);
  { char*wv=getenv("WALL"); if(wv) wall_end=now_s()+atof(wv); }
+ LONGMAX=envi("LONGMAX",0); LFW=envi("LFW",0);   // off: in a test it gave 38% more usable layouts but only 48% got a starting pattern vs 73%
  load_groups(getenv("GROUPSFILE")?getenv("GROUPSFILE"):"groups.txt");
  NT=NG+NL; for(int i=0;i<NG;i++)G[i]=M[i]; for(int i=0;i<NL;i++)G[NG+i]=LOW[i];
  srand(atoi(argv[1])); long iters=atol(argv[2]);
@@ -165,5 +191,6 @@ int main(int argc,char**argv){
    U[gi]=1;W[gi]=cs[bi].w;R[gi]=cs[bi].r;C[gi]=cs[bi].c;D[gi]=cs[bi].d;put(G[gi][W[gi]],R[gi],C[gi],D[gi]);}
   int ns=score(); int rr=rand()%1000; int tol=rr<3?1000:rr<50?300:rr<300?20:0;
   if(ns<old-tol||(CONNREQ&&!connected())||!validate()){memcpy(U,sU,sizeof U);memcpy(W,sW,sizeof W);memcpy(R,sR,sizeof R);memcpy(C,sC,sizeof C);memcpy(D,sD,sizeof D);rebuild();continue;}
-  if(ns>bestS&&count()==NG&&lastunx==0){bestS=ns;dump("BEST",it,ns);}
- }}
+  if(ns>bestS&&count()==NG&&lastunx==0&&(!LFW||linesok(LONGMAX>0?LONGMAX:N))){bestS=ns;dump("BEST",it,ns);}
+ }
+ fprintf(stderr,"LINECHECK checks %ld fails %ld\n",lchecks,lfails); }

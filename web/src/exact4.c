@@ -25,15 +25,16 @@ int connected(){ static int seen[MAXN][MAXN]; memset(seen,0,sizeof seen); int q[
 // close across run ending at (r,c) of length L: check + store masks
 int closeA(int r,int c,int L){ if(L==0) return 1; if(L<3) return 0; if(!okA[r][c-L+1][c]) return 0; char p[MAXN+1]; for(int i=0;i<L;i++){char ch=fixedc[r][c-L+1+i]; p[i]=ch?ch:'?';} p[L]=0; int*m=patmask(p); if(!m[0]) return 0; for(int i=0;i<L;i++) amask[r][c-L+1+i]=m[i]; return 1; }
 int closeD(int r,int c,int L){ if(L==0) return 1; if(L<3) return 0; if(!okD[c][r-L+1][r]) return 0; char p[MAXN+1]; for(int i=0;i<L;i++){char ch=fixedc[r-L+1+i][c]; p[i]=ch?ch:'?';} p[L]=0; int*m=patmask(p); if(!m[0]) return 0; for(int i=0;i<L;i++){ if(!(amask[r-L+1+i][c]&m[i])) return 0; } return 1; }
+#include "lineprop.h"
 int colLen[MAXN];
-void precompute_ok(){ char p[MAXN+1];
+void precompute_ok(){ char p[MAXN+1]; int LM=getenv("LONGMAX")?atoi(getenv("LONGMAX")):0;
  for(int r=0;r<N;r++) for(int s=0;s<N;s++) for(int e=s+2;e<N;e++){ int bad=0; for(int c=s;c<=e;c++) if(capm[r][c]) bad=1; if(bad) break; int n=0; for(int c=s;c<=e;c++){char ch=fixedc[r][c]; p[n++]=ch?ch:'?';} p[n]=0;
    // run must be bounded: before s and after e are black/edge -> fixed letters there would extend run
    if(s>0&&fixedc[r][s-1]) continue; if(e<N-1&&fixedc[r][e+1]) continue;
-   int*m=patmask(p); okA[r][s][e]=m[0]?1:0; }
+   int*m=patmask(p); okA[r][s][e]=m[0]?1:0; if(LM&&n>LM&&strchr(p,'?')) okA[r][s][e]=0; }
  for(int c=0;c<N;c++) for(int s=0;s<N;s++) for(int e=s+2;e<N;e++){ int bad=0; for(int r=s;r<=e;r++) if(capm[r][c]) bad=1; if(bad) break; int n=0; for(int r=s;r<=e;r++){char ch=fixedc[r][c]; p[n++]=ch?ch:'?';} p[n]=0;
    if(s>0&&fixedc[s-1][c]) continue; if(e<N-1&&fixedc[e+1][c]) continue;
-   int*m=patmask(p); okD[c][s][e]=m[0]?1:0; } }
+   int*m=patmask(p); okD[c][s][e]=m[0]?1:0; if(LM&&n>LM&&strchr(p,'?')) okD[c][s][e]=0; } }
 int canEndA(int r,int s,int c){ int maxe=c+availR[r][c]; for(int e=(c>s+2?c:s+2);e<=maxe;e++) if(okA[r][s][e]) return 1; return 0; }
 int canEndD(int c,int s,int r){ int maxe=r+availD[r][c]; for(int e=(r>s+2?r:s+2);e<=maxe;e++) if(okD[c][s][e]) return 1; return 0; }
 int leaf(){
@@ -58,7 +59,7 @@ int dfs(int idx,int al){
  if(idx==N*N){ for(int c=0;c<N;c++) if(!closeD(N-1,c,colLen[c])) return 0; return leaf(); }
  int r=idx/N,c=idx%N;
  int opts[2],no=0;
- if(capm[r][c]) opts[no++]=1; else if(fixedc[r][c]) opts[no++]=0;
+ if(capm[r][c]||lpf[r][c]==2) opts[no++]=1; else if(fixedc[r][c]||lpf[r][c]==1) opts[no++]=0;
  else { int bf=(rand()%100)<pfreeB; if(bf){opts[no++]=1;opts[no++]=0;} else {opts[no++]=0;opts[no++]=1;} }
  int saveCol=colLen[c];
  for(int o=0;o<no;o++){ int v=opts[o];
@@ -88,6 +89,9 @@ int main(int argc,char**argv){
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){ int n=0; for(int cc=c+1;cc<N&&!capm[r][cc];cc++) n++; availR[r][c]=n; n=0; for(int rr=r+1;rr<N&&!capm[rr][c];rr++) n++; availD[r][c]=n; }
  if(STRUCT!=1) load_dict(argv[3]);
  precompute_ok(); fprintf(stderr,"N=%d caps=%d free-black budget=%d\n",N,caps,TBF);
+ if(!getenv("NOLINES")){ if(!line_propagate(tbt)){ printf("INFEASIBLE (lines)\n"); return 0; }
+   int fw=0,fb=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++){ fw+=lpf[r][c]==1&&!fixedc[r][c]; fb+=lpf[r][c]==2&&!capm[r][c]; } fprintf(stderr,"lines: %d forced white, %d forced black\n",fw,fb);
+   if(getenv("LINEONLY")){ printf("LINESOK\n"); return 0; } }
  for(int rs=0;rs<restarts;rs++){ memset(val,-1,sizeof val); memset(colLen,0,sizeof colLen); freeBlacks=0; nodes2=0;
    int res=dfs(0,0); if(res==1) return 0; if(res==0){ printf("INFEASIBLE\n"); return 0; } if(rs%20==0) fprintf(stderr,"restart %d patterns %ld dead %ld acok %ld\n",rs,patterns,deadpat,acok); continue; fprintf(stderr,"restart %d: %s nodes %ld patterns %ld acok %ld\n",rs,res<0?"limit":"exhausted",nodes2,patterns,acok); }
  return 0; }
