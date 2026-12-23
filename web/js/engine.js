@@ -698,6 +698,9 @@ class Engine {
     return true;
   }
   foundSolution(L, sol) {
+    // a fill can arrive for a layout that was just dropped (a theme-word move that tied its parent is removed after its short run, while
+    // the fill check of its clean pattern was still going: export 16:15, layout #269); put it back so the fill can be shown and used
+    if (!this.layouts.includes(L)) { this.layouts.push(L); this.log(`Layout #${L.id} kept: it was about to be dropped but has a complete fill.`); }
     if (this.solution) {   // an A/B run keeps going after the first fill: keep later fills too (distinct grids only)
       if (!this.moreSolutions) this.moreSolutions = [];
       if (sol !== this.solution.grid && !this.moreSolutions.some(x => x.grid === sol) && this.moreSolutions.length < 200) {
@@ -990,7 +993,9 @@ class Engine {
     await this.registerPattern(L2, pat, 'relocate');
     // a tie or near miss gets a short black-square run of its own; the moved layout is kept only if it ends up better
     if (costOf(ev) >= costOf(cur) && annealSecs > 0 && !this.halted()) await this.anneal(L2, pat, annealSecs, 2, 3.0, {}, 'relocate');
-    if (!L2.best || costOf(L2.best) >= costOf(cur)) { this.layouts.splice(this.layouts.indexOf(L2), 1); return null; }
+    // dropped unless it beat the original, has a fill, or a fill check of one of its patterns is still running
+    if ((!L2.best || costOf(L2.best) >= costOf(cur)) && !this.fillsOf(L2.id).length && !L2.patterns.some(p => p.fill === 'checking')) { this.layouts.splice(this.layouts.indexOf(L2), 1); return null; }
+    if (!L2.best || costOf(L2.best) >= costOf(cur)) return null;
     this.stats.relocKept = (this.stats.relocKept || 0) + 1;
     this.log(`Layout #${L.id}: moved ${cand.from === cand.to ? cand.from : cand.from + ' (as ' + cand.to + ')'} to row ${cand.pos[0] + 1}, column ${cand.pos[1] + 1} ${cand.pos[2] ? 'down' : 'across'}; new layout #${L2.id} has ${L2.best.dead} dead, ${L2.best.wipe} failing slots (was ${cur.dead} dead, ${cur.wipe} failing).`);
     return L2.best;
@@ -1090,7 +1095,7 @@ class Engine {
   // (worst-10 average + white %) / 2, so one point of that average counts the same as one point of white % (about 4.4 squares on 21x21).
   // Cached per word list.
   fillQuality(fill) {
-    if (this._fqWS !== this.wordScore) { this._fq = new Map(); this._fqWS = this.wordScore; }
+    if (!this._fq || this._fqWS !== this.wordScore) { this._fq = new Map(); this._fqWS = this.wordScore; }
     const key = fill.layout + '|' + fill.grid; if (this._fq.has(key)) return this._fq.get(key);
     const N = this.N, L = this.layouts.find(x => x.id === fill.layout);
     const g = fill.grid.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));

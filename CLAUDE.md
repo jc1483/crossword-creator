@@ -816,6 +816,19 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - All wasm tools rebuilt. Tests: fillfamilies (3 cases), `WK=2 budget.js`, `hotrepair.js`, `TAMODE=ab STAGE=3 fillcheck.js` (fills,
      experiment log), browser9 + puzzle-panel check (axe clean).
 
+66. **User run 16:15 (`bench/fit_v3/user_run_20261223-1615.json`) + a lost-fill fix.** 21×21, **72%, 50+**, weak budget 3 at 30+, longest
+   fill 11, +3 extra blacks, extra lists, 16 workers, 49 min (layout 5, refine 3, black-square search 40, top families 20 → rotation window
+   100), all three A/B tests on, app version of entry 65. **15 fills**: first at 10.4 min (#207, 2 min into the last stage), 10 of 15 on #207's
+   family (S0E-680357, kept working because fills count as progress); all use the full 3 weak entries. Best ranking score 60.2 (#207 fill 1:
+   worst-10 avg 48.1, 72.3% white); #256 46.1 at 74.1% → 60.1.
+   - Paired experiments: **recombination 0 vs 5 fills, clean 1 vs 8 (always-valid p 0.035), lower cost 8 vs 27 (p 0.01)** → worse, consistent
+     with runs 13:21 and 14:55 (its control, plain runs from the best patterns, made the fills); theme alternates fills 3 vs 2, clean 8 vs 6,
+     cost 86 vs 79 (no clear effect); steering fills 4 vs 1, cost 1 vs 3 (too few).
+   - **Bug: a fill was lost from the table.** Layout #269 (a theme-word move that tied its parent at cost 0) got a fill from the clean-pattern
+     check while its short run was going, then `relocateRepair` dropped it (not better than the parent), so the fill pointed at a missing
+     layout. Now `foundSolution` puts the layout back if it is missing, and relocation keeps a moved layout that has a fill or a running
+     fill check. Also `fillQuality` initialises its cache when no word scores are set (crashed in a unit check).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
