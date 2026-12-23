@@ -829,6 +829,13 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      layout. Now `foundSolution` puts the layout back if it is missing, and relocation keeps a moved layout that has a fill or a running
      fill check. Also `fillQuality` initialises its cache when no word scores are set (crashed in a unit check).
 
+67. **Recombination removed (2026-12-23, user decision).** After three user runs (13:21, 14:55, 16:15) all pointing against it, the
+   "Recombine patterns" setting, `recombine` / `recombineJob` / `pickParent` / `uniquePatterns` and the fill-stage branch are gone (shares
+   back to fresh 0.5 / repair 0.4 / anneal 0.1); `rcRuns` and the `rc` name in `expSummary` stay so old sessions/exports load. Estimate
+   steering and theme alternates stay as A/B settings. Planning doc: idea 2 status Dropped, with the numbers.
+   - Next-idea evidence: inside patac6, **~45% of clean grids are never decided** (fill check times out): 1,903 of 4,266 (run 14:55) and
+     2,133 of 4,595 (run 16:15); the app's 60 s checks of registered clean patterns timed out 24 of 64 and 30 of 50 times.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

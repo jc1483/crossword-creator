@@ -346,9 +346,9 @@ class Engine {
     // estimated fill count in the black-square search (improvement plan idea 1): 'off' | 'on' | 'ab' (alternate runs, keep going after a
     // fill, record each run in abRuns for the export). bpRef: estimates (log2 fills) at or above it cost nothing.
     this.bpMode = this.bpMode || 'off'; this.bpRef = this.bpRef || 60; this.abRuns = this.abRuns || []; this.abCount = 0; this.inFill = false;
-    // recombination (idea 2): rcMode off | on | ab (A/B: alternate a crossover with a plain run from one of the layout's best patterns,
-    // same time; each recorded in rcRuns)
-    this.rcMode = this.rcMode || 'off'; this.rcRuns = this.rcRuns || []; this.rcCount = 0;
+    // recombination (idea 2) was dropped on 2026-12-23 after three user runs (0 vs 5 fills against plain runs from the same parents);
+    // rcRuns are still read from old sessions and exports
+    this.rcRuns = this.rcRuns || [];
     // theme alternates in the fill (idea 4): taMode off | on | ab; each last-stage black-square run recorded in taRuns
     this.taMode = this.taMode || 'off'; this.taRuns = this.taRuns || []; this.taCount = 0;
     this.trials = this.trials || []; this.blockSeq = this.blockSeq || 0;   // experiment trials (see anneal / expSummary)
@@ -461,7 +461,7 @@ class Engine {
   // runs all combinations at the same time, from the same start pattern, with the same random seed: the runs differ only in the
   // settings under test, and the paired differences carry far less noise than comparisons of unrelated runs (common random numbers).
   // Each run is one trial in engine.trials; expSummary() gives paired, always-valid results.
-  expFactors(L) {   // settings varied inside a search block (recombination is varied per recombination job, see recombineJob)
+  expFactors(L) {   // settings varied inside a search block
     const f = [];
     if (this.bpMode === 'ab') f.push('bp');
     if (this.taMode === 'ab' && this.themeAlt(L)) f.push('ta');
@@ -728,77 +728,7 @@ class Engine {
 
   // word-list scores of a fill's entries when it was found ({word: score}), so its ranking survives a later word-list switch
   entryScores(g) { const o = {}; if (this.wordScore) for (const e of runsOf(g, this.N)) { const v = this.wordScore.get(e.w); if (v !== undefined) o[e.w] = v; } return o; }
-  abTesting() { return this.bpMode === 'ab' || this.rcMode === 'ab' || this.taMode === 'ab'; }
-
-  // ---- recombination (idea 2): cross two of a layout's patterns (row cut, column cut, or a box of the second one around a failing
-  // slot of the first), re-solve a band along the seam with lnsrepair, then a short black-square search from the child.
-  // Offline test (2026-12-23, 5 min per arm): #1434 at 74%/50+ filled in 7 of 12 crossovers vs 2 of 8 plain runs from the pool;
-  // at 78%/55+ it tied with plain runs (both ~1 failing slot better than fresh starts).
-  uniquePatterns(L) {
-    const seen = new Set(), out = [];
-    for (const p of [...L.patterns].sort((a, b) => costOf(a) - costOf(b) || b.white - a.white)) if (p.pattern && !seen.has(p.pattern)) { seen.add(p.pattern); out.push(p); }
-    return out;
-  }
-  pickParent(L) {   // tournament of two among the layout's six best distinct patterns
-    const top = this.uniquePatterns(L).slice(0, 6); if (top.length < 2) return top[0] || null;
-    const i = Math.floor(Math.random() * top.length); let j = Math.floor(Math.random() * (top.length - 1)); if (j >= i) j++;
-    return top[Math.min(i, j)];
-  }
-  async recombine(L, secs = 30, meta = null, parent = null) {
-    const N = this.N, pats = this.uniquePatterns(L); if (pats.length < 2) return null;
-    const grid = p => p.pattern.trim().split('\n').map(r => r.trim().split(/\s+/).map(t => t === '.' ? '#' : t));
-    const top = pats.slice(0, 6), a = parent || this.pickParent(L), A = grid(a);
-    const diff = p => { const P = grid(p); let n = 0; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (P[r][c] !== A[r][c]) n++; return n; };
-    const cand = pats.slice(0, 10).filter(p => p !== a && diff(p) >= 12), pool2 = cand.length ? cand : top.filter(p => p !== a);
-    const b = pool2[Math.floor(Math.random() * pool2.length)], B = grid(b);
-    const ops = ['row', 'col'].concat(a.wipes && a.wipes.length ? ['block'] : []), op = ops[Math.floor(Math.random() * ops.length)];
-    const child = A.map(r => r.slice()), open = Array.from({ length: N }, () => Array(N).fill(false)), W = 2;
-    if (op !== 'block') {
-      const k = 5 + Math.floor(Math.random() * (N - 10));
-      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const x = op === 'row' ? r : c; if (x >= k) child[r][c] = B[r][c]; if (x >= k - W && x < k + W) open[r][c] = true; }
-    } else {
-      const [r0, c0, d, len] = a.wipes[Math.floor(Math.random() * a.wipes.length)], r1 = d ? r0 + len - 1 : r0, c1 = d ? c0 : c0 + len - 1;
-      const m = 2 + Math.floor(Math.random() * 3), R0 = Math.max(0, r0 - m), R1 = Math.min(N - 1, r1 + m), C0 = Math.max(0, c0 - m), C1 = Math.min(N - 1, c1 + m);
-      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-        if (r >= R0 && r <= R1 && c >= C0 && c <= C1) child[r][c] = B[r][c];
-        if (r >= R0 - 1 && r <= R1 + 1 && c >= C0 - 1 && c <= C1 + 1 && !(r > R0 && r < R1 && c > C0 && c < C1)) open[r][c] = true;
-      }
-    }
-    const st = child.map((row, r) => row.map((t, c) => open[r][c] && !/[A-Z]/.test(t) ? '?' : t).join(' ')).join('\n') + '\n';
-    const env = this.slack ? { TBSOFT: this.TB } : {}, t0 = Date.now(), rsecs = Math.min(10, Math.max(4, secs / 3));
-    this.stats.recombRuns = (this.stats.recombRuns || 0) + 1;
-    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, 3, 300000, 1000000, this.nextSeed() % 100000, 's.txt', 1000], env,
-      files: Object.assign(this.layoutFiles(L), { 's.txt': st }), dictExtra: this.dictExtra(L), timeoutMs: rsecs * 1000, priority: 2 });
-    const lines = res.stdout.split('\n');
-    const si = lines.findIndex(l => l.startsWith('SOLVED'));
-    if (si >= 0) { if (meta) meta.solved = true; const sol = parsePattern(lines.slice(si + 1, si + 1 + N), N); if (sol && this.verifySolution(L, sol)) this.foundSolution(L, sol); }
-    let k = -1; lines.forEach((l, x) => { if (l.startsWith('IMPROVED')) k = x; });
-    if (meta) meta.op = op;
-    const pat = k < 0 ? null : parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N);
-    if (!pat) {   // no child: in an experiment this still counts as a (failed) crossover trial, unless the repair was stopped
-      this.stats.recombNoChild = (this.stats.recombNoChild || 0) + 1;
-      if (meta && meta.block && res.code !== -3 && !this.halted()) this.addTrial({ t: t0 - this.t0, block: meta.block, exp: meta.exp || [], layout: L.id, family: L.family, kind: 'recombine',
-        f: { bp: meta.arms.bp || 0, ta: meta.arms.ta || 0, rc: 1 }, secs: Math.round((Date.now() - t0) / 100) / 10, solved: si >= 0, clean: null, cost: null, prev: L.best ? costOf(L.best) : null, noChild: true });
-      return null;
-    }
-    const left = Math.max(10, secs - (Date.now() - t0) / 1000);
-    const m2 = meta && meta.block ? { arms: meta.arms, seed: meta.seed, block: meta.block, exp: meta.exp } : {};
-    const rec = await this.anneal(L, pat, left, 2, 3.0, {}, 'recombine', m2);
-    if (meta && m2.solved) meta.solved = true;
-    return rec;
-  }
-  // one recombination job in the last stage. In A/B mode it is a block of two runs started together with the same seed: a crossover
-  // of parent A with another pattern, and a plain run from parent A itself (the control). Settings varied inside search blocks
-  // (steering, theme alternates) get one coin per block here, shared by both runs.
-  async recombineJob(L, secs) {
-    if (this.rcMode !== 'ab') return this.recombine(L, secs);
-    const a = this.pickParent(L); if (!a) return null;
-    const arms = {}; for (const f of this.expFactors(L)) arms[f] = Math.random() < 0.5 ? 1 : 0;
-    const block = ++this.blockSeq, seed = this.nextSeed();
-    const mR = { arms: Object.assign({ rc: 1 }, arms), seed, block, exp: ['rc'] }, mC = { arms: Object.assign({ rc: 0 }, arms), seed, block, exp: ['rc'] };
-    const recs = await Promise.all([this.recombine(L, secs, mR, a), this.anneal(L, a.pattern, secs, 2, 3.0, {}, 'rc-control', mC)]);
-    return recs.filter(Boolean).sort((x, y) => costOf(x) - costOf(y))[0] || null;
-  }
+  abTesting() { return this.bpMode === 'ab' || this.taMode === 'ab'; }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
   async flipRepair(L, secs = 60) {
@@ -1173,8 +1103,6 @@ class Engine {
     if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
     if (this.bpMode !== 'off') this.log(this.bpMode === 'on' ? `Black-square search: steering by the estimated fill count.`
       : `Black-square search: A/B test of steering by the estimated fill count (paired runs from the same start and seed); the search keeps going after a fill to collect more trials.`);
-    if (this.rcMode !== 'off') this.log(this.rcMode === 'on' ? `Black-square search: recombining near-miss patterns (a quarter of the runs).`
-      : `Black-square search: A/B test of recombining near-miss patterns (each crossover paired with a plain run from the same parent); the search keeps going after a fill to collect more trials.`);
     if (this.taMode !== 'off') this.log(this.taMode === 'on' ? `Black-square search: theme entries may change to a same-length word from their family during the fill.`
       : `Black-square search: A/B test of theme alternates in the fill (paired runs from the same start and seed); the search keeps going after a fill to collect more trials.`);
     this.inFill = true;
@@ -1228,13 +1156,8 @@ class Engine {
       const kinds = [repair && 'window', flip && 'flip', swap && 'swap', relocate && 'relocate'].filter(Boolean);
       const roll = Math.random(); let p, w = 1;   // w: parallel runs this job takes (experiment blocks run several)
       const coreFail = core.filter(L => L.best && (L.best.wipe > 0 || (L.hotPat && repair)));
-      // recombination on: a quarter of the runs, taken proportionally from the other kinds
-      const rc = this.rcMode !== 'off', rcShare = rc ? 0.25 : 0, sc = 1 - rcShare, fS = freshShare * sc, rS = repairShare * sc;
-      const rcCands = rc ? all.slice(0, topK * 3).filter(L => this.uniquePatterns(L).length >= 2) : [];
-      if (rc && roll >= 1 - rcShare && rcCands.length) {
-        const L = rcCands[Math.floor(rcCands.length * Math.random() * Math.random())];
-        touch(L); p = this.recombineJob(L, Math.min(secs, 30)); w = this.rcMode === 'ab' ? 2 : 1;
-      } else if (roll < fS || !core.some(L => L.patterns.length)) {
+      const fS = freshShare, rS = repairShare;
+      if (roll < fS || !core.some(L => L.patterns.length)) {
         const L = wide[Math.floor(wide.length * Math.random() * Math.random())];
         touch(L); p = this.freshStart(L, secs); w = this.expBlockSize(L);
       } else if (roll < fS + rS && kinds.length && coreFail.length) {
@@ -1295,7 +1218,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, rcMode: this.rcMode, taRuns: this.taRuns, taMode: this.taMode, trials: this.trials, experiments: this.expSummary() };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, moreSolutions: this.moreSolutions || [], rcRuns: this.rcRuns, taRuns: this.taRuns, taMode: this.taMode, trials: this.trials, experiments: this.expSummary() };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
