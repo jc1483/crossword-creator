@@ -24,7 +24,7 @@ def auc(x, y):
     return sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg))
 
 rows, events, rejected = [], [], collections.Counter()
-abruns = []; rcruns = []
+abruns = []; rcruns = []; taruns = []
 gen = collections.defaultdict(list); lays = {}
 for fi, f in enumerate(sys.argv[1:]):
     d = json.load(open(f)); r = d['results']
@@ -33,6 +33,7 @@ for fi, f in enumerate(sys.argv[1:]):
     events += [dict(e, _f=fi, layout=(fi, e['layout'])) for e in r['events']]
     abruns += [dict(x, family=(fi, x.get('family'))) for x in (r.get('abRuns') or [])]
     rcruns += [dict(x, family=(fi, x.get('family'))) for x in (r.get('rcRuns') or [])]
+    taruns += [dict(x, family=(fi, x.get('family'))) for x in (r.get('taRuns') or [])]
     lays.update({(fi, L['id']): L for L in r['layouts']})
     for L in r['layouts']:
         if not L.get('features') or L.get('src') == 'pasted': continue
@@ -73,6 +74,26 @@ if events:
         by[e['source']][1] += 1; by[e['source']][0] += imp
     for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it came from)' if k in ('swap', 'relocate') else ''))
 
+if taruns:
+    # A/B test of theme alternates in the fill (app setting "Theme alternates in the fill: A/B test"): each last-stage black-square
+    # run alternates arm 0 (off) / 1 (on). cost = the run's result scored WITHOUT alternates (so arm 1 can look worse than it is).
+    import math
+    print('\ntheme alternates A/B test (arm 0 = off, arm 1 = alternates allowed):')
+    for arm in (0, 1):
+        v = [x for x in taruns if x['arm'] == arm]; mins = sum(x['secs'] for x in v) / 60; f = sum(x['solved'] for x in v)
+        print(f"  arm {arm}: {len(v)} runs, {mins:.0f} run-minutes, {f} fills ({f / len(v) if v else 0:.3f} per run, {60 * f / mins if mins else 0:.2f} per run-hour)")
+    a = [x for x in taruns if x['arm'] == 0]; b = [x for x in taruns if x['arm'] == 1]
+    fa, fb = sum(x['solved'] for x in a), sum(x['solved'] for x in b)
+    if a and b:
+        p = (fa + fb) / (len(a) + len(b)); se = math.sqrt(p * (1 - p) * (1 / len(a) + 1 / len(b))) if 0 < p < 1 else 0
+        z = ((fb / len(b)) - (fa / len(a))) / se if se else 0
+        print(f"  fill rate per run: off {fa}/{len(a)}, on {fb}/{len(b)}; difference z = {z:+.2f} (|z| > 2 is a real difference at about 95%)")
+        fam = collections.defaultdict(lambda: [0, 0, 0, 0])
+        for x in taruns: k = fam[x['family']]; k[2 * x['arm']] += 1; k[2 * x['arm'] + 1] += x['solved']
+        shown = [(k, v) for k, v in fam.items() if v[0] and v[2] and (v[1] or v[3])]
+        if shown:
+            print('  families with a fill (runs off / fills, runs on / fills):')
+            for k, v in sorted(shown, key=lambda kv: -(kv[1][1] + kv[1][3]))[:15]: print(f"    {k[1]}: {v[0]}/{v[1]}, {v[2]}/{v[3]}")
 if rcruns:
     # A/B test of recombination (app setting "Recombine patterns: A/B test"): arm 1 = crossover + seam repair + search,
     # arm 0 = plain search of the same length from one of the layout's best patterns. Records: solved, cost before (prev) and after.

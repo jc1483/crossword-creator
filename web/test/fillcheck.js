@@ -21,6 +21,7 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   console.log('best', L.best && L.best.dead, L.best && L.best.wipe, 'fill', L.best && L.best.fill);
   if (process.env.BPMODE) eng.bpMode = process.env.BPMODE;   // estimated fill count: off | on | ab
   if (process.env.RCMODE) eng.rcMode = process.env.RCMODE;   // recombination: off | on | ab
+  if (process.env.TAMODE) eng.taMode = process.env.TAMODE;   // theme alternates in the fill: off | on | ab
   if (process.env.STAGE) await eng.fillStage({ minutes: +(process.env.STAGE), topK: 1, restartSecs: 60 });
   // wait for pending fill checks / fallbacks
   for (let i = 0; i < 300 && [...eng.fillChecked.values()].includes('checking'); i++) await new Promise(r => setTimeout(r, 1000));
@@ -29,6 +30,7 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   console.log('solution', !!eng.solution, 'fallbacks', eng.fallbacks.map(f => `${f.score}+ weak ${f.weak.length}: ${f.weak.slice(0, 8).map(w => w.w + ':' + w.score).join(' ')}`));
   console.log('hasClean(0,0)', eng.hasClean(0, 0), 'hasClean(0,2)', eng.hasClean(0, 2));
   fs.writeFileSync('/tmp/fillcheck_session.json', JSON.stringify(eng.toJSON()));
+  if (eng.taRuns.length) console.log('taRuns', eng.taRuns.length, JSON.stringify(eng.taRuns.slice(0, 4)), 'fills by arm', eng.stats.taFills0 || 0, eng.stats.taFills1 || 0, 'changes', JSON.stringify(eng.solution && eng.solution.themeChanges));
   if (eng.rcRuns.length) console.log('rcRuns', eng.rcRuns.length, JSON.stringify(eng.rcRuns.slice(0, 4)), 'recomb runs', eng.stats.recombRuns || 0, 'no child', eng.stats.recombNoChild || 0);
   if (eng.abRuns.length) console.log('abRuns', eng.abRuns.length, JSON.stringify(eng.abRuns.slice(0, 3)), 'fills by arm', eng.stats.abFills0 || 0, eng.stats.abFills1 || 0);
   fs.writeFileSync('/tmp/fillcheck_export.json', JSON.stringify({ config: { minScore: MIN }, cores: 2, results: eng.exportJSON() }));

@@ -337,6 +337,8 @@ class Engine {
     // recombination (idea 2): rcMode off | on | ab (A/B: alternate a crossover with a plain run from one of the layout's best patterns,
     // same time; each recorded in rcRuns)
     this.rcMode = this.rcMode || 'off'; this.rcRuns = this.rcRuns || []; this.rcCount = 0;
+    // theme alternates in the fill (idea 4): taMode off | on | ab; each last-stage black-square run recorded in taRuns
+    this.taMode = this.taMode || 'off'; this.taRuns = this.taRuns || []; this.taCount = 0;
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
@@ -450,16 +452,23 @@ class Engine {
       arm = this.bpMode === 'on' ? 1 : (this.abCount++ % 2);
       if (arm) extraEnv = Object.assign({ BPW: 1, BPREF: this.bpRef }, extraEnv);
     }
-    const t0 = Date.now();
+    // last stage: theme alternates in the fill (idea 4); A/B alternates per run
+    let tarm = null, ta = null, dx = this.dictExtra(L);
+    if (this.inFill && this.taMode !== 'off' && extraEnv.FLIP === undefined && (ta = this.themeAlt(L))) {
+      tarm = this.taMode === 'on' ? 1 : (this.taCount++ % 2);
+      if (tarm) { files['ta.txt'] = ta.text; extraEnv = Object.assign({ THEMEALT: 'ta.txt' }, extraEnv); dx = [dx, ...ta.words.filter(w => !this.wordSet.has(w))].filter(Boolean).join('\n'); }
+      else ta = null;
+    }
+    const t0 = Date.now(), prev = L.best ? costOf(L.best) : null;
     const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.tb, 1000000000, 1, this.nextSeed(), temp, 's.txt'],
-      env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
+      env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: dx, timeoutMs: (secs + 60) * 1000, priority });
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
     const si = lines.findIndex(l => l.startsWith('SOLVED'));
     if (meta) meta.solved = si >= 0;
     if (si >= 0) {
       const sol = parsePattern(lines.slice(si + 1, si + 1 + this.N), this.N);
-      if (sol && this.verifySolution(L, sol)) { this.foundSolution(L, sol); }
+      if (sol && this.verifySolution(L, sol, ta)) { this.foundSolution(L, sol); }
     }
     const cc = lines.find(l => l.startsWith('CLEANCHECK')); if (cc) this.stats.cleanUnsat += +(cc.split(' ')[4] || 0);
     if (arm !== null) {   // one A/B record per run: arm, how long, whether it filled, its clean-grid fill checks
@@ -469,9 +478,38 @@ class Engine {
       this.stats.abRuns = (this.stats.abRuns || 0) + 1; if (si >= 0) this.stats['abFills' + arm] = (this.stats['abFills' + arm] || 0) + 1;
     }
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
-    if (bi < 0) return null;
-    const pat = parsePattern(lines.slice(bi + 1), this.N); if (!pat) return null;
-    return this.registerPattern(L, pat, source);
+    const pat = bi < 0 ? null : parsePattern(lines.slice(bi + 1), this.N);
+    const rec = pat ? await this.registerPattern(L, pat, source) : null;
+    if (tarm !== null) {   // theme-alternates A/B record (cost is scored without alternates)
+      if (this.taRuns.length < 200000) this.taRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, source, arm: tarm, secs: Math.round((Date.now() - t0) / 100) / 10,
+        solved: si >= 0, cost: rec ? costOf(rec) : null, prev });
+      this.stats.taRuns = (this.stats.taRuns || 0) + 1; if (si >= 0) this.stats['taFills' + tarm] = (this.stats['taFills' + tarm] || 0) + 1;
+    }
+    return rec;
+  }
+
+  // ---- theme alternates in the fill (idea 4): a theme entry with a same-length word from its own family may change to that word
+  // in the fill (each entry stays in its family, so coverage is kept). Squares shared with an entry that has no alternate stay fixed.
+  // -> { text (THEMEALT file for aclib), open: Set(r*N+c), slots: [{r,c,d,words:Set}], words } or null
+  themeAlt(L) {
+    if (L._ta !== undefined) return L._ta;
+    const N = this.N, ents = L.ents.filter(e => e.w.length >= 3), variable = [];
+    for (const e of ents) {
+      const alts = [...new Set(this.groups.filter(g => g.words.includes(e.w)).flatMap(g => g.words))].filter(w => w !== e.w && w.length === e.w.length && /^[a-z]+$/.test(w));
+      if (alts.length) variable.push({ e, words: [e.w, ...alts] });
+    }
+    Object.defineProperty(L, '_ta', { value: null, writable: true, enumerable: false });   // not saved with the session
+    if (!variable.length) return null;
+    const cells = e => Array.from({ length: e.w.length }, (_, i) => [e.r + e.d * i, e.c + (1 - e.d) * i]);
+    const vset = new Set(variable.map(v => v.e)), fixed = new Set(), open = new Set();
+    for (const e of ents) if (!vset.has(e)) for (const [r, c] of cells(e)) fixed.add(r * N + c);
+    let text = '';
+    for (const v of variable) {
+      text += `S ${v.e.r} ${v.e.c} ${v.e.d} ${v.words.join(' ')}\n`;
+      for (const [r, c] of cells(v.e)) if (!fixed.has(r * N + c)) { open.add(r * N + c); text += `O ${r} ${c}\n`; }
+    }
+    L._ta = { text, open, slots: variable.map(v => ({ r: v.e.r, c: v.e.c, d: v.e.d, len: v.e.w.length, words: new Set(v.words) })), words: [...new Set(variable.flatMap(v => v.words))] };
+    return L._ta;
   }
 
   async evalPattern(L, pat) {
@@ -552,12 +590,16 @@ class Engine {
     }
   }
 
-  verifySolution(L, sol) {
+  verifySolution(L, sol, ta = null) {   // ta: theme alternates allowed in this fill (themeAlt)
     const N = this.N, rows = sol.trim().split('\n').map(r => r.split(' '));
     const g = rows.map(r => r.map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     if (white < this.minWhite - (this.fillExtra || 0)) return false;   // the last stage may use a few extra black squares
-    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (L.g[r][c] && g[r][c] !== L.g[r][c]) return false;
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (L.g[r][c] && g[r][c] !== L.g[r][c] && !(ta && ta.open.has(r * N + c))) return false;
+    if (ta) for (const s of ta.slots) {   // a changed theme entry must be one of its family's same-length words
+      let w = ''; for (let i = 0; i < s.len; i++) w += g[s.r + s.d * i][s.c + (1 - s.d) * i] || '?';
+      if (!s.words.has(w)) return false;
+    }
     const runs = runsOf(g, N);
     let weak = 0;
     for (const e of runs) {
@@ -579,12 +621,19 @@ class Engine {
     const g = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase())), weak = this.weakEntries(g);
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     const xb = this.extraBlacks(white);
-    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb };
+    // theme entries the fill changed to a family alternate (theme alternates in the fill)
+    const themeChanges = [];
+    for (const e of L.ents) if (this.themeSet.has(e.w)) {
+      let w = ''; for (let i = 0; i < e.w.length; i++) w += g[e.r + e.d * i][e.c + (1 - e.d) * i] || '?';
+      if (w !== e.w) themeChanges.push({ from: e.w, to: w });
+    }
+    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb, themeChanges };
     this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); if (!this.abTesting()) this.stopFlag = true;   // A/B test: keep collecting trials
+    if (themeChanges.length) this.log(`Theme entries changed by the fill: ${themeChanges.map(x => `${x.from.toUpperCase()} → ${x.to.toUpperCase()}`).join(', ')}.`);
     if (this.onSolved) this.onSolved(this.solution); this.update();
   }
 
-  abTesting() { return this.bpMode === 'ab' || this.rcMode === 'ab'; }
+  abTesting() { return this.bpMode === 'ab' || this.rcMode === 'ab' || this.taMode === 'ab'; }
 
   // ---- recombination (idea 2): cross two of a layout's patterns (row cut, column cut, or a box of the second one around a failing
   // slot of the first), re-solve a band along the seam with lnsrepair, then a short black-square search from the child.
@@ -986,6 +1035,8 @@ class Engine {
       : `Black-square search: A/B test of steering by the estimated fill count (alternate runs); the search keeps going after a fill to collect more trials.`);
     if (this.rcMode !== 'off') this.log(this.rcMode === 'on' ? `Black-square search: recombining near-miss patterns (a quarter of the runs).`
       : `Black-square search: A/B test of recombining near-miss patterns (alternating with plain runs from the best patterns); the search keeps going after a fill to collect more trials.`);
+    if (this.taMode !== 'off') this.log(this.taMode === 'on' ? `Black-square search: theme entries may change to a same-length word from their family during the fill.`
+      : `Black-square search: A/B test of theme alternates in the fill (alternate runs); the search keeps going after a fill to collect more trials.`);
     this.inFill = true;
     try { return await this.fillStage0(opts); } finally { this.slack = 0; this.inFill = false; }
   }
@@ -1088,7 +1139,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, rcRuns: this.rcRuns, rcMode: this.rcMode };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef, rcRuns: this.rcRuns, rcMode: this.rcMode, taRuns: this.taRuns, taMode: this.taMode };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
@@ -1116,7 +1167,7 @@ class Engine {
 
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, elapsedMs: Date.now() - this.t0,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, rcRuns: this.rcRuns, taRuns: this.taRuns, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
         score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
@@ -1143,6 +1194,7 @@ class Engine {
     if (j.focus) this.focus = j.focus;
     if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
     if (Array.isArray(j.rcRuns)) this.rcRuns = j.rcRuns;
+    if (Array.isArray(j.taRuns)) this.taRuns = j.taRuns;
     if (j.rejected) this.rejected = j.rejected;
     if (j.events) this.events = j.events;
     if (j.stats) Object.assign(this.stats, j.stats);

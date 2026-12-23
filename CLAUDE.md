@@ -703,6 +703,18 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    (pateval only); #1434 74%/50+ fills 6/6 plain vs 4/6 alt; #128 strict best 1 vs 1 (no fills); #12303 78%/55+ 4 vs 4; #11084 median
    9 vs 7, best 6 vs 5. Small gain on one 78% layout, none elsewhere. (A first run read the dead-square column as failing slots; rerun fixed.)
 
+55. **Theme alternates in the app, for the user's A/B test (2026-12-23, user decision after entry 54).** All wasm tools rebuilt with the
+   THEMEALT hook. Last-stage setting "Theme alternates in the fill" (`fill-ta`: Off default / On / A/B test; `engine.taMode`).
+   `engine.themeAlt(L)` (cached on L as non-enumerable `_ta`): entries (≥3 letters) with a same-length word in their own family
+   (engine.groups, forms included) → THEMEALT text, `open` squares (not shared with a fixed entry), `slots`, `words`. `anneal()` in the
+   last stage (flip excluded): arm 1 adds `ta.txt` + env THEMEALT and appends the alternates to the job's extra dictionary; arm 0 runs as
+   before; A/B alternates per run (`taCount`). Records `taRuns` {t, layout, family, source, arm, secs, solved, cost (scored WITHOUT
+   alternates), prev} (session + export); stats taRuns, taFills0/1. `verifySolution(L, sol, ta)` accepts changed squares only inside `open`
+   and only family words in each variable slot; `foundSolution` stores `solution.themeChanges` [{from,to}] and logs them. fill checks of
+   registered clean patterns (checkFill) and window/flip repairs do not use alternates. `abTesting()` includes taMode 'ab'.
+   `bench/analyze_export.py` prints a theme-alternates A/B section. Test: `TAMODE=ab STAGE=3 node web/test/fillcheck.js`: arm 1 filled #1434
+   at 14 s with BOOKNOOK → WOODNOOK (verified), arm 0 also filled; plain `STAGE=2 fillcheck.js`, `WK=2 budget.js`, browser9 (axe clean) pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
