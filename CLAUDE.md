@@ -836,6 +836,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Next-idea evidence: inside patac6, **~45% of clean grids are never decided** (fill check times out): 1,903 of 4,266 (run 14:55) and
      2,133 of 4,595 (run 16:15); the app's 60 s checks of registered clean patterns timed out 24 of 64 and 30 of 50 times.
 
+68. **Do undecided fill checks hide fills? No (2026-12-23, user asked to measure).** `bench/undecided/` (prep.js builds the run's
+   dictionary: main + extra lists, 50+ strong and 30–49 weak with `*`, plus layout folders from export 16:15; run1.sh = native patac6
+   60 s per layout with WEAKMAX 3, LONGMAX 11, TB 126 / TBSOFT 123, 1 s clean checks, NOSTOP + CLEANDUMP; solve.sh = fillest solve + bp
+   estimate). 8 layouts (one per family: #22, 37, 71, 169, 186, 207, 257, 23): clean checks 60 solved (all #207), 207 unsat, **381 timeout**.
+   49 sampled timeouts (7 per layout) solved for 30 s: **1 filled** (#207), 11 unsat, 37 still undecided. The most promising undecided grid
+   of 6 layouts (highest estimate) for 5 min each: **0 of 6 decided**. Estimates don't separate here (bp median 216 timeouts vs 205 unsat;
+   everything is ~2^200 at 72% with the weak budget). Conclusion: timeouts are hard grids, not hidden fills; longer or estimate-ordered
+   retries (idea 1 follow-up) are not worth building, and nogood learning (idea 7) would mostly turn timeouts into unsat proofs.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
