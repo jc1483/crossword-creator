@@ -366,7 +366,7 @@ class Engine {
     const why = this.forcedCheck(L); if (why) { this.reject(family, src, snap.rows, why, L.feat); return null; }
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
     if (this.halted()) return null;
-    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
+    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.tb, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
     L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
     if (this.halted()) return null;
     // the structure check (exact_struct) is no longer run: in the user's exports the line check (forcedCheck) caught all 26 layouts
@@ -390,6 +390,12 @@ class Engine {
     return null;
   }
 
+  // black-square budget and white minimum for the tools: during the last stage (black-square search) `slack` extra black squares are
+  // allowed (user: don't miss a fill that needs one or two more); patac6 still prefers patterns within the target (env TBSOFT)
+  get tb() { return this.TB + (this.slack || 0); }
+  get mw() { return this.minWhite - (this.slack || 0); }
+  extraBlacks(white) { return Math.max(0, this.minWhite - white); }
+
   reject(family, src, rows, reason, feat) {
     this.stats.rejected = (this.stats.rejected || 0) + 1;
     if (this.rejected.length < 3000) this.rejected.push({ t: Date.now() - this.t0, family, src, reason, rows: rows.map(r => r.join('')), feat: feat || null });
@@ -398,7 +404,7 @@ class Engine {
   // --- 10s fill probe (or longer "full attempt"): word-feasible start + short black-square anneal
   async probe(L, cfg, key = 'probe') {
     const N = this.N, files = this.layoutFiles(L), extra = this.dictExtra(L);
-    const st = await this.run({ tool: 'exact_pat2', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1, 300000, 100000, this.nextSeed() % 1000 + 1, 23],
+    const st = await this.run({ tool: 'exact_pat2', args: ['g.txt', 't.txt', 'd.txt', this.tb, 1, 300000, 100000, this.nextSeed() % 1000 + 1, 23],
       files, dictExtra: extra, timeoutMs: cfg.startSecs * 1000, priority: 4 });
     if (this.halted() && st.timedOut) return L[key];
     const lines = st.stdout.split('\n'); this.stats.probed++;
@@ -415,7 +421,8 @@ class Engine {
   // --- one black-square annealing run (patac6) from a start pattern; registers the result
   async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal') {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
-    const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.TB, 1000000000, 1, this.nextSeed(), temp, 's.txt'],
+    if (this.slack) extraEnv = Object.assign({ TBSOFT: this.TB }, extraEnv);
+    const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.tb, 1000000000, 1, this.nextSeed(), temp, 's.txt'],
       env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
     this.stats.fillRuns++;
     const lines = res.stdout.split('\n');
@@ -445,12 +452,12 @@ class Engine {
   async registerPattern(L, pat, source = 'anneal') {
     const ev = await this.evalPattern(L, pat); if (!ev) return null;
     const rec = Object.assign({ pattern: pat }, ev);
-    if (ev.struct === 0 && ev.conn === 1 && ev.white >= this.minWhite) {
+    if (ev.struct === 0 && ev.conn === 1 && ev.white >= this.mw) {
       const known = this.fillChecked.get(L.id + '|' + pat); if (known && known !== 'checking') rec.fill = known;
       L.patterns.push(rec); if (L.patterns.length > 12) { L.patterns.sort((a, b) => costOf(a) - costOf(b)); L.patterns.length = 12; }
       const cost = costOf(rec), prev = L.best ? costOf(L.best) : null;
       if (this.events.length < 20000) this.events.push({ t: Date.now() - this.t0, layout: L.id, source, dead: ev.dead, wipe: ev.wipe, white: ev.white, prev, improved: prev === null || cost < prev });
-      if (!L.best || cost < costOf(L.best)) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white)`); this.noteBest(); this.update(); }
+      if (!L.best || cost < costOf(L.best)) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white${this.extraBlacks(ev.white) ? `, ${this.extraBlacks(ev.white)} extra black square${this.extraBlacks(ev.white) === 1 ? '' : 's'}` : ''})`); this.noteBest(); this.update(); }
       if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && !this.solution) this.checkFill(L, rec);
     }
     return rec;
@@ -513,7 +520,7 @@ class Engine {
     const N = this.N, rows = sol.trim().split('\n').map(r => r.split(' '));
     const g = rows.map(r => r.map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
-    if (white < this.minWhite) return false;
+    if (white < this.minWhite - (this.fillExtra || 0)) return false;   // the last stage may use a few extra black squares
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (L.g[r][c] && g[r][c] !== L.g[r][c]) return false;
     const runs = runsOf(g, N);
     let weak = 0;
@@ -534,8 +541,10 @@ class Engine {
   foundSolution(L, sol) {
     if (this.solution) return;
     const g = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase())), weak = this.weakEntries(g);
-    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak };
-    this.log(`SOLVED on layout #${L.id}!` + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); this.stopFlag = true; if (this.onSolved) this.onSolved(this.solution); this.update();
+    let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
+    const xb = this.extraBlacks(white);
+    this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb };
+    this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); this.stopFlag = true; if (this.onSolved) this.onSolved(this.solution); this.update();
   }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
@@ -557,7 +566,7 @@ class Engine {
     const r1 = d ? r0 + Ln - 1 : r0, c1 = d ? c0 : c0 + Ln - 1;
     const G = cur.pattern.trim().split('\n').map(r => r.split(' ').map(t => t === '.' ? '#' : t));
     const st = G.map((row, a) => row.map((t, b) => (a >= r0 - radius && a <= r1 + radius && b >= c0 - radius && b <= c1 + radius && !/[A-Z]/.test(t)) ? '?' : t).join(' ')).join('\n') + '\n';
-    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.TB, useHot ? 3 : 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', useHot ? 1 : cur.wipe],
+    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, useHot ? 3 : 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', useHot ? 1 : cur.wipe],
       files: Object.assign(this.layoutFiles(L), { 's.txt': st }), dictExtra: this.dictExtra(L), timeoutMs: secs * 1000, priority: 2 });
     this.stats.repairRuns++;
     const lines = res.stdout.split('\n');
@@ -572,7 +581,7 @@ class Engine {
   // region check + hot slots of a clean pattern that cannot be filled (jointrep, diagnose mode)
   async diagnose(L, rec) {
     if (!this.pool.modules || !this.pool.modules.jointrep) return null;
-    const res = await this.run({ tool: 'jointrep', args: ['g.txt', 't.txt', 'd.txt', 'p.txt', this.TB, this.nextSeed() % 100000, 8],
+    const res = await this.run({ tool: 'jointrep', args: ['g.txt', 't.txt', 'd.txt', 'p.txt', this.tb, this.nextSeed() % 100000, 8],
       files: Object.assign(this.layoutFiles(L), { 'p.txt': rec.pattern }), dictExtra: this.dictExtra(L), timeoutMs: 15000, priority: 3 });
     this.stats.diagRuns = (this.stats.diagRuns || 0) + 1;
     const lines = res.stdout.split('\n');
@@ -638,12 +647,12 @@ class Engine {
     const N = this.N, g = cand.g, ents = runsOf(g, N);
     const L2 = { id: 0, family: L.family, src: 'swap', g, ents, placed: ents.filter(e => this.themeSet.has(e.w)).map(e => e.w), patterns: [], best: null, probe: null, gen: L.gen || null, parent: L.id, swap: `${cand.from}→${cand.to}` };
     const files = this.layoutFiles(L2), extra = this.dictExtra(L2);
-    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
+    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.tb, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 1500, priority: 5 });
     if (m0.stdout.includes('INFEASIBLE')) return null;
     const P = cur.pattern.trim().split('\n').map(r => r.trim().split(/\s+/));
     const inWin = (x, y) => cand.changed.some(([p, q]) => Math.abs(p - x) <= radius && Math.abs(q - y) <= radius);
     const st = P.map((row, x) => row.map((t, y) => g[x][y] ? g[x][y].toUpperCase() : (inWin(x, y) ? '?' : (t === '.' || t === '#' ? '#' : '_'))).join(' ')).join('\n') + '\n';
-    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.TB, 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', 1000],
+    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', 1000],
       files: Object.assign({}, files, { 's.txt': st }), dictExtra: extra, timeoutMs: secs * 1000, priority: 2 });
     const lines = res.stdout.split('\n');
     let k = -1; lines.forEach((l, i) => { if (l.startsWith('IMPROVED')) k = i; });
@@ -651,7 +660,7 @@ class Engine {
     const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N); if (!pat) return null;
     L2.feat = this.layscore.features(g, N, ents); L2.score = L2.feat.score; L2.m0 = 'pass'; L2.struct = 'feasible'; L2.t = Date.now() - this.t0;
     const ev = await this.evalPattern(L2, pat);
-    if (!ev || ev.struct || !ev.conn || ev.white < this.minWhite || costOf(ev) > costOf(cur) + 2) return null;   // keep near misses: they can be refined further
+    if (!ev || ev.struct || !ev.conn || ev.white < this.mw || costOf(ev) > costOf(cur) + 2) return null;   // keep near misses: they can be refined further
     L2.id = ++this.lastId; this.layouts.push(L2);
     await this.registerPattern(L2, pat, 'swap');
     this.log(`Layout #${L.id}: swapped ${cand.from} for ${cand.to}, new layout #${L2.id} has ${ev.dead} dead, ${ev.wipe} failing slots.`);
@@ -716,7 +725,7 @@ class Engine {
         swap: `${cand.from}→${cand.to} at row ${cand.pos[0] + 1}, column ${cand.pos[1] + 1} ${cand.pos[2] ? 'down' : 'across'}` };
       const pat = P.map((row, x) => row.map((t, y) => (t === '.' || t === '#') ? '.' : (g[x][y] ? g[x][y].toUpperCase() : '_')).join(' ')).join('\n') + '\n';
       const ev = await this.evalPattern(L2, pat);
-      if (!ev || ev.struct || !ev.conn || ev.white < this.minWhite) continue;
+      if (!ev || ev.struct || !ev.conn || ev.white < this.mw) continue;
       if (this.debugReloc) this.debugReloc.push(`${cand.from}>${cand.to}:${costOf(ev)}`);
       if (!best || costOf(ev) < costOf(best.ev)) best = { L2, pat, ev, cand };
     }
@@ -759,7 +768,7 @@ class Engine {
       const useNew = this.ab ? Math.floor(kk / 2) % 2 === 0 : true;
       const gw = useNew ? this.genWeights : { GPW: 0, RMW: 0 };
       const env = { N: this.N, XSW: strat === 'S0E' ? 0 : 20, EDW: 30, CRW: 8, SWW: 60, XMIN: 0, XW: 0, CONNREQ: 0,
-        WALL: Math.max(5, Math.min(runSecs, (until - Date.now()) / 1000)), GROUPSFILE: 'groups.txt', DICT: 'xw.txt', GPW: gw.GPW, RMW: gw.RMW };
+        WALL: Math.max(5, Math.min(runSecs, (until - Date.now()) / 1000)), GROUPSFILE: 'groups.txt', DICT: 'xw.txt', GPW: gw.GPW, RMW: gw.RMW, LFW: 400 };   // LFW: line check inside the generator (user test: same or slightly better)
       const files = {};
       let family = `${strat}-${this.seed}`, E = null;
       if (elite) { E = elite.pick ? elite.pick() : elite[kk % elite.length]; env.SEEDFILE = 'seed.txt'; env.NOFIX = 1; files['seed.txt'] = themeText(E.ents); family = E.family; }
@@ -860,7 +869,12 @@ class Engine {
   // Black-square search + fill. Each run is one of: a fresh starting pattern (new seed) on one of the top ~3k layouts,
   // a run from an existing pattern of the top k layouts, or a repair of the failing slots (window search, flipping, theme-word swap).
   // User data: 150 long restarts from the current best improved nothing; fresh attempts gave every improvement.
-  async fillStage({ minutes, topK = 2, restartSecs = 60, repair = true, flip = true, swap = true, relocate = true, freshShare = 0.4, repairShare = 0.3 }) {
+  async fillStage(opts) {
+    this.slack = Math.max(0, this.fillExtra || 0);
+    if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
+    try { return await this.fillStage0(opts); } finally { this.slack = 0; }
+  }
+  async fillStage0({ minutes, topK = 2, restartSecs = 60, repair = true, flip = true, swap = true, relocate = true, freshShare = 0.4, repairShare = 0.3 }) {
     const until = Date.now() + minutes * 60000;
     const usable = () => this.ranked().filter(L => !this.overLong(L) && (L.patterns.length || (L.probe && L.probe.cost < 999)));
     if (!usable().length) { this.log('Black-square search: skipped, no layout has a pattern yet.'); return { skipped: 'no layout has a pattern yet' }; }
@@ -903,7 +917,7 @@ class Engine {
     const L = { id: ++this.lastId, family: `${label}-${this.lastId}`, src: 'pasted', g, ents, placed, patterns: [], best: null, probe: null, t: Date.now() - this.t0 };
     L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
-    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.TB, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 3000, priority: 5 });
+    const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.tb, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 3000, priority: 5 });
     L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
     L.struct = linesFeasible(g, N, N) ? 'lines' : 'impossible';
     this.layouts.push(L); this.focus = L.id;

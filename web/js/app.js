@@ -32,7 +32,7 @@ treadmill walkingpad runningpad pad`;
 
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
-  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'st-repair', 'st-flip',
+  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'fill-xb', 'st-repair', 'st-flip',
   'st-swap', 'st-relocate', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
@@ -442,6 +442,7 @@ async function run() {
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'xwb.txt': wk.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
   engine.weakMax = wk.max; engine.weakFloor = wk.floor;
   engine.longMax = Math.max(0, Math.min(c.N, Math.round(+val('longmax') || 0)));
+  engine.fillExtra = Math.max(0, Math.min(10, Math.round(+val('fill-xb') || 0)));
   if (engine.longMax) log(`Longest fill word: ${engine.longMax} letters. Layouts that force a longer one are skipped, and longer fill slots count as failing.`);
   if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed (${wk.n.toLocaleString()} such words).`);
   // the "room for crossing words / avoid one-square gaps" generator setting did not raise fill chances (user A/B export), so it is off;
@@ -939,7 +940,7 @@ function stationSummaries() {
   set('sum-elite', `${val('min-elite')} min · top ${val('elite-k')} families · ${stop('elite')}`);
   set('sum-full', `${+val('workers') || 1} layouts (one per worker)`);
   const rp = [val('st-repair') && 'window', val('st-flip') && 'flipping', val('st-swap') && 'swaps', val('st-relocate') && 'moves'].filter(Boolean).join(', ') || 'no repair';
-  set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${rp}`);
+  set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${+val('fill-xb') ? `up to ${val('fill-xb')} extra black` : 'hard black limit'} · ${rp}`);
 }
 document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
 stationSummaries();

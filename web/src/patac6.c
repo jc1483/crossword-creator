@@ -171,7 +171,9 @@ int main(int argc,char**argv){
  if(argc<=9){ fprintf(stderr,"patac6 needs a structurally valid start pattern (arg 9)\n"); return 1; }
  { int st0=structural(); if(st0||!connected()){ fprintf(stderr,"start pattern not structurally valid (struct %d)\n",st0); return 1; } }
  long rejected=0, wipeevals=0; int lastwipe=-1; double SLK=envd("ASLACK",0.02), UNSATP=envd("UNSATP",WP);
- #define EVAL(dd,wp,nb) ((dd)*DW + (wp)*WP + ((nb)>TBF?1000.0:0))
+ // TBSOFT (env): the target black count; blacks above it (up to the hard budget TB) cost XBW each, so patterns within the target win ties
+ int TBS=getenv("TBSOFT")?atoi(getenv("TBSOFT"))-caps:1<<30; double XBW=envd("XBW",4.0);
+ #define EVAL(dd,wp,nb) ((dd)*DW + (wp)*WP + ((nb)>TBF?1000.0:0) + ((nb)>TBS?((nb)-TBS)*XBW:0))
  int nbl0=0; for(int k=0;k<nf;k++) nbl0+=blk[fr[k][0]][fr[k][1]];
  int d0=deadcells(); int w0=99; if(!d0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.'); if(setup_grid()) w0=ac_deadcount(); }
  cur=EVAL(d0,d0?99:w0,nbl0); best=1e18;

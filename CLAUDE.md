@@ -458,6 +458,8 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      drop did not replicate (small sample, old exact_pat2); the app-relevant measure (time to the first start) is a tie. Data: /tmp/lg (not kept).
      Short fill attempt (app probe: start + 8 s patac6, LONGMAX 12) on 26 sampled starts per setting: off median cost 10, mean 16.6,
      best 4, 13 of 26 at ≤10; on median 8, mean 13.3, best 2, 17 of 26 at ≤10. Leans toward on (small sample, probe cost is noisy).
+     **Now on in the app** (user decision): layoutStage passes `LFW: 400` (LONGMAX comes from engine.run). App test (60 s): 10 evaluated,
+     none rejected for no valid blacks / long fill (6 by the word-aware check), 4 of 4 kept got a start.
    - (2) **exact_struct dropped** from evaluate/import (L.struct = 'lines'): over both exports it rejected 26 layouts, all caught by
      the line check, and it never rejected one the line check passes; after the line check it was 'feasible' ~98% of the time.
    - (3) **Word-aware line check** (`src/lineprop.h`, in exact4 and exact_pat2; env `NOLINES` off, `LINEONLY` stop after it): nonogram
@@ -472,6 +474,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      upper bound; long slots count once whether wiped or not: a first version subtracted them twice and wrongly rejected moves, found
      with an EARLY=2 debug run). 6 layouts × 2 seeds × 20 s: 8–43% more iterations, failing slots equal in 10 pairs, better in 2
      (4 → 3, 8 → 7), never worse. Prints `EVALS n early-skip a early-abort b` to stderr.
+
+38. **Extra black squares in the last stage (2026-12-22, user request).** Fill stage setting "Extra black squares allowed" (`fill-xb`,
+   default 2, 0 = hard limit; `engine.fillExtra`). During `fillStage` (wrapper around `fillStage0`) `engine.slack` = that number: the tools
+   get `engine.tb` (= TB + slack) instead of TB, pattern checks use `engine.mw` (= minWhite − slack); `verifySolution` always accepts
+   minWhite − fillExtra (a fill check may finish after the stage). patac6 env `TBSOFT` (the strict TB; set by `anneal` while slack > 0)
+   adds `XBW` (default 4, < WP 15) per black above it, so patterns within the target win ties; the early-rejection bound stays valid.
+   Logs and `solution.extraBlacks` / `solution.white` say how many extra black squares a pattern or fill uses. Browser test: log line
+   "up to 2 extra black squares allowed (at least 325 white instead of 327)", axe clean.
 
 ## Where to pick up (suggested next steps)
 
