@@ -216,6 +216,14 @@ static int ta_apply(){ static uint64_t m[4096]; int ok=1;
    int nb=sl[s].nb; memset(m,0,8*nb); for(int i=0;i<T->n;i++) m[T->k[i]/64]|=1ULL<<(T->k[i]%64);
    for(int k=0;k<nb;k++) dom[s][k]&=m[k]; cnt[s]=popc(dom[s],nb); BUMP(s); if(!cnt[s]) ok=0; }
  return ok; }
+// fill polishing (env SLOTMIN=file, 2026-12-23): lines "r c d n" = the slot starting at (r,c) in direction d may only take the first n
+// words of its length's table (the caller sorts the dictionary by score, best first, so n = words at or above the slot's minimum).
+// Without SLOTMIN nothing changes.
+static int sm_apply(void){ const char*fn=getenv("SLOTMIN"); if(!fn) return 1; FILE*f=fopen(fn,"r"); if(!f) return 1; int r,c,d,n,ok=1;
+ while(fscanf(f,"%d %d %d %d",&r,&c,&d,&n)==4){ if(r<0||c<0||r>=N||c>=N||d<0||d>1) continue; int s=slotAt[r][c][d]; if(s<0||sl[s].r!=r||sl[s].c!=c||sl[s].kind) continue;
+   int nb=sl[s].nb; if(n<0) n=0; for(int k=0;k<nb;k++){ int lo=k*64; if(lo>=n) dom[s][k]=0; else if(n-lo<64) dom[s][k]&=(1ULL<<(n-lo))-1; }
+   cnt[s]=popc(dom[s],nb); BUMP(s); if(!cnt[s]) ok=0; }
+ fclose(f); return ok; }
 // build slots + domains from grid[][]; returns 0 if some slot has no words initially
 int setup_grid(){
  if(!ta_loaded) ta_load();
@@ -230,6 +238,7 @@ int setup_grid(){
  int ok=1;
  for(int s=0;s<ns;s++) if(!init_dom(s)) ok=0;
  if(ta_ns&&!ta_apply()) ok=0;
+ if(!sm_apply()) ok=0;
  return ok; }
 int root_ac(double*logsum){ int q[MAXS]; for(int s=0;s<ns;s++) q[s]=s; int ok=propagate(q,ns); double ls=0; for(int s=0;s<ns;s++) ls+=cnt[s]>0?__builtin_log(cnt[s]):-50; if(logsum)*logsum=ls; return ok; }
 

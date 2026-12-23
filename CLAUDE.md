@@ -874,6 +874,22 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      `repairShare` is no longer used. Tests: fillfamilies, `STAGE=3 fillcheck.js` (fills; log line), `SHAPE=related hotrepair.js` (clean
      patterns from hot-slot repairs), browser9 axe clean.
 
+71. **Improve a finished fill (2026-12-23, user chose it).** `engine.polishFill(fill, opts)`: black squares and theme letters stay; for the
+   weakest fill entries (bottom 10 + ties) it reopens the entry (window 0), + the runs crossing it (1), + the next ring (2, 3) and refills with
+   acsolve, which got env `SLOTMIN=file` (lines `r c d n`: that slot may only take the first n words of its length table; the dictionary is
+   sorted best score first, `_polishDict`). The target must reach T (min score, the 10th-weakest score, or its score + 1); every other
+   reopened run keeps ≥ min(its score, T). Kept only if better (10-weakest average up; ties: fewer weaker entries, then the sorted score
+   list), never with more weaker entries. First a whole-grid refill with at most K weaker entries scored F+ (WEAKMAX) for the (K, F) pairs
+   whose guaranteed 10-weakest average beats the current one. Fills that used a theme alternate keep it (verify with themeAlt).
+   - Finding: in every 16:15 fill the 10 weakest are the 3 weaker entries + seven 50s (30–48 entries score exactly 50), so only the weaker
+     entries matter, and the black squares mostly force them (4 of 5 patterns have a slot with no word scored 41+).
+   - 14 fills of export 16:15, 120 s each, 2 wasm workers (`bench/polish/polish.js`, results in `bench/polish/results/`): 10-weakest average
+     up on 8 (+0.6 to +2.0; best fill's ranking score 60.22 → 60.97, #256 46.1 → 47.8 with the weakest word 30 → 35); the whole-grid step
+     helped once (#169 45.5 → 47.5).
+   - App: last-stage setting "Improve each complete fill" (`st-polish`, on by default; `engine.polishOn`, `queuePolish` runs one fill at a time
+     after each new fill, 120 s, priority 2, updates the fill in place with `orig` kept; `polishPending()` is awaited before a run ends unless
+     the user pressed Stop). Table row says "(weakest words improved)". Test: `web/test/polish.js`; `STAGE=2 fillcheck.js`, browser9 (axe clean).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

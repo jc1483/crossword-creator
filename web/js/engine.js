@@ -703,9 +703,9 @@ class Engine {
     if (!this.layouts.includes(L)) { this.layouts.push(L); this.log(`Layout #${L.id} kept: it was about to be dropped but has a complete fill.`); }
     if (this.solution) {   // an A/B run keeps going after the first fill: keep later fills too (distinct grids only)
       if (!this.moreSolutions) this.moreSolutions = [];
-      if (sol !== this.solution.grid && !this.moreSolutions.some(x => x.grid === sol) && this.moreSolutions.length < 200) {
+      if (sol !== this.solution.grid && sol !== this.solution.orig && !this.moreSolutions.some(x => x.grid === sol || x.orig === sol) && this.moreSolutions.length < 200) {
         const g2 = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
-        this.moreSolutions.push({ layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2), ws: this.entryScores(g2) });
+        const f = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2), ws: this.entryScores(g2) }; this.moreSolutions.push(f); this.queuePolish(f);
         this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; the first one stays in the Finished puzzle panel, the rest are in the export).`);
         this.update();
       }
@@ -723,7 +723,7 @@ class Engine {
     this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb, themeChanges, ws: this.entryScores(g) };
     this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); if (!this.abTesting()) this.stopFlag = true;   // A/B test: keep collecting trials
     if (themeChanges.length) this.log(`Theme entries changed by the fill: ${themeChanges.map(x => `${x.from.toUpperCase()} → ${x.to.toUpperCase()}`).join(', ')}.`);
-    if (this.onSolved) this.onSolved(this.solution); this.update();
+    if (this.onSolved) this.onSolved(this.solution); this.update(); this.queuePolish(this.solution);
   }
 
   // word-list scores of a fill's entries when it was found ({word: score}), so its ranking survives a later word-list switch
@@ -1077,6 +1077,125 @@ class Engine {
     const q = { worst10, avg: mean(sc), whitePct, white, entries: sc.length, min: sc.length ? Math.min(...sc) : 0, rank: (worst10 + whitePct) / 2 };
     this._fq.set(key, q); return q;
   }
+  // ---- improve a finished fill (2026-12-23): keep its black squares and theme letters, reopen the area around one of its weakest
+  // fill entries (the entry; + the runs crossing it; + the runs crossing those) and fill it again with only better-scored words
+  // (threshold T: the minimum score to drop a weaker entry, the 10th-weakest score so the change cannot pull the 10-weakest average
+  // down, or one point above the entry). A result is kept only if it ranks better (10-weakest average up, or equal with fewer
+  // weaker entries / a better sorted score list), never with more weaker entries. Runs with no reopened square keep their word
+  // (added to the dictionary; uniqueness propagation stops it being reused). Returns {fill, q, steps, tries}.
+  fillEntries(L, g) {
+    const themePos = new Set(L ? L.ents.filter(e => this.themeSet.has(e.w)).map(e => `${e.r},${e.c},${e.d},${e.w.length}`) : []);
+    return runsOf(g, this.N).map(e => Object.assign(e, { theme: themePos.has(`${e.r},${e.c},${e.d},${e.w.length}`) || this.themeSet.has(e.w) }));
+  }
+  _polishDict(floor) {   // words scored >= floor, best first (ties alphabetical); per length the scores in that order
+    const k = floor; if (this._pdWS === this.wordScore && this._pd && this._pd.floor === k) return this._pd;
+    const w = [...this.wordScore].filter(([x, v]) => v >= floor && x.length >= 3).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    const byLen = new Map(); for (const [x, v] of w) { if (!byLen.has(x.length)) byLen.set(x.length, []); byLen.get(x.length).push(v); }
+    this._pdWS = this.wordScore; return (this._pd = { floor: k, byLen, set: new Set(w.map(x => x[0])), bytes: new TextEncoder().encode(w.map(x => x[0]).join('\n') + '\n') });
+  }
+  async polishFill(fill, opts = {}) {
+    const N = this.N, L = this.layouts.find(x => x.id === fill.layout); if (!L || !this.dictFor || !this.wordScore) return null;
+    const secs = opts.secs || 3, until = Date.now() + (opts.seconds || 120) * 1000, minS = this.minScore, log = opts.log || (() => {});
+    const parse = s => s.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
+    const text = g => g.map(r => r.map(ch => ch ? ch.toUpperCase() : '.').join(' ')).join('\n') + '\n';
+    const ws = Object.assign({}, fill.ws || {}), score = w => this.wordScore.get(w) ?? ws[w] ?? 0;
+    const qual = g => {   // 10-weakest average, weaker entries, sorted fill scores (for ties)
+      const sc = this.fillEntries(L, g).filter(e => !e.theme).map(e => score(e.w)).sort((a, b) => a - b);
+      const w10 = sc.slice(0, 10); return { worst10: w10.reduce((a, b) => a + b, 0) / Math.max(1, w10.length), weak: sc.filter(s => s < minS).length, sc };
+    };
+    const better = (a, b) => {
+      if (a.weak > b.weak) return false;
+      if (Math.abs(a.worst10 - b.worst10) > 1e-9) return a.worst10 > b.worst10;
+      if (a.weak !== b.weak) return a.weak < b.weak;
+      for (let i = 0; i < Math.min(a.sc.length, b.sc.length); i++) if (a.sc[i] !== b.sc[i]) return a.sc[i] > b.sc[i];
+      return false;
+    };
+    let g = parse(fill.grid), q = qual(g), steps = 0, tries = 0; const tried = new Set();
+    const ta = fill.themeChanges && fill.themeChanges.length ? this.themeAlt(L) : null;   // a fill that used a theme alternate keeps it
+    // one dictionary, best-scored first, so "score at least X" is a prefix of each length's table (aclib SLOTMIN)
+    const floor = Math.min(minS, this.weakFloor || minS, ...q.sc), pd = this._polishDict(floor), enc = new TextEncoder();
+    const atLeast = (len, X) => { const a = pd.byLen.get(len) || []; let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] >= X) lo = m + 1; else hi = m; } return lo; };
+    // whole grid first: refill every fill square with at most K weaker entries, all scored F or more, for the (K, F) pairs whose
+    // guaranteed 10-weakest average beats the current one (best guarantee first); most pairs fail at once on a slot the theme pins
+    if (opts.global !== false) {
+      const floors = [...new Set([45, 40, 35, 30, ...q.sc.filter(x => x < minS).map(x => x + 1)])].filter(F => F < minS && F >= (this.weakFloor || 0)).sort((a, b) => b - a);
+      const pairs = [{ K: 0, F: minS }]; for (let K = 1; K <= Math.min(this.weakMax || 0, q.weak); K++) for (const F of floors) pairs.push({ K, F });
+      const guar = ({ K, F }) => (K * F + (10 - K) * minS) / 10;
+      const sg = g.map((row, r) => row.map((ch, c) => !ch ? '#' : L.g[r][c] ? ch : '.').join(' ')).join('\n') + '\n';
+      const extra = enc.encode('\n' + this.fillEntries(L, g).filter(e => e.theme).map(e => e.w).filter(w => !this.wordSet.has(w)).join('\n') + '\n');
+      for (const pr of pairs.filter(p => guar(p) > q.worst10 + 1e-9 && (p.K < q.weak || p.F > q.sc[0])).sort((a, b) => guar(b) - guar(a) || a.K - b.K)) {
+        if (Date.now() >= until) break; tries++;
+        const weakB = pr.K ? enc.encode([...this.wordScore].filter(([w, v]) => v >= pr.F && v < minS).map(([w]) => w + '*').join('\n') + '\n') : new Uint8Array(0);
+        const files = { 'a.txt': sg, 'f.txt': concatBytes(concatBytes(this.dictFor(minS), extra), weakB) };
+        const res = await this.run({ tool: 'acsolve', args: ['a.txt', 'f.txt', opts.globalSecs || 10, this.nextSeed() % 100000], files, env: pr.K ? { WEAKMAX: pr.K } : {}, noBudget: true, timeoutMs: ((opts.globalSecs || 10) + 20) * 1000, priority: opts.priority ?? 2, ...(opts.tag ? { tag: opts.tag } : {}) });
+        const lines = res.stdout.split('\n'), rl = lines.find(l => l.startsWith('RESULT'));
+        if (!rl || !/solved/.test(rl)) continue;
+        const i = lines.indexOf(rl), out = lines.slice(i + 1, i + 1 + N).join('\n') + '\n';
+        if (!this.verifySolution(L, out, ta)) continue;
+        const g2 = parse(out), q2 = qual(g2);
+        if (better(q2, q)) { g = g2; q = q2; steps++; log(`Layout #${L.id}: fill improved (whole grid, at most ${pr.K} weaker entries scored ${pr.F}+): 10 weakest average ${q.worst10.toFixed(1)}`); break; }
+      }
+    }
+    while (Date.now() < until) {
+      const ents = this.fillEntries(L, g), fe = ents.filter(e => !e.theme).sort((a, b) => score(a.w) - score(b.w));
+      const cellRun = new Map(); for (const e of ents) for (let i = 0; i < e.w.length; i++) cellRun.set(`${e.r + e.d * i},${e.c + (1 - e.d) * i},${e.d}`, e);
+      const cells = e => Array.from({ length: e.w.length }, (_, i) => [e.r + e.d * i, e.c + (1 - e.d) * i]);
+      const crossing = e => cells(e).map(([r, c]) => cellRun.get(`${r},${c},${1 - e.d}`)).filter(Boolean);
+      const v10 = q.sc[Math.min(9, q.sc.length - 1)];
+      let improved = false;
+      // targets: the weakest entries (the bottom 10 and ties with the 10th)
+      const targets = fe.filter((e, i) => i < 10 || score(e.w) <= v10);
+      outer: for (const level of (opts.levels || [0, 1, 2])) for (const e of targets) {
+        const s = score(e.w), Ts = [...new Set([s < minS ? minS : null, v10 > s ? v10 : null, s + 1].filter(x => x !== null && x > s))].sort((a, b) => b - a);
+        let runs = [e], ring = [e]; for (let l = 0; l < level && ring.length; l++) { const nx = [...new Set(ring.flatMap(crossing))].filter(x => !runs.includes(x)); runs = runs.concat(nx); ring = nx; }
+        const open = new Set(); for (const x of runs) if (!x.theme) for (const [r, c] of cells(x)) if (!L.g[r][c]) open.add(r * N + c);
+        if (!open.size) continue;
+        const touched = ents.filter(x => cells(x).some(([r, c]) => open.has(r * N + c)));
+        const keep = ents.filter(x => !touched.includes(x)).map(x => x.w).filter(w => !pd.set.has(w));
+        const sg = g.map((row, r) => row.map((ch, c) => !ch ? '#' : open.has(r * N + c) ? '.' : ch).join(' ')).join('\n') + '\n';
+        for (const T of Ts) {
+          if (Date.now() >= until) break outer;
+          const key = `${[...open].sort((a, b) => a - b).join(',')}|${T}`; if (tried.has(key)) continue; tried.add(key); tries++;
+          // the target must reach T; every other reopened run keeps at least min(its score, T), so nothing gets weaker than it was or than T
+          const sm = touched.map(x => `${x.r} ${x.c} ${x.d} ${atLeast(x.w.length, x === e ? T : Math.min(score(x.w), T))}`).join('\n') + '\n';
+          const files = { 'a.txt': sg, 'f.txt': keep.length ? concatBytes(pd.bytes, enc.encode(keep.join('\n') + '\n')) : pd.bytes, 'm.txt': sm };
+          const res = await this.run({ tool: 'acsolve', args: ['a.txt', 'f.txt', secs, this.nextSeed() % 100000], files, env: { SLOTMIN: 'm.txt' }, noBudget: true, timeoutMs: (secs + 20) * 1000, priority: opts.priority ?? 2, ...(opts.tag ? { tag: opts.tag } : {}) });
+          const lines = res.stdout.split('\n'), rl = lines.find(l => l.startsWith('RESULT'));
+          if (!rl || !/solved/.test(rl)) continue;
+          const i = lines.indexOf(rl), out = lines.slice(i + 1, i + 1 + N).join('\n') + '\n';
+          if (!this.verifySolution(L, out, ta)) continue;
+          const g2 = parse(out), q2 = qual(g2);
+          if (better(q2, q)) {
+            const was = e.w; g = g2; q = q2; steps++; tried.clear(); improved = true;
+            log(`Layout #${L.id}: fill improved (${was} ${s} replaced, window ${level}, words ${T}+): 10 weakest average ${q.worst10.toFixed(1)}, ${q.weak} weaker entries`);
+            break outer;
+          }
+        }
+      }
+      if (!improved) break;
+    }
+    const grid = text(g); for (const e of runsOf(g, N)) { const v = this.wordScore.get(e.w); if (v !== undefined) ws[e.w] = v; }
+    const nf = { layout: fill.layout, grid, t: fill.t, weak: this.weakEntries(g), ws, polished: steps > 0 ? (fill.polished || 0) + steps : (fill.polished || 0) };
+    return { fill: nf, q: this.fillQuality(nf), steps, tries };
+  }
+  // every new complete fill is improved in the background, one at a time (polishOn; app setting), and the fill is updated in place
+  // (its first grid kept as orig). The app waits for this before it ends a run, unless the user pressed Stop.
+  queuePolish(f) {
+    if (!this.polishOn || !f) return;
+    this._polishChain = (this._polishChain || Promise.resolve()).then(async () => {
+      const L = this.layouts.find(x => x.id === f.layout); if (!L) return;
+      const q0 = this.fillQuality(f), r = await this.polishFill(f, { seconds: this.polishSecs || 120, secs: 3, levels: [0, 1, 2, 3], tag: 'polish', priority: 2 });
+      if (!r || !r.steps) { this.log(`Layout #${f.layout}: no better words found for that fill's weakest entries (10 weakest average ${q0.worst10.toFixed(1)}).`); return; }
+      const all = [this.solution, ...(this.moreSolutions || [])].filter(x => x && x !== f);
+      if (all.some(x => x.grid === r.fill.grid)) return;   // same grid as another fill already: keep this one as it was
+      f.orig = f.orig || f.grid; f.grid = r.fill.grid; f.ws = r.fill.ws; f.weak = r.fill.weak; f.polished = r.fill.polished;
+      this.stats.polished = (this.stats.polished || 0) + 1; this._fiKey = null; this._rf = null;
+      this.log(`Layout #${f.layout}: fill improved: ${r.q.worst10 > q0.worst10 + 1e-9 ? `10 weakest average ${q0.worst10.toFixed(1)} → ${r.q.worst10.toFixed(1)}, weakest word ${q0.min} → ${r.q.min}` : `fewer entries at its lowest scores (10 weakest average still ${q0.worst10.toFixed(1)})`}${f.weak.length ? `, weaker entries ${f.weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}` : ', no weaker entries'}.`);
+      if (f === this.solution && this.onSolved) this.onSolved(this.solution);
+      this.update();
+    }).catch(e => this.log('Fill improvement error: ' + e.message));
+  }
+  polishPending() { return this._polishChain || Promise.resolve(); }
   // every complete fill, best ranking score first: [{fill, L, k (index in fillsOf), q}]
   rankedFills() {
     const idx = this._fillIndex(); if (this._rf && this._rfWS === this.wordScore) return this._rf;

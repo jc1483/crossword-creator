@@ -1,0 +1,18 @@
+[0s] 14 fills, 120 s each
+[48s] fill 1 (#207): 10 weakest 48.1 -> 48.1, rank 60.22 -> 60.22, min 40 -> 40, steps 0, tries 159; weaker: dba:40 arni:46 secondstage:45
+[121s] fill 2 (#256): 10 weakest 46.1 -> 47.8, rank 60.12 -> 60.97, min 30 -> 35, steps 14, tries 407; weaker: picric:46 latinas:47 osters:35
+[168s] fill 3 (#256): 10 weakest 46.1 -> 47.8, rank 59.90 -> 60.75, min 30 -> 35, steps 13, tries 390; weaker: picric:46 latinas:47 osters:35
+[241s] fill 4 (#207): 10 weakest 46.6 -> 47.2, rank 59.24 -> 59.54, min 30 -> 30, steps 11, tries 413; weaker: dbe:46 tty:30 arni:46
+[247s]   [fill 6] Layout #169: fill improved (whole grid, at most 2 weaker entries scored 40+): 10 weakest average 47.5
+[261s] fill 5 (#207): 10 weakest 46.6 -> 46.6, rank 59.24 -> 59.24, min 30 -> 30, steps 3, tries 334; weaker: nec:40 dbe:46 remasts:30
+[361s] fill 6 (#169): 10 weakest 45.5 -> 47.5, rank 58.92 -> 59.92, min 30 -> 40, steps 14, tries 399; weaker: etsi:40 stitcher:45 kds:40
+[382s] fill 7 (#207): 10 weakest 45.0 -> 45.0, rank 58.89 -> 58.89, min 30 -> 30, steps 7, tries 401; weaker: noc:30 hasnot:40 pagei:30
+[481s] fill 8 (#207): 10 weakest 46.0 -> 46.6, rank 58.83 -> 59.13, min 30 -> 30, steps 8, tries 384; weaker: nec:40 dbe:46 ity:30
+[502s] fill 9 (#207): 10 weakest 45.0 -> 45.0, rank 58.55 -> 58.55, min 30 -> 30, steps 5, tries 384; weaker: noc:30 hasnot:40 pagei:30
+[558s] fill 11 (#256): 10 weakest 44.4 -> 44.4, rank 58.48 -> 58.48, min 30 -> 30, steps 0, tries 175; weaker: ecm:34 ary:30 dounto:30
+[601s] fill 10 (#207): 10 weakest 45.0 -> 45.0, rank 58.55 -> 58.55, min 30 -> 30, steps 7, tries 380; weaker: noc:30 hasnot:40 pagei:30
+[651s] fill 13 (#207): 10 weakest 45.0 -> 45.0, rank 58.44 -> 58.44, min 30 -> 30, steps 0, tries 166; weaker: nec:40 dbs:30 ity:30
+[678s] fill 12 (#207): 10 weakest 45.0 -> 46.6, rank 58.44 -> 59.24, min 30 -> 30, steps 9, tries 400; weaker: nec:40 dbe:46 remasts:30
+[771s] fill 14 (#207): 10 weakest 45.0 -> 46.6, rank 58.33 -> 59.13, min 30 -> 30, steps 10, tries 534; weaker: nec:40 dbe:46 remasts:30
+
+[exited with code 0]

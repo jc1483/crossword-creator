@@ -28,7 +28,7 @@ const DEFAULT_GROUPS = `+telescope telescopic spyglass farscope farsight
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
   'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'fill-xb', 'fill-bp', 'fill-ta', 'st-repair', 'st-flip',
-  'st-swap', 'st-relocate', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax', 'xwextra'];
+  'st-swap', 'st-relocate', 'st-polish', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax', 'xwextra'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
@@ -185,7 +185,7 @@ const DB = (() => {
   };
 })();
 
-let engine = null, pool = null, running = false, selected = null, sessKey = null;
+let engine = null, pool = null, running = false, selected = null, sessKey = null, userStopped = false;
 let selFill = null;   // {id, k}: fill k of layout id, picked in the Best layouts table
 let session = { id: null, name: '' };            // the current session's id and name
 let sessSettings = null;                          // the settings the current session's engine was made with (saved with it)
@@ -473,6 +473,7 @@ async function run() {
   engine.fillExtra = Math.max(0, Math.min(10, Math.round(+val('fill-xb') || 0)));
   engine.bpMode = ['off', 'on', 'ab'].includes(val('fill-bp')) ? val('fill-bp') : 'off';
   engine.taMode = ['off', 'on', 'ab'].includes(val('fill-ta')) ? val('fill-ta') : 'off';
+  engine.polishOn = !!val('st-polish'); userStopped = false;
   if (engine.longMax) log(`Longest fill word: ${engine.longMax} letters. Layouts that force a longer one are skipped, and longer fill slots count as failing.`);
   if (wk.max) log(`Weaker entries: up to ${wk.max} entries scored ${wk.floor}–${c.minScore - 1} allowed in the full fill attempt and black-square search (${wk.n.toLocaleString()} such words); the layout stages use strong words only.`);
   // the "room for crossing words / avoid one-square gaps" generator setting did not raise fill chances (user A/B export), so it is off;
@@ -504,6 +505,9 @@ async function run() {
       stationState(s, r && r.skipped ? `Skipped: ${r.skipped}.` : `Done in ${fmt((Date.now() - start) / 1000)}. ` + stageSummary(s), false);
     }
   } catch (e) { log('Error: ' + e.message); console.error(e); }
+  if (!userStopped && engine.polishOn && engine.solution) {   // let the last fills finish improving (at most a couple of minutes each)
+    $('status').textContent = 'Improving the complete fills…'; try { await engine.polishPending(); } catch (e) { }
+  }
   clearInterval(saver); clearInterval(ticker); if (pool) pool.stop(); pool = null; running = false; currentStage = null;
   log(engine.solution ? 'Finished: the crossword is filled.' : `Run finished after ${fmt((Date.now() - t0) / 1000)}.`);
   if (!engine.solution) alertUser('Crossword run finished', `Best: ${bestSummary(engine)}.`);
@@ -567,7 +571,7 @@ function render() {
   const fills = engine.rankedFills(), fsel = x => selected === x.L.id && selFill && selFill.id === x.L.id && selFill.k === x.k;
   const fillRows = fills.slice(0, 20).map(x => {
     const n = engine.fillsOf(x.L.id).length, q = x.q, on = fsel(x);
-    const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average of the 10 weakest fill words ${q.worst10.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}`;
+    const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average of the 10 weakest fill words ${q.worst10.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}${x.fill.polished ? ' (weakest words improved)' : ''}`;
     return `<tr data-id="${x.L.id}" data-fill="${x.k}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${x.L.id}</td><td>${esc(x.L.family)}</td><td>${best}</td>` + tail(x.L);
   }).join('');
   $('rows').innerHTML = fillRows + ranked.filter(L => !engine.fillsOf(L.id).length).slice(0, 20).map(L => {
@@ -954,7 +958,7 @@ $('copysol').addEventListener('click', () => {
   copy(`${txt}\n\nAcross:\n${list(0)}\n\nDown:\n${list(1)}\n`, 'the filled crossword');
 });
 $('run').addEventListener('click', run);
-$('stop').addEventListener('click', () => { if (engine) engine.stop(); if (pool) pool.stop(); log('Stopping…'); });
+$('stop').addEventListener('click', () => { userStopped = true; if (engine) engine.stop(); if (pool) pool.stop(); log('Stopping…'); });
 
 // ---------------------------------------------------------------- start
 renderFams(); drawTrack(); drawGrid(null); autoLabels();
