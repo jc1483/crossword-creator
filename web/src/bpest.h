@@ -4,6 +4,8 @@
 // (independent first-moment estimate e1: 0.82; plain product of domain sizes: 0.51; the failing-slot count is 0 for all).
 #ifndef BPEST_H
 #define BPEST_H
+#include <math.h>
+#include <string.h>
 static double mu[MAXS][MAXL][26], mnew[MAXS][MAXL][26];
 // one pass over slot s: new messages to each of its cells (cavity sums), and log Z_s
 static double slot_pass(int s, int damp){

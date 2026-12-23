@@ -331,6 +331,9 @@ class Engine {
     this.fillChecked = new Map(); this.fallbacks = []; this.famStats = {}; this.timeline = []; this.swapTried = new Map(); this.relocTried = new Map();
     // weak-word budget only in the last two stages: in the layout stages it made layouts look better than they were (user, 2026-12-23)
     this.budgetOn = true;
+    // estimated fill count in the black-square search (improvement plan idea 1): 'off' | 'on' | 'ab' (alternate runs, keep going after a
+    // fill, record each run in abRuns for the export). bpRef: estimates (log2 fills) at or above it cost nothing.
+    this.bpMode = this.bpMode || 'off'; this.bpRef = this.bpRef || 60; this.abRuns = this.abRuns || []; this.abCount = 0; this.inFill = false;
     this.fillCheckSecs = this.fillCheckSecs || 60; this.fallbackScores = this.fallbackScores || [45, 40]; this.ab = !!this.ab;
   }
   nextSeed() { return this.seed++; }
@@ -438,6 +441,13 @@ class Engine {
   async anneal(L, start, secs, priority = 2, temp = 3.0, extraEnv = {}, source = 'anneal') {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
     if (this.slack) extraEnv = Object.assign({ TBSOFT: this.TB }, extraEnv);
+    // last stage: steer by the estimated fill count (flip mode excluded: it has its own score); A/B alternates per run
+    let arm = null;
+    if (this.inFill && this.bpMode !== 'off' && extraEnv.FLIP === undefined) {
+      arm = this.bpMode === 'on' ? 1 : (this.abCount++ % 2);
+      if (arm) extraEnv = Object.assign({ BPW: 1, BPREF: this.bpRef }, extraEnv);
+    }
+    const t0 = Date.now();
     const res = await this.run({ tool: 'patac6', args: ['g.txt', 't.txt', 'd.txt', this.tb, 1000000000, 1, this.nextSeed(), temp, 's.txt'],
       env: Object.assign({ WALL: secs }, extraEnv), files, dictExtra: this.dictExtra(L), timeoutMs: (secs + 60) * 1000, priority });
     this.stats.fillRuns++;
@@ -448,6 +458,12 @@ class Engine {
       if (sol && this.verifySolution(L, sol)) { this.foundSolution(L, sol); }
     }
     const cc = lines.find(l => l.startsWith('CLEANCHECK')); if (cc) this.stats.cleanUnsat += +(cc.split(' ')[4] || 0);
+    if (arm !== null) {   // one A/B record per run: arm, how long, whether it filled, its clean-grid fill checks
+      const c = cc ? cc.split(' ') : [];
+      if (this.abRuns.length < 200000) this.abRuns.push({ t: t0 - this.t0, layout: L.id, family: L.family, source, arm, secs: Math.round((Date.now() - t0) / 100) / 10,
+        solved: si >= 0, clean: cc ? [+c[2], +c[4], +c[6]] : null });
+      this.stats.abRuns = (this.stats.abRuns || 0) + 1; if (si >= 0) this.stats['abFills' + arm] = (this.stats['abFills' + arm] || 0) + 1;
+    }
     const bi = lines.findIndex(l => l.startsWith('BESTSTATE'));
     if (bi < 0) return null;
     const pat = parsePattern(lines.slice(bi + 1), this.N); if (!pat) return null;
@@ -560,7 +576,7 @@ class Engine {
     let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
     const xb = this.extraBlacks(white);
     this.solution = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak, white, extraBlacks: xb };
-    this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); this.stopFlag = true; if (this.onSolved) this.onSolved(this.solution); this.update();
+    this.log(`SOLVED on layout #${L.id}!` + (xb ? ` It uses ${xb} black square${xb === 1 ? '' : 's'} more than the target (${white} white, ${(100 * white / (this.N * this.N)).toFixed(1)}%).` : '') + (weak.length ? ` It uses ${weak.length} weaker entr${weak.length === 1 ? 'y' : 'ies'}: ${weak.map(w => `${w.w.toUpperCase()} (${w.score})`).join(', ')}.` : '')); if (this.bpMode !== 'ab') this.stopFlag = true;   // A/B test: keep collecting trials if (this.onSolved) this.onSolved(this.solution); this.update();
   }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
@@ -896,7 +912,10 @@ class Engine {
   async fillStage(opts) {
     this.slack = Math.max(0, this.fillExtra || 0);
     if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
-    try { return await this.fillStage0(opts); } finally { this.slack = 0; }
+    if (this.bpMode !== 'off') this.log(this.bpMode === 'on' ? `Black-square search: steering by the estimated fill count.`
+      : `Black-square search: A/B test of steering by the estimated fill count (alternate runs); the search keeps going after a fill to collect more trials.`);
+    this.inFill = true;
+    try { return await this.fillStage0(opts); } finally { this.slack = 0; this.inFill = false; }
   }
   // Overnight user run (2026-12-23): the top 2-6 layouts were all one or two families (moves and swaps make new layouts in the same
   // family), so 5 h went to 4 families, and restarts from existing patterns improved 1.3% of the time vs 6-8% for fresh starts and
@@ -991,7 +1010,7 @@ class Engine {
         fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null,
         best: L.best ? { dead: L.best.dead, wipe: L.best.wipe, white: L.best.white, wipes: L.best.wipes, pattern: L.best.pattern, fill: L.best.fill || null } : null,
         patterns: L.patterns.map(p => ({ dead: p.dead, wipe: p.wipe, white: p.white, fill: p.fill || null })) })),
-      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null };
+      rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null, abRuns: this.abRuns, bpMode: this.bpMode, bpRef: this.bpRef };
   }
 
   // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
@@ -1019,7 +1038,7 @@ class Engine {
 
   // ---- save / load
   toJSON() {
-    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, elapsedMs: Date.now() - this.t0,
+    return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, abRuns: this.abRuns, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
         score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
@@ -1044,6 +1063,7 @@ class Engine {
     if (skipped && this.log) this.log(`${skipped} saved layouts were left out because they are not ${this.N}×${this.N}.`);
     if (j.solution) this.solution = j.solution;
     if (j.focus) this.focus = j.focus;
+    if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
     if (j.rejected) this.rejected = j.rejected;
     if (j.events) this.events = j.events;
     if (j.stats) Object.assign(this.stats, j.stats);

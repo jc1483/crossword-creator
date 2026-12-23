@@ -24,12 +24,14 @@ def auc(x, y):
     return sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg))
 
 rows, events, rejected = [], [], collections.Counter()
+abruns = []
 gen = collections.defaultdict(list); lays = {}
 for fi, f in enumerate(sys.argv[1:]):
     d = json.load(open(f)); r = d['results']
     print(f"{f}: {r['N']}x{r['N']}, {len(r['layouts'])} layouts, {len(r['rejected'])} rejected, {len(r['events'])} events, min score {d['config']['minScore']} (session: {r['minWhite']} white min), {d.get('cores')} cores")
     for x in r['rejected']: rejected[x['reason'].split(':')[0]] += 1
     events += [dict(e, _f=fi, layout=(fi, e['layout'])) for e in r['events']]
+    abruns += [dict(x, family=(fi, x.get('family'))) for x in (r.get('abRuns') or [])]
     lays.update({(fi, L['id']): L for L in r['layouts']})
     for L in r['layouts']:
         if not L.get('features') or L.get('src') == 'pasted': continue
@@ -69,3 +71,27 @@ if events:
             imp = pb is not None and e['wipe'] + 5 * e['dead'] < pb
         by[e['source']][1] += 1; by[e['source']][0] += imp
     for k, (i, n) in sorted(by.items()): print(f"  {k:8s} {i} / {n}" + ('   (probe: the first pattern of each layout, always counted)' if k == 'probe' else ' (compared with the layout it came from)' if k in ('swap', 'relocate') else ''))
+
+if abruns:
+    # A/B test of steering the black-square search by the estimated fill count (app setting "Estimated fill count: A/B test"):
+    # each patac6 run in the last stage alternates arm 0 (off) / 1 (on) and records whether it found a fill.
+    import math
+    print('\nestimated fill count A/B test (last-stage search runs; arm 0 = off, arm 1 = steering):')
+    for arm in (0, 1):
+        v = [x for x in abruns if x['arm'] == arm]; mins = sum(x['secs'] for x in v) / 60; f = sum(x['solved'] for x in v)
+        cl = [x['clean'] for x in v if x.get('clean')]
+        print(f"  arm {arm}: {len(v)} runs, {mins:.0f} run-minutes, {f} fills ({f / len(v) if v else 0:.3f} per run, {60 * f / mins if mins else 0:.2f} per run-hour); "
+              f"clean-grid checks per run {sum(c[0] + c[1] + c[2] for c in cl) / max(1, len(cl)):.1f}")
+    a = [x for x in abruns if x['arm'] == 0]; b = [x for x in abruns if x['arm'] == 1]
+    fa, fb = sum(x['solved'] for x in a), sum(x['solved'] for x in b)
+    if a and b:
+        p = (fa + fb) / (len(a) + len(b)); se = math.sqrt(p * (1 - p) * (1 / len(a) + 1 / len(b))) if 0 < p < 1 else 0
+        z = ((fb / len(b)) - (fa / len(a))) / se if se else 0
+        print(f"  fill rate per run: off {fa}/{len(a)}, on {fb}/{len(b)}; difference z = {z:+.2f} (|z| > 2 is a real difference at about 95%)")
+        # within families: only families where both arms ran and at least one fill happened
+        fam = collections.defaultdict(lambda: [0, 0, 0, 0])
+        for x in abruns: k = fam[x['family']]; k[2 * x['arm']] += 1; k[2 * x['arm'] + 1] += x['solved']
+        shown = [(k, v) for k, v in fam.items() if v[0] and v[2] and (v[1] or v[3])]
+        if shown:
+            print('  families with a fill (runs off / fills off, runs on / fills on):')
+            for k, v in sorted(shown, key=lambda kv: -(kv[1][1] + kv[1][3]))[:15]: print(f"    {k[1]}: {v[0]}/{v[1]}, {v[2]}/{v[3]}")

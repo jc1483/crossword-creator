@@ -222,8 +222,11 @@ int main(int argc,char**argv){
       fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,mm==1?"SOLVED":mm==3?"timeout":"unsat",nodes);
       if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); }
       // experiments (env CLEANDUMP=file): append every new clean state's grid and its fill result
+#ifndef __wasi__   // native experiments only (append mode needs a WASI call the app runtime does not provide)
       if(getenv("CLEANDUMP")){ FILE*cf=fopen(getenv("CLEANDUMP"),"a"); if(cf){ fprintf(cf,"CLEAN %s\n",mm==1?"solved":mm==2?"unsat":"timeout");
-        for(int rr=0;rr<N;rr++){ for(int cc=0;cc<N;cc++) fprintf(cf,"%c ",blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.')); fprintf(cf,"\n"); } fclose(cf); } } }
+        for(int rr=0;rr<N;rr++){ for(int cc=0;cc<N;cc++) fprintf(cf,"%c ",blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.')); fprintf(cf,"\n"); } fclose(cf); } }
+#endif
+ }
     if(mm==2) nc+=UNSATP; else if(mm==3) nc+=UNSATP*0.5; }
   if(nc<=cur||exp((cur-nc)/T)>(drawn?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe; curLR=nlr;
   } else { reject: for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; }

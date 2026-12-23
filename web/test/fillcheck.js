@@ -19,6 +19,7 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   const pat = fs.readFileSync('/home/claude/u2/pat_1434.txt', 'utf8');
   const L = await eng.importLayout(g, pat);
   console.log('best', L.best && L.best.dead, L.best && L.best.wipe, 'fill', L.best && L.best.fill);
+  if (process.env.BPMODE) eng.bpMode = process.env.BPMODE;   // estimated fill count: off | on | ab
   if (process.env.STAGE) await eng.fillStage({ minutes: +(process.env.STAGE), topK: 1, restartSecs: 60 });
   // wait for pending fill checks / fallbacks
   for (let i = 0; i < 300 && [...eng.fillChecked.values()].includes('checking'); i++) await new Promise(r => setTimeout(r, 1000));
@@ -27,5 +28,7 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   console.log('solution', !!eng.solution, 'fallbacks', eng.fallbacks.map(f => `${f.score}+ weak ${f.weak.length}: ${f.weak.slice(0, 8).map(w => w.w + ':' + w.score).join(' ')}`));
   console.log('hasClean(0,0)', eng.hasClean(0, 0), 'hasClean(0,2)', eng.hasClean(0, 2));
   fs.writeFileSync('/tmp/fillcheck_session.json', JSON.stringify(eng.toJSON()));
+  if (eng.abRuns.length) console.log('abRuns', eng.abRuns.length, JSON.stringify(eng.abRuns.slice(0, 3)), 'fills by arm', eng.stats.abFills0 || 0, eng.stats.abFills1 || 0);
+  fs.writeFileSync('/tmp/fillcheck_export.json', JSON.stringify({ config: { minScore: MIN }, cores: 2, results: eng.exportJSON() }));
   pool.stop(); process.exit(0);
 })();

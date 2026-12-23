@@ -635,6 +635,18 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      Not adopted in the search score. Next uses to try: longer solves for high-estimate timeouts (timeouts' median 2^66, close to fills),
      rank families in the fill stage by their clean grids' estimates. Data: /tmp/est (not kept).
 
+49. **Estimated fill count in the app, for the user's own A/B test (2026-12-23).** User wants a longer test of idea 1 on their 16 cores.
+   - Last-stage setting "Estimated fill count" (`fill-bp`, FIELDS): Off (default) / Steer by it / A/B test. `engine.bpMode`, `bpRef` (60);
+     `anneal()` in the last stage (`inFill`, flip mode excluded) passes `BPW=1 BPREF=60` when the run's arm is 1; A/B alternates arms per
+     patac6 run (`abCount`). Each run → `engine.abRuns` {t, layout, family, source, arm, secs, solved, clean:[solved,unsat,timeout]}
+     (session + export), stats `abRuns`, `abFills0/1`. In A/B mode a fill does not stop the run (`foundSolution` skips `stopFlag`; run start
+     no longer stops on an existing solution), so long runs collect many trials; the first fill is kept as the result.
+   - patac6.wasm now includes `bpest.h` (BPW default 0 → unchanged); `CLEANDUMP` is native-only (`#ifndef __wasi__`): append mode needs
+     `fd_fdstat_set_flags`, which the app's WASI runtime lacks (LinkError, every run ended at once until excluded).
+   - `bench/analyze_export.py` prints an A/B section: runs, run-minutes, fills per run and per run-hour per arm, two-proportion z, families
+     with fills. Test: `BPMODE=ab STAGE=2 node web/test/fillcheck.js` (writes /tmp/fillcheck_export.json): 3 runs, arm 0 filled at 54 s, the
+     stage went on. browser9 + a load check: no page errors, axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
