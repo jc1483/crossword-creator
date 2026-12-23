@@ -39,8 +39,10 @@ header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline;just
 header h1{font-size:clamp(32px,5vw,48px)}
 #status{color:var(--mute);font-weight:600}
 #status b{color:var(--ink)}
+.hright{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}
 </style>
-<header><div class="wrap"><h1>Crossword generator</h1><div id="status" role="status">Loading engine…</div></div></header>
+<script>try{const t=localStorage.getItem("xwgen-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<header><div class="wrap"><h1>Crossword generator</h1><div class="hright"><div id="status" role="status">Loading engine…</div><button id="themebtn" type="button" class="sm" aria-pressed="false">Dark mode</button></div></div></header>
 
 <style>
 .top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:32px;padding:28px 0}

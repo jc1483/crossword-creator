@@ -421,6 +421,11 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    fill attempt's layout count (now one per worker); the 45+/40+ fallback toggle (fallback off, replaced by the weaker-entries budget).
    axe-core: no violations in either theme.
 
+35. **Dark mode toggle + best grid per stage (2026-12-22).** Header button "Dark mode: on/off" sets `<html data-theme>` (saved in localStorage
+   `xwgen-theme`, applied before first paint; follows the system until chosen; axe clean when toggled). Each stage's status line now ends with
+   "Best grid in this stage: layout #N, D dead squares, F failing slots" (from `engine.events` between the stage's start and end times;
+   "completely filled" if the solution came in that stage; notes when that clean pattern cannot be filled or is still being checked).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

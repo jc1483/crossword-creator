@@ -458,7 +458,7 @@ async function run() {
     for (const s of STAGES) {
       if (engine.stopFlag) break;
       if (!val('st-' + s)) continue;
-      const start = Date.now(); currentStage = s;
+      const start = Date.now(); currentStage = s; stageT0[s] = Date.now() - engine.t0; delete stageT1[s];
       const mins = s === 'full' ? 0 : +val('min-' + s);
       stageEnd = mins ? start + mins * 60000 : 0;
       stationState(s, 'Running…', true);
@@ -467,6 +467,7 @@ async function run() {
       if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: layoutSecs(), stopAt: stopAt('elite') });
       if (s === 'full') r = await engine.fullAttempt({ topK: c.workers });   // one layout per worker
       if (s === 'fill') r = await engine.fillStage({ minutes: mins, restartSecs: fillSecs(), topK: +val('fill-k'), repair: val('st-repair'), flip: val('st-flip'), swap: val('st-swap') });
+      stageT1[s] = Date.now() - engine.t0;
       stationState(s, r && r.skipped ? `Skipped: ${r.skipped}.` : `Done in ${fmt((Date.now() - start) / 1000)}. ` + stageSummary(s), false);
     }
   } catch (e) { log('Error: ' + e.message); console.error(e); }
@@ -482,7 +483,24 @@ function resultText(b) {
   return base + (b.fill === 'unsat' ? ' (no fill exists at this quality)' : b.fill === 'checking' ? ' (checking for a fill…)' : b.fill === 'unknown' ? ' (no fill found in time)' : '');
 }
 const fmt = s => s >= 60 ? `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s` : `${Math.round(s)}s`;
+// best pattern reached while a stage ran (from the engine's event timeline)
+const stageT0 = {};
+function stageBest(s) {
+  if (!engine || stageT0[s] === undefined) return '';
+  const t0 = stageT0[s], t1 = stageT1[s] === undefined ? Infinity : stageT1[s];
+  if (engine.solution && engine.solution.t >= t0 && engine.solution.t <= t1) return ` Best grid in this stage: layout #${engine.solution.layout}, completely filled.`;
+  let b = null; for (const e of engine.events) if (e.t >= t0 && e.t <= t1 && (!b || e.wipe + 5 * e.dead < b.wipe + 5 * b.dead)) b = e;
+  if (!b) return ' No black-square pattern reached in this stage.';
+  let note = '';
+  if (!b.dead && !b.wipe) { const L = engine.layouts.find(x => x.id === b.layout), cl = L ? L.patterns.filter(p => !p.dead && !p.wipe) : [];
+    if (cl.length && cl.every(p => p.fill === 'unsat')) note = ', but it cannot be filled at this quality'; else if (cl.some(p => p.fill === 'checking')) note = ' (checking for a fill…)'; }
+  return ` Best grid in this stage: layout #${b.layout}, ${b.wipe >= 999 ? `${b.dead} dead squares and a slot with no word` : `${b.dead} dead square${b.dead === 1 ? '' : 's'}, ${b.wipe} failing slot${b.wipe === 1 ? '' : 's'}`}${note}.`;
+}
+const stageT1 = {};
 function stageSummary(s) {
+  return stageSummary0(s) + stageBest(s);
+}
+function stageSummary0(s) {
   const st = engine.stats, best = engine.ranked()[0];
   const clean = engine.solution ? ' Found a complete fill.' : '';
   const extra = [st.freshRuns && `${st.freshRuns} fresh starts`, st.flipRuns && `${st.flipRuns} flipping repairs`, st.repairRuns && `${st.repairRuns} window repairs`, st.swapRuns && `${st.swapRuns} theme-word swaps`, st.fillChecks && `${st.fillChecks} full fill checks`].filter(Boolean).join(', ');
@@ -885,6 +903,13 @@ loadAssets().then(async () => {
   if (!(await DB.persistent())) log('This browser blocks storage here: sessions last until the page closes. Use Copy to keep one.');
   renderSessions(); render(); ui();
 }).catch(e => { $('status').textContent = 'Could not start the engine: ' + e.message; log('Startup error: ' + e.message); });
+// ---------------------------------------------------------------- light / dark theme (follows the system until chosen)
+function currentTheme() { const t = document.documentElement.dataset.theme; return t === 'light' || t === 'dark' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+function showTheme() { const dark = currentTheme() === 'dark'; $('themebtn').setAttribute('aria-pressed', dark ? 'true' : 'false'); $('themebtn').textContent = dark ? 'Dark mode: on' : 'Dark mode: off'; }
+$('themebtn').addEventListener('click', () => { const t = currentTheme() === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('xwgen-theme', t); } catch (e) {} showTheme(); drawTrack(); drawChart(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', showTheme);
+showTheme();
+
 // ---------------------------------------------------------------- collapsible panels (state kept in this browser)
 const PANELS_KEY = 'xwgen-panels';
 const panelState = (() => { try { return JSON.parse(localStorage.getItem(PANELS_KEY) || '{}'); } catch (e) { return {}; } })();
