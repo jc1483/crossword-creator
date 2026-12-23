@@ -845,6 +845,22 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    everything is ~2^200 at 72% with the weak budget). Conclusion: timeouts are hard grids, not hidden fills; longer or estimate-ordered
    retries (idea 1 follow-up) are not worth building, and nogood learning (idea 7) would mostly turn timeouts into unsat proofs.
 
+69. **Idea 5: fill engine speedups (2026-12-23, user chose 5 then 8).** Profile (gprof, hard grid from export 16:15 at 72%/50+, weak budget
+   3, 367k-word list): `letmask` ~60% of solve time (each absent letter scanned its whole chunk list per position). Changes in `aclib.h`:
+   - **Small-domain enumeration** (`ENUMMAX_DEF` 300, env `ENUMMAX`, 0 = off): a whole-word slot with ≤300 words computes the letter masks
+     of all its positions in one pass over its words (`letmask_enum`) and caches them; word counts per position/letter likewise
+     (`wcount_fill`, cache `wcv`/`wcc`).
+   - **Compact word lists** (Orca): `cwlist(s)` = the domain's word indices, kept as a superset until the next undo (`cwinval` in
+     `undo_to` / `init_dom`), refreshed by filtering the old list instead of scanning every chunk.
+   - `forced_weak` cached per slot version (`fwv`/`fwc`); version counters `sver`/`gver`/`lmv` widened to 64 bits (a 32-bit counter
+     could wrap within an hour of patac6, giving stale cache hits).
+   - Tried and dropped (slower): a small-domain path in `restrict_` (bitset OR over letters stays faster), with or without compact lists.
+   - **Exact:** identical node counts on all 30 decided grids of `bench/speed/set.txt` (5 solved + 25 unsat from the 16:15 layouts), on
+     `tests/fixtures` (ingrid15 seeds 1–3, empty21 seeds 1–3) and identical pateval output on 24 pattern/env cases.
+   - **Speed (native):** decided grids 5.05 s → 1.56 s total (~3.2×); hard grids 2.7× more nodes in 5 s (19,978 → 54,630 over 4 grids);
+     fixtures 1.5–2.4×. Clean grids decided within the 1 s in-search check: 40 vs 31 of 126 (fills 7 = 7: the extra decisions are proofs).
+     App tests pass (`STAGE=3 fillcheck.js` filled #1434 at 4 s, budget, hotrepair, fillfamilies, browser9 axe clean). Wasm rebuilt.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

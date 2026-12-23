@@ -25,18 +25,44 @@ unsigned short *nzk[MAXL+1][MAXL][26]; int nzn[MAXL+1][MAXL][26];   // chunks wh
 typedef struct{int r,c,d,L; int cr[MAXL],cc[MAXL]; int xs[MAXL], xp[MAXL]; int kind, nb, nwd; uint64_t *(*bt)[26];}Slot; Slot sl[MAXS]; int ns;
 int slotAt[MAXN][MAXN][2], posAt[MAXN][MAXN][2];
 uint64_t *dom[MAXS]; int cnt[MAXS];
-unsigned int sver[MAXS], gver=1, lmv[MAXS][MAXL]; int lmc[MAXS][MAXL];   // letmask cache
+uint64_t sver[MAXS], gver=1, lmv[MAXS][MAXL]; int lmc[MAXS][MAXL];   // letmask cache (64-bit versions: a 32-bit counter can wrap within an hour of search)
 #define BUMP(s) (sver[s]=++gver)
+static char cwok[MAXS];   // compact word list valid (see cwlist); cleared when a domain grows back
+#define cwinval(s) (cwok[s]=0)
+#define MAXCW 4096
 int ubm[MAXS][MAXL];   // letters that may still occur at each position (domains only shrink until the next undo)
 // trail
 typedef struct{int s; uint64_t *save; int cnt;}Tr; Tr *trail; int ntr, captr; int *stamp; int level;
 static int popc(uint64_t*b,int nb){int n=0;for(int k=0;k<nb;k++)n+=__builtin_popcountll(b[k]);return n;}
 void save(int s){ if(stamp[s]==level) return; if(ntr==captr){captr*=2; trail=realloc(trail,sizeof(Tr)*captr);} int nb=sl[s].nb; trail[ntr].s=s; trail[ntr].cnt=cnt[s]; trail[ntr].save=malloc(8*nb); memcpy(trail[ntr].save,dom[s],8*nb); ntr++; stamp[s]=level; }
 int *stampstack; 
-void undo_to(int mark){ while(ntr>mark){ntr--; int s=trail[ntr].s; memcpy(dom[s],trail[ntr].save,8*sl[s].nb); cnt[s]=trail[ntr].cnt; BUMP(s); for(int i=0;i<sl[s].L;i++) ubm[s][i]=0x3ffffff; free(trail[ntr].save);} }
+void undo_to(int mark){ while(ntr>mark){ntr--; int s=trail[ntr].s; cwinval(s); memcpy(dom[s],trail[ntr].save,8*sl[s].nb); cnt[s]=trail[ntr].cnt; BUMP(s); for(int i=0;i<sl[s].L;i++) ubm[s][i]=0x3ffffff; free(trail[ntr].save);} }
 long props=0, nodes=0, backtracks=0; long nodecap=1L<<60; double tlimit; clock_t t0;
+#ifndef ENUMMAX_DEF
+#define ENUMMAX_DEF 300
+#endif
+static int enummax=-1;
 unsigned short supp[MAXS][MAXL][26];   // residual supports (hints only: any index < nb is valid)
-int letmask(int s,int i){ if(lmv[s][i]==sver[s]) return lmc[s][i]; int nb=sl[s].nb,m=0; uint64_t*D=dom[s]; unsigned short*sp=supp[s][i];
+// small domains (whole-word slots): one pass over the remaining words gives the letter masks of every position at once, instead
+// of scanning each absent letter's chunk list per position (profile 2026-12-23: letmask was ~60% of solve time on hard grids).
+// Same masks as the per-letter scan, so search results and node counts are unchanged. Env ENUMMAX overrides the cut-off (0 = off).
+// compact word list of a small domain (Orca's trick): indices of its words, kept as a superset of the domain until the next undo
+// (domains only shrink in between), so refreshing it filters the old list instead of scanning every chunk
+static int *cwl[MAXS]; static int cwn[MAXS]; static uint64_t cwv[MAXS];
+static int *cwlist(int s){   // the exact word indices of slot s's domain (whole-word slot, cnt <= enummax)
+ if(cwok[s]&&cwv[s]==sver[s]) return cwl[s];
+ if(!cwl[s]) cwl[s]=malloc(sizeof(int)*(MAXCW+1));
+ uint64_t*D=dom[s]; int n=0;
+ if(cwok[s]){ for(int q=0;q<cwn[s];q++){ int k=cwl[s][q]; if(D[k>>6]>>(k&63)&1) cwl[s][n++]=k; } }
+ else { int nb=sl[s].nb; for(int k=0;k<nb;k++){ uint64_t x=D[k]; while(x){ int b=__builtin_ctzll(x); x&=x-1; cwl[s][n++]=k*64+b; } } }
+ cwn[s]=n; cwok[s]=1; cwv[s]=sver[s]; return cwl[s]; }
+static int letmask_enum(int s,int i){ int L=sl[s].L,m[MAXL]; for(int p=0;p<L;p++) m[p]=0;
+ int*c=cwlist(s), n=cwn[s]; for(int q=0;q<n;q++){ const char*w=W[lw[L][c[q]]]; for(int p=0;p<L;p++) m[p]|=1<<(w[p]-'a'); }
+ for(int p=0;p<L;p++){ lmv[s][p]=sver[s]; lmc[s][p]=m[p]; ubm[s][p]=m[p]; } return m[i]; }
+int letmask(int s,int i){ if(lmv[s][i]==sver[s]) return lmc[s][i];
+ if(enummax<0){ enummax=getenv("ENUMMAX")?atoi(getenv("ENUMMAX")):ENUMMAX_DEF; if(enummax>MAXCW) enummax=MAXCW; }
+ if(sl[s].kind==0&&cnt[s]<=enummax) return letmask_enum(s,i);
+ int nb=sl[s].nb,m=0; uint64_t*D=dom[s]; unsigned short*sp=supp[s][i];
  int ub=ubm[s][i]; for(int l=0;l<26;l++){ if(!(ub>>l&1)) continue; uint64_t*b=sl[s].bt[i][l]; int k0=sp[l]; if(k0<nb&&(D[k0]&b[k0])){ m|=1<<l; continue; }
    if(sl[s].kind==0){ int L=sl[s].L; unsigned short*z=nzk[L][i][l]; int zn=nzn[L][i][l]; for(int q=0;q<zn;q++){ int k=z[q]; if(D[k]&b[k]){ m|=1<<l; sp[l]=(unsigned short)k; break; } } }
    else for(int k=0;k<nb;k++) if(D[k]&b[k]){ m|=1<<l; sp[l]=(unsigned short)k; break; } }
@@ -60,7 +86,10 @@ int restrict_(int t,int j,int mask){ int nb=sl[t].nb;
  cnt[t]=popc(dom[t],nb); BUMP(t); return cnt[t]?1:-1; }
 int inq[MAXS];
 // slots whose remaining words are all weak (only whole-word slots count)
-static inline int forced_weak(int s){ if(sl[s].kind||sdrop[s]||!cnt[s]) return 0; int nb=sl[s].nb; uint64_t*sb=strongb[sl[s].L]; for(int k=0;k<nb;k++) if(dom[s][k]&sb[k]) return 0; return 1; }
+// cached per slot version (domains change only through BUMP), so unchanged slots are not rescanned at every propagation fixpoint
+static uint64_t fwv[MAXS]; static char fwc[MAXS];
+static inline int forced_weak(int s){ if(sl[s].kind||sdrop[s]||!cnt[s]) return 0; if(fwv[s]==sver[s]) return fwc[s];
+ int nb=sl[s].nb,r=1; uint64_t*sb=strongb[sl[s].L]; for(int k=0;k<nb;k++) if(dom[s][k]&sb[k]){ r=0; break; } fwv[s]=sver[s]; fwc[s]=r; return r; }
 // over-long fill slots: a slot longer than LONGMAX with at least one open cell counts as failing (env LONGMAX; 0 = off).
 // Data from the user's runs: patterns whose longest fill slot is 16+ letters almost never get close to a fill.
 int LONGMAX=0;
@@ -103,7 +132,13 @@ int strict_excess(const int *dead){ if(!WEAKMAX) return 0;
 #ifndef TOPK
 #define TOPK 30
 #endif
+// small domains: counts for every position and letter in one pass, cached per slot version
+static uint64_t wcv[MAXS]; static int wcc[MAXS][MAXL][26];
+static void wcount_fill(int s){ int L=sl[s].L; memset(wcc[s],0,sizeof(int)*MAXL*26);
+ int*c=cwlist(s), n=cwn[s]; for(int q=0;q<n;q++){ const char*w=W[lw[L][c[q]]]; for(int p=0;p<L;p++) wcc[s][p][w[p]-'a']++; }
+ wcv[s]=sver[s]; }
 static inline int wcount(int s,int i,int l){ if(s<0) return 1; uint64_t*D=dom[s]; uint64_t*b=sl[s].bt[i][l]; int n=0;
+ if(sl[s].kind==0&&cnt[s]<=enummax){ if(wcv[s]!=sver[s]) wcount_fill(s); return wcc[s][i][l]; }
  if(sl[s].kind==0){ int L=sl[s].L; unsigned short*z=nzk[L][i][l]; int zn=nzn[L][i][l]; for(int q=0;q<zn;q++){ int k=z[q]; n+=__builtin_popcountll(D[k]&b[k]); } }
  else { int nb=sl[s].nb; for(int k=0;k<nb;k++) n+=__builtin_popcountll(D[k]&b[k]); }
  return n; }
@@ -151,7 +186,7 @@ void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); wkW=calloc(600000
  for(int L=2;L<=MAXL;L++) for(int i=0;i<L;i++) for(int c=0;c<26;c++){ int n=0; for(int k=0;k<nbk[L];k++) n+=bits[L][i][c][k]!=0; nzk[L][i][c]=malloc(sizeof(unsigned short)*(n+1)); nzn[L][i][c]=0; for(int k=0;k<nbk[L];k++) if(bits[L][i][c][k]) nzk[L][i][c][nzn[L][i][c]++]=(unsigned short)k; } }
 int dom_alloc=0;
 // a slot's starting domain: every word of its table that matches the fixed letters in grid[][]
-int init_dom(int s){ int L=sl[s].L,nb=sl[s].nb,nwd=sl[s].nwd; for(int k=0;k<nb;k++) dom[s][k]=~0ULL; if(nwd%64) dom[s][nb-1]=(1ULL<<(nwd%64))-1; if(!nwd) dom[s][0]=0;
+int init_dom(int s){ int L=sl[s].L,nb=sl[s].nb,nwd=sl[s].nwd; cwinval(s); for(int k=0;k<nb;k++) dom[s][k]=~0ULL; if(nwd%64) dom[s][nb-1]=(1ULL<<(nwd%64))-1; if(!nwd) dom[s][0]=0;
  for(int i=0;i<L;i++){ char ch=grid[sl[s].cr[i]][sl[s].cc[i]]; if(ch>='a'&&ch<='z') for(int k=0;k<nb;k++) dom[s][k]&=sl[s].bt[i][ch-'a'][k]; }
  cnt[s]=popc(dom[s],nb); BUMP(s); for(int i=0;i<L;i++) ubm[s][i]=0x3ffffff; return cnt[s]>0; }
 // idea 4, theme alternates in the fill (env THEMEALT=file): lines "O r c" = a theme square the fill may change (its letter is
