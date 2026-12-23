@@ -112,7 +112,7 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
 - **Word score** (`scripts/wordscore.py`): letter crossability (share of 3–8-letter words containing the letter;
   E=1.00 … Q=0.63), 0.7·mean + 0.3·weakest − rare-letter and length penalties. It orders a group's alternates after the original.
   Weakest current theme words: EXIT 0.815, STICKERBOOK 0.824, WALKINGPAD 0.825, BOOKNOOK 0.837.
-- **Layout score v4 (current, 2026-12-22, entry 42)** = (cross_mean − 2.7256)/0.2030 − 0.3·(min(forced longest, N) − 11.06)/3.30
+- **Layout score v4 (current, 2026-12-22, entry 42; per-list scale entry 43)** = (cross_mean − mean)/sd (main list 2.7256/0.2030, with extra lists 2.7413/0.2107) − 0.3·(min(forced longest, N) − 11.06)/3.30
   (higher is better, about −4…+3; 0 = average layout). In `web/js/engine.js` only (`LayScore.features`: `f.score`, `f.forcedLong`;
   v3 kept as `f.score_v3`). `scripts/layscore.py` still computes v3 (the JS version is now the reference).
 - **Layout score v3 (previous)** = 0.4054·room_mean − 0.3174·gap1 − 1.1347 (higher is better, typical −5…+2).
@@ -529,6 +529,29 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
 42. **Layout score v4 in the app (2026-12-22, user request).** `LayScore.features` now sets `f.forcedLong` (forcedLongest, reused by
    `forcedCheck`) and `f.score` = v4 (see Scores); `f.score_v3` kept. Check through the app's own code: AUC for a start 0.73 (v3 0.62) on
    export 1814, 0.68 (0.66) on 1506. Range on 1814: −2.8 … +1.8, median 0.36. Table help text updated. Sessions recompute scores on load.
+
+43. **Code-review fixes (2026-12-22, user asked to fix all six findings).**
+   - **Saved features:** sessions store each layout's `feat` + `featKey` (word list | min score | v4); `Engine.scoreLayout(L, saved)`
+     reuses them when the key matches, else recomputes but reuses the saved forced-longest value (word-independent). Reloading the
+     11,173-layout export: 34 s → 1 s; with another word list 12 s (no line solving). The app loads with `loadJSON(j, {defer: true})`
+     (mismatched layouts keep their saved score, `featKey='stale'`) and then runs `engine.rescore()` in the background (yields every
+     250 layouts; one rescore at a time). Test: `web/test/rescore.js` (SMALL=1 for the 703-layout export).
+   - **Rebuildable extra list:** `python3 build_data.py --extra [--stwl FILE] [--sources DIR] [--base FILE]` clones jkugelman/wordlist,
+     bewilderingly/nediger-list (and the Crossword Nexus list) into `../wordlists/`, runs `tools/merge_wordlists.py` and writes
+     `js/wordlist_extra.js`; without `--stwl` it warns and builds from the other three (user decision). The rebuild drops 275 junk
+     entries the one-off build had (Crossword Nexus entries with digits stripped: DMOVIE, AUDIA, THERDDOCTOR); now 128,792 entries.
+   - **Relocation retries:** `relocTried` keys use `hashStr(pattern)` (FNV-1a) instead of the pattern length (constant per grid).
+   - **Score scale per word list (user decision: own scale):** `LAY_SCALE` main 2.7256/0.2030, extra 2.7413/0.2107 (cross_mean over
+     the same 8,255 layouts with valid blacks from runs 1506/1814/2228, each at its own min score; the main values reproduce exactly).
+     `LayScore(words, {scale, key})`; the app picks the scale from the switch. Switching rescores every layout (log line); the switch
+     and the word-list file input are disabled during a run (changing lists mid-run would hand later jobs another dictionary).
+   - **Soft black target in flip and window repair:** patac6 FLIP mode adds `XBW` per free black above `TBSOFT` (EVALF); lnsrepair reads
+     env `TBSOFT`, `XBW`, `BESTXB` (extra blacks of the pattern to beat) and ranks results by failing·15 + extra·XBW. Native check: flip
+     on one layout ended at 111 blacks without the target vs 108 with it (same 7 failing); a window repair found 7 failing with 109 vs 110.
+     The engine passes them when last-stage slack is on (hot-slot repairs accept any clean pattern within the budget).
+   - **patac6 early rejection:** the acceptance draw is used only if drawn for this move (`drawn` flag), not left over from an earlier one.
+   - App test hook `window.__xw` (engine, saveSession, loadSession, DB) for browser tests; `web/test/browser9.py` checks the switch lock,
+     rescoring, reload reuse and axe (no violations).
 
 ## Where to pick up (suggested next steps)
 

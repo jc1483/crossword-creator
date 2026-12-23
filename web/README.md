@@ -27,6 +27,11 @@ Each stage has its own toggle and time budget. Sessions save in the browser (loc
   main list lacks, rescored with Grawlix's standard rules (`tools/merge_wordlists.py`). Sources: Spread the Word(list) by Brooke Husic
   & Enrique Henestroza Anguiano (CC BY-NC-SA 4.0, so this derived file is CC BY-NC-SA 4.0: non-commercial, attribution, share-alike),
   Will Nediger's list (MIT), John Kugelman's list (MIT), Peter Broda's wordlist (free for crossword use, no formal licence).
+  Rebuild with `python3 build_data.py --extra --stwl path/to/spreadthewordlist.txt` (clones the GitHub lists into `../wordlists/`,
+  or `--sources DIR`). Spread the Word(list) can't be redistributed here: download it from https://www.spreadthewordlist.com.
+  Without `--stwl` the file is built from the other three lists, with a warning (about 11,000 fewer words scored 50+).
+- Layout score: v4 has its own scale for each word-list setting (`LAY_SCALE` in `js/engine.js`), so 0 is an average layout either
+  way; switching the extra lists rescores every layout. Sessions store each layout's features with the word list they were made with.
 - `src/` - C sources (`layout.c` is the generator with runtime grid size, groups file and parameters via env; `patac6.c` has a
   `WALL` deadline). `src/build.sh` builds `wasm/*.wasm` with Zig (`pip install ziglang`); `build_data.py` regenerates `js/wasm.js`
   and `js/wordlist.js`.

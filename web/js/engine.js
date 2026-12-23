@@ -221,8 +221,13 @@ function parsePattern(lines, N) {       // rows of ". _ A" tokens
 }
 
 // ---------------------------------------------------------------- layout score v2 (port of scripts/layscore.py)
+// v4 scale (mean and sd of cross_mean over layouts with valid black squares, three 21x21 user runs, 8,255 layouts), per word-list
+// setting, so 0 is an average layout either way: more words fit each crossing with the extra lists, which raised scores ~0.08.
+const LAY_SCALE = { main: { mean: 2.7256, sd: 0.2030 }, extra: { mean: 2.7413, sd: 0.2107 } };
 class LayScore {
-  constructor(words) {                  // words: iterable of fill words
+  // words: iterable of fill words; opts.scale: LAY_SCALE entry; opts.key: identifies the word list + scale, so saved scores can be reused
+  constructor(words, opts = {}) {
+    this.scale = opts.scale || LAY_SCALE.main; this.key = opts.key || '';
     this.idx = {}; this.cache = new Map();
     const byL = {}; for (const w of words) if (w.length >= 3 && w.length <= 9) (byL[w.length] = byL[w.length] || []).push(w);
     for (const L in byL) {
@@ -240,7 +245,7 @@ class LayScore {
     else { v = 0; for (let k = 0; k < ix.nb; k++) { let m = fixed[0][k]; for (let j = 1; j < fixed.length && m; j++) m &= fixed[j][k]; if (m) { m = m - ((m >>> 1) & 0x55555555); m = (m & 0x33333333) + ((m >>> 2) & 0x33333333); v += (((m + (m >>> 4)) & 0xF0F0F0F) * 0x1010101) >>> 24; } } }
     this.cache.set(pat, v); return v;
   }
-  features(g, N, ents) {
+  features(g, N, ents, known) {         // known.forcedLong: a saved forcedLongest value (it depends only on the theme letters)
     const cap = new Set();
     for (const e of ents) { const L = e.w.length; for (const [rr, cc] of [[e.r - e.d, e.c - (1 - e.d)], [e.r + e.d * L, e.c + (1 - e.d) * L]]) if (rr >= 0 && rr < N && cc >= 0 && cc < N) cap.add(rr * N + cc); }
     const letter = (r, c) => (r >= 0 && r < N && c >= 0 && c < N) ? g[r][c] : null;
@@ -300,14 +305,16 @@ class LayScore {
     // 0.64 / 0.67 / 0.72 and Spearman with fill cost 0.31 / 0.29 / 0.37, vs v3 0.56-0.66 / 0.05-0.13. Pooled scale: cross_mean
     // mean 2.7256 sd 0.2030, forced longest mean 11.06 sd 3.30 (layouts with no valid black squares count as N). Higher is better;
     // about -4 to +3 (standard deviations above an average layout).
-    f.forcedLong = forcedLongest(g, N);
-    f.score = rd((f.cross_mean - 2.7256) / 0.2030 - 0.3 * (Math.min(f.forcedLong, N) - 11.06) / 3.30, 3);
+    f.forcedLong = known && known.forcedLong !== undefined ? known.forcedLong : forcedLongest(g, N);
+    f.score = rd((f.cross_mean - this.scale.mean) / this.scale.sd - 0.3 * (Math.min(f.forcedLong, N) - 11.06) / 3.30, 3);
     return f;
   }
 }
 
 // ---------------------------------------------------------------- the pipeline
 // pattern cost: failing slots + 5 x dead squares; a clean pattern proven unfillable counts like one failing slot
+// FNV-1a hash of a string (32-bit, hex): compact keys for patterns
+const hashStr = t => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); };
 const costOf = p => p ? p.wipe + 5 * p.dead + (p.fill === 'unsat' ? 1 : 0) : 1000;
 const concatBytes = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; };
 const patToSolver = pat => pat.trim().split('\n').map(r => r.trim().split(/\s+/).map(t => t === '.' || t === '#' ? '#' : (t === '_' ? '.' : t)).join(' ')).join('\n') + '\n';
@@ -369,7 +376,7 @@ class Engine {
     const ents = runsOf(g, N);
     for (const e of ents) if (!this.themeSet.has(e.w) && !this.wordSet.has(e.w)) { this.reject(family, src, snap.rows, 'non-word run: ' + e.w); return null; } // incidental runs must be real words
     const L = { id: 0, family, src, g, ents, placed, patterns: [], best: null, probe: null, gen: snap.gen || null };
-    L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
+    this.scoreLayout(L);
     const why = this.forcedCheck(L); if (why) { this.reject(family, src, snap.rows, why, L.feat); return null; }
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
     if (this.halted()) return null;
@@ -573,7 +580,10 @@ class Engine {
     const r1 = d ? r0 + Ln - 1 : r0, c1 = d ? c0 : c0 + Ln - 1;
     const G = cur.pattern.trim().split('\n').map(r => r.split(' ').map(t => t === '.' ? '#' : t));
     const st = G.map((row, a) => row.map((t, b) => (a >= r0 - radius && a <= r1 + radius && b >= c0 - radius && b <= c1 + radius && !/[A-Z]/.test(t)) ? '?' : t).join(' ')).join('\n') + '\n';
-    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, useHot ? 3 : 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', useHot ? 1 : cur.wipe],
+    // with extra black squares allowed, prefer results within the target: beat the current pattern's failing slots + extra blacks
+    // (a hot-slot repair accepts any clean pattern within the budget)
+    const env = this.slack ? { TBSOFT: this.TB, BESTXB: useHot ? this.slack : this.extraBlacks(cur.white || this.minWhite) } : {};
+    const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, useHot ? 3 : 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', useHot ? 1 : cur.wipe], env,
       files: Object.assign(this.layoutFiles(L), { 's.txt': st }), dictExtra: this.dictExtra(L), timeoutMs: secs * 1000, priority: 2 });
     this.stats.repairRuns++;
     const lines = res.stdout.split('\n');
@@ -660,12 +670,12 @@ class Engine {
     const inWin = (x, y) => cand.changed.some(([p, q]) => Math.abs(p - x) <= radius && Math.abs(q - y) <= radius);
     const st = P.map((row, x) => row.map((t, y) => g[x][y] ? g[x][y].toUpperCase() : (inWin(x, y) ? '?' : (t === '.' || t === '#' ? '#' : '_'))).join(' ')).join('\n') + '\n';
     const res = await this.run({ tool: 'lnsrepair', args: ['g.txt', 't.txt', 'd.txt', this.tb, 20, 300000, 1000000, this.nextSeed() % 100000, 's.txt', 1000],
-      files: Object.assign({}, files, { 's.txt': st }), dictExtra: extra, timeoutMs: secs * 1000, priority: 2 });
+      env: this.slack ? { TBSOFT: this.TB } : {}, files: Object.assign({}, files, { 's.txt': st }), dictExtra: extra, timeoutMs: secs * 1000, priority: 2 });
     const lines = res.stdout.split('\n');
     let k = -1; lines.forEach((l, i) => { if (l.startsWith('IMPROVED')) k = i; });
     if (k < 0) return null;
     const pat = parsePattern(lines.slice(k + 1, k + 1 + N).map(l => l.replace(/#/g, '.')), N); if (!pat) return null;
-    L2.feat = this.layscore.features(g, N, ents); L2.score = L2.feat.score; L2.m0 = 'pass'; L2.struct = 'feasible'; L2.t = Date.now() - this.t0;
+    this.scoreLayout(L2); L2.m0 = 'pass'; L2.struct = 'feasible'; L2.t = Date.now() - this.t0;
     const ev = await this.evalPattern(L2, pat);
     if (!ev || ev.struct || !ev.conn || ev.white < this.mw || costOf(ev) > costOf(cur) + 2) return null;   // keep near misses: they can be refined further
     L2.id = ++this.lastId; this.layouts.push(L2);
@@ -679,6 +689,7 @@ class Engine {
   // checked like a layout (incidental runs are real words and complete slots, all families covered, edge rule) and scored
   // with the same pattern (one pateval each); the best one is kept if it beats the current pattern.
   relocateCandidates(L, cur) {
+    const patHash = hashStr(cur.pattern);   // a move is tried again once the black squares change
     const N = this.N, P = cur.pattern.trim().split('\n').map(r => r.trim().split(/\s+/));
     const black = (r, c) => r < 0 || c < 0 || r >= N || c >= N || P[r][c] === '.' || P[r][c] === '#';
     const themeEnts = L.ents.filter(e => this.themeSet.has(e.w));
@@ -711,7 +722,7 @@ class Engine {
         if (runs.some(x => (!names.has(x.w) && !this.wordSet.has(x.w)) || !black(x.r - x.d, x.c - (1 - x.d)) || !black(x.r + x.d * x.w.length, x.c + (1 - x.d) * x.w.length))) continue;
         if (!this.coverOk(runs.filter(x => names.has(x.w)).map(x => x.w))) continue;
         const tp = cellsOf(a.length, s.r, s.c, s.d).some(([x, y]) => bad.has(x * N + y)) ? 0 : 1;   // a slot in the failing area
-        out.push({ rank: prio * 2 + tp + Math.random() * 0.5, from: e.w, to: a, pos: [s.r, s.c, s.d], g, key: `${e.w}>${a}@${s.r},${s.c},${s.d}|${cur.pattern.length}` });
+        out.push({ rank: prio * 2 + tp + Math.random() * 0.5, from: e.w, to: a, pos: [s.r, s.c, s.d], g, key: `${e.w}>${a}@${s.r},${s.c},${s.d}|${patHash}` });
       }
     });
     return out.sort((x, y) => x.rank - y.rank);
@@ -738,7 +749,7 @@ class Engine {
     }
     if (!best || costOf(best.ev) > costOf(cur) + 2) return null;
     const { L2, pat, ev, cand } = best;
-    L2.feat = this.layscore.features(L2.g, N, L2.ents); L2.score = L2.feat.score; L2.m0 = 'pass'; L2.struct = 'feasible'; L2.t = Date.now() - this.t0;
+    this.scoreLayout(L2); L2.m0 = 'pass'; L2.struct = 'feasible'; L2.t = Date.now() - this.t0;
     L2.id = ++this.lastId; this.layouts.push(L2);
     await this.registerPattern(L2, pat, 'relocate');
     // a tie or near miss gets a short black-square run of its own; the moved layout is kept only if it ends up better
@@ -922,7 +933,7 @@ class Engine {
     const N = this.N, ents = themeEnts || runsOf(g, N);
     const placed = ents.filter(e => this.themeSet.has(e.w)).map(e => e.w);
     const L = { id: ++this.lastId, family: `${label}-${this.lastId}`, src: 'pasted', g, ents, placed, patterns: [], best: null, probe: null, t: Date.now() - this.t0 };
-    L.feat = this.layscore.features(g, N, ents); L.score = L.feat.score;
+    this.scoreLayout(L);
     const files = this.layoutFiles(L), extra = this.dictExtra(L);
     const m0 = await this.run({ tool: 'exact4', args: ['g.txt', 't.txt', 'd.txt', this.tb, 5, 300000, 100000, 1, 23], files, dictExtra: extra, timeoutMs: 3000, priority: 5 });
     L.m0 = m0.stdout.includes('INFEASIBLE') ? 'impossible' : 'pass';
@@ -930,7 +941,7 @@ class Engine {
     this.layouts.push(L); this.focus = L.id;
     this.log(`Pasted layout added as #${L.id}: ${placed.length} theme words, layout score ${L.score.toFixed(1)}` +
       (L.m0 !== 'pass' ? ', WARNING: the quick check says it cannot be filled at this black-square budget' : '') + (L.struct === 'impossible' ? ', WARNING: no valid black-square structure exists' : '') +
-      ((L.feat.forcedLong = forcedLongest(g, N)) < 99 && this.longMax > 0 && L.feat.forcedLong > this.longMax ? `, WARNING: its theme words force a fill word of ${L.feat.forcedLong}+ letters (limit ${this.longMax})` : '') + '.');
+      (L.feat.forcedLong < 99 && this.longMax > 0 && L.feat.forcedLong > this.longMax ? `, WARNING: its theme words force a fill word of ${L.feat.forcedLong}+ letters (limit ${this.longMax})` : '') + '.');
     if (pattern) {
       const rec = await this.registerPattern(L, pattern, 'pasted');
       if (!rec) this.log('The pasted black squares could not be evaluated.');
@@ -953,22 +964,47 @@ class Engine {
       rejected: this.rejected, events: this.events, fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, ab: this.ab ? this.abReport() : null };
   }
 
+  // ---- layout score: features + v4 score; reuses saved features made with the same word list and scale (key), and the saved
+  // forced-longest value (word-independent) otherwise, so loading a big session doesn't redo ~2 ms of line solving per layout
+  scoreLayout(L, saved) {
+    const key = this.layscore.key, sf = saved && saved.feat;
+    if (sf && key && saved.featKey === key && sf.score !== undefined && sf.forcedLong !== undefined) L.feat = Object.assign({}, sf);
+    else L.feat = this.layscore.features(L.g, this.N, L.ents, sf || (L.feat && L.feat.forcedLong !== undefined ? L.feat : null));
+    L.featKey = key; L.score = L.feat.score;
+  }
+  // rescore every layout after the word list (or its scale) changed; yields now and then so the page stays responsive
+  async rescore(onProgress) {   // one at a time (a run may start while a loaded session is still being rescored)
+    while (this._rescoring) await this._rescoring;
+    this._rescoring = this._rescore(onProgress);
+    try { return await this._rescoring; } finally { this._rescoring = null; }
+  }
+  async _rescore(onProgress) {
+    const key = this.layscore.key, todo = this.layouts.filter(L => L.featKey !== key || !key);
+    for (let i = 0; i < todo.length; i++) {
+      this.scoreLayout(todo[i]);
+      if (i % 250 === 249) { if (onProgress) onProgress(i + 1, todo.length); await new Promise(r => setTimeout(r, 0)); }
+    }
+    return todo.length;
+  }
+
   // ---- save / load
   toJSON() {
     return { N: this.N, TB: this.TB, groups: this.groups, solution: this.solution, focus: this.focus, stats: this.stats, rejected: this.rejected, events: this.events, elapsedMs: Date.now() - this.t0,
       fallbacks: this.fallbacks, timeline: this.timeline, famStats: this.famStats, fillChecked: [...this.fillChecked].filter(([, v]) => v !== 'checking'),
       layouts: this.layouts.map(L => ({ id: L.id, family: L.family, src: L.src, rows: L.g.map(r => r.map(c => c || '.').join('')), placed: L.placed,
-        score: L.score, m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
+        score: L.score, feat: L.feat || null, featKey: L.featKey || '', m0: L.m0, struct: L.struct, t: L.t, gen: L.gen || null, probe: L.probe, full: L.full || null, fresh: L.fresh || null, parent: L.parent || null, swap: L.swap || null, hotPat: L.hotPat || null,
         patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes, fill: p.fill === 'checking' ? undefined : p.fill })) })) };
   }
-  loadJSON(j) {
+  // opts.defer: keep saved scores made with another word list (marked stale) and let the caller run rescore() in the background
+  loadJSON(j, opts = {}) {
     let skipped = 0;
     for (const s of j.layouts) {
       if (!s.rows || s.rows.length !== this.N || s.rows.some(r => r.length !== this.N)) { skipped++; continue; }   // never mix grid sizes
       const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
       const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
       const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, gen: s.gen || null, probe: s.probe, full: s.full || null, fresh: s.fresh || null, parent: s.parent || null, swap: s.swap || null, hotPat: s.hotPat || null, patterns: s.patterns, best: null };
-      L.feat = this.layscore.features(g, this.N, L.ents); L.score = L.feat.score;   // always the current score version
+      if (opts.defer && !(s.feat && s.featKey === this.layscore.key)) { L.feat = s.feat ? Object.assign({}, s.feat) : {}; L.score = s.score || 0; L.featKey = 'stale'; }
+      else this.scoreLayout(L, s);   // saved features are reused when they were made with the same word list and score version
       L.patterns = (L.patterns || []).filter(p => p.pattern);   // exported runs keep only the best pattern's text
       if (s.best && s.best.pattern && !L.patterns.some(p => p.pattern === s.best.pattern)) L.patterns.push(Object.assign({}, s.best));
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
@@ -989,4 +1025,4 @@ class Engine {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };
+if (typeof module !== 'undefined') module.exports = { LAY_SCALE, hashStr, linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

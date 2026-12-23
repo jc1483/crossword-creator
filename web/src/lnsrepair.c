@@ -80,11 +80,16 @@ int ac_deadcount(){ // full propagation that continues past wipeouts; returns #s
  for(int s=0;s<ns;s++) inq[s]=0;
  return nd+budget_excess()+long_excess(); }
 int bestwipe=1000;
+// soft black-square target (env TBSOFT = target total blacks, below the hard budget TB): each black above it costs XBW against
+// WP per failing slot (as in patac6), so among patterns with the same failing slots the one within the target wins.
+// BESTXB = extra blacks of the pattern to beat (its cost is bestwipe*WP + BESTXB*XBW).
+int TBSOFT=1<<30; double XBW=4.0, WPC=15.0, bestcost=1e18;
 int leaf(){ leaves++;
  if(!connected()) return 0;
  for(int r=0;r<N;r++)for(int c=0;c<N;c++) grid[r][c]=(st[r][c]!=0)?'#':(fixedc[r][c]?fixedc[r][c]:'.');
  if(!setup_grid()) return 0; int w=ac_deadcount();
- if(w<bestwipe){ bestwipe=w; printf("IMPROVED %d white %d\n",w,nwhite); for(int r=0;r<N;r++){for(int c=0;c<N;c++) printf("%c ",st[r][c]!=0?'#':(fixedc[r][c]?fixedc[r][c]-32:'_')); printf("\n");} fflush(stdout); }
+ double cost=w*WPC+(nblack>TBSOFT?(nblack-TBSOFT)*XBW:0);
+ if(cost<bestcost){ bestcost=cost; bestwipe=w; printf("IMPROVED %d white %d\n",w,nwhite); for(int r=0;r<N;r++){for(int c=0;c<N;c++) printf("%c ",st[r][c]!=0?'#':(fixedc[r][c]?fixedc[r][c]-32:'_')); printf("\n");} fflush(stdout); }
  if(w) return 0;
  setup_grid(); double ls; if(!root_ac(&ls)) return 0; acok++;
  int res=solve(fsec); int L=nwhite;
@@ -125,6 +130,8 @@ int search3(int L,CS*cs){
 int main(int argc,char**argv){
  // layout theme dict totalBlacks fillsecs nodelimit restarts seed
  TB=atoi(argv[4]); fsec=atof(argv[5]); nlimit=atol(argv[6]); int restarts=atoi(argv[7]); srand(atoi(argv[8])); if(argc>10) bestwipe=atoi(argv[10]);
+ if(getenv("TBSOFT")) TBSOFT=atoi(getenv("TBSOFT")); if(getenv("XBW")) XBW=atof(getenv("XBW"));
+ bestcost=bestwipe*WPC+(getenv("BESTXB")?atoi(getenv("BESTXB")):0)*XBW;
  FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1) tok[nt++]=b[0]; fclose(f); N=(int)(sqrt(nt)+0.5);
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){char ch=tok[r*N+c]; fixedc[r][c]=(ch=='.'||ch=='_')?0:(ch>='A'&&ch<='Z'?ch+32:ch);}
  load_dict(argv[3]);

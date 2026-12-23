@@ -224,10 +224,13 @@ async function loadSession(rec) {
     if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
     groupInfo(); autoLabels(); saveSettings();
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
+  // layouts saved with another word list (or by an older version) are rescored in the background
+  const stale = engine.layouts.filter(L => L.featKey === 'stale').length;
+  if (stale) { const eng = engine; log(`Updating the layout score of ${stale.toLocaleString()} layouts…`); await eng.rescore(); if (eng === engine) { log('Layout scores updated.'); render(); } }
 }
 async function renderSessions() {
   const all = (await DB.all()).sort((a, b) => b.savedAt - a.savedAt);
@@ -359,12 +362,12 @@ $('export').addEventListener('click', () => {
 // ---------------------------------------------------------------- engine assets
 let MODULES = null, WORDS = null, workerURL = null;
 // word lists: the main list (or the user's own file), plus the extra lists when "Use extra word lists" is ticked; main-list scores win
-let WORDS_BASE = null, WORDS_EXTRA = null, baseName = 'Crossword Nexus collaborative list (MIT licence)', wordsKey = '';
+let WORDS_BASE = null, WORDS_EXTRA = null, baseName = 'Crossword Nexus collaborative list (MIT licence)', wordsKey = '', usingExtra = false;
 function applyWordLists() {
   const useExtra = !!(WORDS_EXTRA && $('xwextra').checked), key = baseName + '|' + useExtra;
   if (key === wordsKey && WORDS) return false;
   if (useExtra) { WORDS = new Map(WORDS_EXTRA); for (const [w, sc] of WORDS_BASE) WORDS.set(w, sc); } else WORDS = WORDS_BASE;
-  wordsKey = key; lsCache.clear();
+  wordsKey = key; usingExtra = useExtra; lsCache.clear();
   $('wlinfo').textContent = `Word list: ${baseName}` + (useExtra ? ` plus the extra lists (Spread the Word(list), CC BY-NC-SA 4.0; Will Nediger, MIT; John Kugelman, MIT; Peter Broda)` : '') + `: ${WORDS.size.toLocaleString()} entries scored 30+.`;
   return true;
 }
@@ -383,12 +386,25 @@ async function loadAssets() {
   renderFams();
   log(`Engine ready in ${((performance.now() - t0) / 1000).toFixed(1)}s: ${Object.keys(MODULES).length} WebAssembly tools, ${WORDS.size.toLocaleString()} words.`);
 }
-$('xwextra').addEventListener('change', () => { if (WORDS_BASE) applyWordLists(); });
+// the layout score has its own scale for each word-list setting, so every layout is rescored when the lists change
+async function rescoreEngine() {
+  if (!engine || running) return;
+  const W = wordsFor(engine.minScore);
+  if (engine.layscore === W.layscore) return;
+  engine.wordSet = W.set; engine.layscore = W.layscore; engine.wordScore = WORDS;
+  const n = engine.layouts.length > 2000 ? engine.layouts.length : 0;
+  if (n) log(`Rescoring ${n.toLocaleString()} layouts for the new word list…`);
+  const k = await engine.rescore();
+  if (k) log(`Rescored ${k.toLocaleString()} layouts with the ${usingExtra ? 'main + extra' : 'main'} word list.`);
+  render();
+}
+$('xwextra').addEventListener('change', async () => { if (WORDS_BASE && applyWordLists()) await rescoreEngine(); });
 $('wlfile').addEventListener('change', async () => {
   const f = $('wlfile').files[0]; if (!f) return;
   WORDS_BASE = parseWordlist(await f.text()); baseName = `${f.name} (lines "word;score", or one word per line = score 50)`; wordsKey = '';
   applyWordLists();
   log(`Loaded word list ${f.name} (${WORDS_BASE.size} entries).`);
+  await rescoreEngine();
 });
 
 // ---------------------------------------------------------------- run
@@ -415,7 +431,7 @@ const stopAt = st => val('stop-' + st) ? { dead: 0, wipe: Math.max(0, +val('stop
 function wordsFor(minScore) {
   if (!lsCache.has(minScore)) {
     const words = [...WORDS].filter(([w, s]) => s >= minScore).map(([w]) => w).sort();
-    lsCache.set(minScore, { words, set: new Set(words), layscore: new LayScore(words), bytes: new TextEncoder().encode(words.join('\n') + '\n') });
+    lsCache.set(minScore, { words, set: new Set(words), layscore: new LayScore(words, { scale: usingExtra ? LAY_SCALE.extra : LAY_SCALE.main, key: `${wordsKey}|${minScore}|v4` }), bytes: new TextEncoder().encode(words.join('\n') + '\n') });
   }
   return lsCache.get(minScore);
 }
@@ -452,6 +468,7 @@ async function run() {
   applyWordLists();
   const W = wordsFor(c.minScore);
   engine.wordSet = W.set; engine.layscore = W.layscore; engine.wordScore = WORDS;   // the word lists in use for this run
+  { const k = await engine.rescore(); if (k) log(`Rescored ${k.toLocaleString()} layouts for the current word list.`); }
   // weak-word budget: words scoring from the floor up to (not including) the quality score, marked with '*' for the solvers
   const wk = weakBudget(c.minScore);
   pool = new Pool(c.workers, () => new Worker(workerURL), MODULES, { 'xw.txt': W.bytes, 'xwb.txt': wk.bytes, 'groups.txt': new TextEncoder().encode(groupsFileText(c.groups)) });
@@ -535,7 +552,7 @@ function statusText() {
   return `${running ? `Running <b>${currentStage || ''}</b> · ${busy}/${n} workers busy${left} · ` : ''}${engine.layouts.length} layouts · ${b}`;
 }
 function ui() {
-  $('run').disabled = running || !MODULES; $('stop').disabled = !running; $('newsess').disabled = running;
+  $('run').disabled = running || !MODULES; $('stop').disabled = !running; $('xwextra').disabled = running; $('wlfile').disabled = running; $('newsess').disabled = running;
   $('copysol').disabled = !(engine && engine.solution);
 }
 
@@ -959,4 +976,6 @@ function stationSummaries() {
 }
 document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
 stationSummaries();
+// test hook (browser tests): the current engine and session helpers
+window.__xw = { get engine() { return engine; }, saveSession, loadSession, DB };
 }

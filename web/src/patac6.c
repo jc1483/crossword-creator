@@ -86,14 +86,16 @@ static int memo_get(uint64_t h){ unsigned i=(unsigned)(h&(MH-1)); while(mk[i]){ 
 static void memo_put(uint64_t h,int v){ static int used=0; if(used>MH/2){ memset(mk,0,sizeof mk); used=0; } unsigned i=(unsigned)(h&(MH-1)); while(mk[i]&&mk[i]!=h) i=(i+1)&(MH-1); if(!mk[i]) used++; mk[i]=h; mv[i]=(unsigned char)v; }
 static double envd(const char*k,double d){ const char*v=getenv(k); return v?atof(v):d; }
 static double slack_now(double w){ double sl_=0; for(int s=0;s<ns;s++) sl_+=log10(1.0+cnt[s]); return sl_*w; }
-#define EVALF(dd,ww) ((dd)*DW + ((dd)?99:(ww))*WP - ((dd)?0:fl_slack))
+// flip mode also prefers patterns within the soft black-square target (TBSOFT, XBW: see main); fl_nbl = free blacks of the last st_eval
+static int g_TBS=1<<30; static double g_XBW=4.0; static int fl_nbl=0;
+#define EVALF(dd,ww) ((dd)*DW + ((dd)?99:(ww))*WP - ((dd)?0:fl_slack) + (fl_nbl>g_TBS?(fl_nbl-g_TBS)*g_XBW:0))
 
 // ---------------- FLIP mode: steepest-descent black-square flipping around the failing slots ----------------
 static double wall_end_g=0;
 static int focus[MAXN][MAXN];
 static double fl_solsec=10; static int fl_bestL=0;
 static int st_eval(int*dd,int*ww){ // full evaluation of blk; returns 1 if valid; sets dead/wipe; tries to solve if AC passes
- int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
+ int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]]; fl_nbl=nbl;
  if(nbl>TBF||structural()||!connected()) return 0;
  int d=deadcells(); *dd=d; *ww=99; fl_slack=0; if(d) return 1;
  for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
@@ -180,7 +182,7 @@ int main(int argc,char**argv){
  fprintf(stderr,"start: dead %d wipeouts %d blacks %d (budget %d)\n",d0,d0?-1:w0,nbl0,TBF);
  double wall_end=getenv("WALL")?now_s()+atof(getenv("WALL")):0; long itdone=0;
  int EARLY=getenv("EARLY")?atoi(getenv("EARLY")):1; double uacc=1; long early0=0, earlyab=0;   // early rejection on by default (EARLY=0 turns it off)
- if(getenv("FLIP")){ wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
+ if(getenv("FLIP")){ g_TBS=TBS; g_XBW=XBW; wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
  for(long it=0;it<iters;it++){ itdone=it;
   if(wall_end>0 && (it&63)==0 && now_s()>wall_end) break;
   double T=T0*(1-(double)it/iters)+0.02;
@@ -190,11 +192,11 @@ int main(int argc,char**argv){
   for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
   int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
   if(nbl>TBF||structural()||!connected()){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }
-  int d2=deadcells(); int wipe=99; int acpass=0; double slk=0;
+  int d2=deadcells(); int wipe=99; int acpass=0; double slk=0; int drawn=0;   // drawn: uacc was drawn for this move
   if(d2==0){ for(int rr=0;rr<N;rr++)for(int cc=0;cc<N;cc++) grid[rr][cc]=blk[rr][cc]?'#':(fixedc[rr][cc]?fixedc[rr][cc]:'.');
      if(setup_grid()){
        if(EARLY){ // threshold drawn before the evaluation: reject as soon as the cost provably exceeds it
-         uacc=(rand()+1.0)/(RAND_MAX+1.0); double thr=cur-T*log(uacc), slk0=slack_now(SLK);   // slack only shrinks during propagation
+         uacc=(rand()+1.0)/(RAND_MAX+1.0); drawn=1; double thr=cur-T*log(uacc), slk0=slack_now(SLK);   // slack only shrinks during propagation
          int nlong=0; for(int q=0;q<ns;q++){ ac_long[q]=is_long(q); nlong+=ac_long[q]; }
          double lim=floor((thr+slk0)/WP)-nlong; if(lim<0){ early0++; goto reject; } ac_limit=lim>1e6?1<<30:(int)lim; ac_aborted=0; }
        wipe=ac_deadcount(); ac_limit=1<<30; memset(ac_long,0,ns); wipeevals++; if(EARLY&&ac_aborted){ earlyab++; goto reject; }
@@ -206,7 +208,7 @@ int main(int argc,char**argv){
       fprintf(stderr,"it %ld blacks %d letters %d AC ok -> %s nodes %ld\n",it,nbl,L,mm==1?"SOLVED":mm==3?"timeout":"unsat",nodes);
       if(mm==1&&L>bestL){ bestL=L; printf("SOLVED letters %d/%d (%.1f%%)\n",L,N*N,100.0*L/(N*N)); print_solution(stdout); fflush(stdout); } }
     if(mm==2) nc+=UNSATP; else if(mm==3) nc+=UNSATP*0.5; }
-  if(nc<=cur||exp((cur-nc)/T)>(EARLY&&d2==0?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe;
+  if(nc<=cur||exp((cur-nc)/T)>(drawn?uacc:(double)rand()/RAND_MAX)){ cur=nc; lastwipe=wipe;
   } else { reject: for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; }
   if(bestL) break;
   if(cur<best){best=cur; memcpy(bestblk,blk,sizeof blk); fprintf(stderr,"it %ld cost %.2f dead %d wipeouts %d blacks %d (rejected %ld)\n",it,cur,d2,wipe==99?-1:wipe,nbl,rejected);}
