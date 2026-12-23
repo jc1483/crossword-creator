@@ -778,6 +778,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    a filled layout shows its first fill (viewCells, Copy grid). Later fills are still only in the export. Checked by loading export 14:55
    in the browser (#452, #434 on top; grid shows 328 letters), browser9 axe clean.
 
+62. **Fills ranked by quality, one row each (2026-12-23, user request).** `engine.fillQuality(fill)` (cached per word list): average
+   word-list score of the fill entries (theme entries by position or theme word left out), white %, min score, and ranking score =
+   (average fill-word score + white %) / 2 (1 point of average score = 1 point of white % ≈ 4.4 squares on 21×21; user may want another
+   weighting). `rankedFills()` lists every fill best first; `ranked()` puts filled layouts first by their best fill. The Best layouts table
+   shows one row per fill (`data-fill` = index in `fillsOf`, "fill k of n", the three numbers), then layouts without a fill; app state
+   `selFill {id, k}`; `fillFor(L)` = the picked fill, else the layout's best-ranked fill (grid view, Copy grid); default view = top fill.
+   Export 14:55: #452 fill 1 avg 69.1, 75.1% → 72.1; #434 68.3, 74.4% → 71.4; #452 fill 2 67.0, 75.1% → 71.0. The Finished puzzle panel
+   still shows the first fill found. browser9 axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

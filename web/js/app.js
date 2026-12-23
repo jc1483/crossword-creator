@@ -186,6 +186,7 @@ const DB = (() => {
 })();
 
 let engine = null, pool = null, running = false, selected = null, sessKey = null;
+let selFill = null;   // {id, k}: fill k of layout id, picked in the Best layouts table
 let session = { id: null, name: '' };            // the current session's id and name
 let sessSettings = null;                          // the settings the current session's engine was made with (saved with it)
 const newId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -562,16 +563,29 @@ function render() {
   if (!engine) return;
   const ranked = engine.ranked();
   if (running && currentStage) $('s-' + currentStage).textContent = 'Running… ' + stageSummary(currentStage);
-  $('rows').innerHTML = ranked.slice(0, 20).map(L => {
-    // a filled layout shows its fill, not its best black-square pattern (often another pattern, e.g. a clean one that did not fill)
-    const nf = engine.fillsOf(L.id).length;
-    const best = nf ? `<strong>Completely filled${nf > 1 ? ` (${nf} different fills)` : ''}</strong>` : L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–';
+  // complete fills first, one row per fill, best ranking score first; then layouts without a fill
+  const tail = L => `<td>${L.probe ? (L.probe.cost >= 999 ? 'no start' : L.probe.cost) : '–'}</td><td>${L.score.toFixed(1)}</td><td>${L.feat ? Math.round(L.feat.density * 100) : '–'}%</td></tr>`;
+  const fills = engine.rankedFills(), fsel = x => selected === x.L.id && selFill && selFill.id === x.L.id && selFill.k === x.k;
+  const fillRows = fills.slice(0, 20).map(x => {
+    const n = engine.fillsOf(x.L.id).length, q = x.q, on = fsel(x);
+    const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average fill-word score ${q.avg.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}`;
+    return `<tr data-id="${x.L.id}" data-fill="${x.k}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${x.L.id}</td><td>${esc(x.L.family)}</td><td>${best}</td>` + tail(x.L);
+  }).join('');
+  $('rows').innerHTML = fillRows + ranked.filter(L => !engine.fillsOf(L.id).length).slice(0, 20).map(L => {
+    const best = L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–', on = selected === L.id && !selFill;
     const sol = (engine.focus === L.id ? ' (your layout, run first)' : '');
-    return `<tr data-id="${L.id}" tabindex="0" aria-selected="${selected === L.id}"${selected === L.id ? ' class="sel"' : ''}><td>${L.id}</td><td>${esc(L.family)}</td><td>${best}${sol}</td><td>${L.probe ? (L.probe.cost >= 999 ? 'no start' : L.probe.cost) : '–'}</td><td>${L.score.toFixed(1)}</td><td>${L.feat ? Math.round(L.feat.density * 100) : '–'}%</td></tr>`;
+    return `<tr data-id="${L.id}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${L.id}</td><td>${esc(L.family)}</td><td>${best}${sol}</td>` + tail(L);
   }).join('');
   drawGrid(currentLayout()); renderFallback(); renderPuzzle(); drawChart();
 }
-const currentLayout = () => engine && ((selected && engine.layouts.find(x => x.id === selected)) || (engine.solution && engine.layouts.find(x => x.id === engine.solution.layout)) || engine.ranked()[0]);
+const currentLayout = () => { if (!engine) return null; const top = engine.rankedFills()[0];
+  return (selected && engine.layouts.find(x => x.id === selected)) || (top && top.L) || engine.ranked()[0]; };
+// the complete fill shown for layout L: the one picked in the table, else its best-ranked fill (null if L has none)
+function fillFor(L) {
+  const fills = engine.fillsOf(L.id); if (!fills.length) return null;
+  if (selFill && selFill.id === L.id && selected === L.id && fills[selFill.k]) return fills[selFill.k];
+  const top = engine.rankedFills().find(x => x.L.id === L.id); return top ? top.fill : fills[0];
+}
 
 // ---------------------------------------------------------------- grid view: what is shown, cursor, slot details
 let view = 'best';          // 'best' (pattern or filled grid) or 'fallback'
@@ -609,7 +623,7 @@ function deadCells(cells, N, key) {   // white squares where no across word and 
   if (deadCache.size > 50) deadCache.clear(); deadCache.set(key, out); return out;
 }
 function viewCells(L) {   // build what the grid shows for layout L
-  const N = engine.N, fill = engine.fillsOf(L.id)[0], solved = !!fill;
+  const N = engine.N, fill = fillFor(L), solved = !!fill;
   const fb = view === 'fallback' && engine.fallbacks.length ? engine.fallbacks[0] : null;
   const useFb = fb && fb.layout === L.id;
   const P = solved ? fill.grid : useFb ? fb.grid : (L.best ? L.best.pattern : null);
@@ -902,7 +916,8 @@ async function saveBytes(name, bytes, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); log(`Downloaded ${name}.`);
 }
 
-const pick = tr => { if (!tr) return; selected = +tr.dataset.id; render(); const again = $('rows').querySelector(`tr[data-id="${selected}"]`); if (again) again.focus(); };
+const pick = tr => { if (!tr) return; selected = +tr.dataset.id; selFill = tr.dataset.fill !== undefined ? { id: selected, k: +tr.dataset.fill } : null; render();
+  const again = $('rows').querySelector(selFill ? `tr[data-id="${selected}"][data-fill="${selFill.k}"]` : `tr[data-id="${selected}"]:not([data-fill])`); if (again) again.focus(); };
 $('rows').addEventListener('click', e => pick(e.target.closest('tr')));
 $('rows').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(e.target.closest('tr')); } });
 
@@ -912,7 +927,7 @@ async function copy(text, what) {
   catch (e) { const d = $('sessbox').closest('details'); d.open = true; $('sessbox').value = text; $('sessbox').focus(); $('sessbox').select(); log(`Clipboard blocked: ${what} is in the box under Sessions; copy it from there.`); }
 }
 function gridAsText(L, sol) {   // sol: true = the layout's first complete fill (engine.solution for its own layout)
-  const f = sol ? (engine.solution && engine.solution.layout === L.id ? engine.solution : engine.fillsOf(L.id)[0]) : null;
+  const f = sol ? fillFor(L) : null;
   const N = engine.N, P = f ? f.grid : (L.best ? L.best.pattern : null);
   const rows = P ? P.trim().split('\n').map(r => r.split(' ')) : null;
   return Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => {

@@ -1067,10 +1067,32 @@ class Engine {
 
   // complete fills of a layout (the first fill, then later ones), oldest first
   fillsOf(id) { return [this.solution, ...(this.moreSolutions || [])].filter(x => x && x.layout === id && x.grid); }
-  ranked() {   // filled layouts first (earliest fill first), then probe/fill cost, then score; layouts over the fill-word length limit go last
-    const ft = new Map(); for (const x of [this.solution, ...(this.moreSolutions || [])]) if (x && !ft.has(x.layout)) ft.set(x.layout, x.t || 0);
-    const cost = L => this.overLong(L) ? 5000 : ft.has(L.id) ? -1 : L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000);
-    const r = [...this.layouts].sort((a, b) => cost(a) - cost(b) || (ft.has(a.id) && ft.has(b.id) ? ft.get(a.id) - ft.get(b.id) : 0) || b.score - a.score);
+  // quality of a complete fill: average word-list score of its fill entries (theme entries left out: they are fixed by the theme),
+  // white-square share, and the ranking score = (average fill-word score + white %) / 2, so one point of average word score counts
+  // the same as one point of white % (about 4.4 squares on 21x21). Cached per word list.
+  fillQuality(fill) {
+    if (this._fqWS !== this.wordScore) { this._fq = new Map(); this._fqWS = this.wordScore; }
+    const key = fill.layout + '|' + fill.grid; if (this._fq.has(key)) return this._fq.get(key);
+    const N = this.N, L = this.layouts.find(x => x.id === fill.layout);
+    const g = fill.grid.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
+    const themePos = new Set(L ? L.ents.filter(e => this.themeSet.has(e.w)).map(e => `${e.r},${e.c},${e.d},${e.w.length}`) : []);
+    let white = 0; for (const r of g) for (const ch of r) if (ch) white++;
+    const ent = runsOf(g, N).filter(e => !themePos.has(`${e.r},${e.c},${e.d},${e.w.length}`) && !this.themeSet.has(e.w));
+    const sc = ent.map(e => (this.wordScore && this.wordScore.get(e.w)) || 0);
+    const avg = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : 0, whitePct = 100 * white / (N * N);
+    const q = { avg, whitePct, white, entries: sc.length, min: sc.length ? Math.min(...sc) : 0, rank: (avg + whitePct) / 2 };
+    this._fq.set(key, q); return q;
+  }
+  // every complete fill, best ranking score first: [{fill, L, k (index in fillsOf), q}]
+  rankedFills() {
+    const out = [];
+    for (const L of this.layouts) this.fillsOf(L.id).forEach((f, k) => out.push({ fill: f, L, k, q: this.fillQuality(f) }));
+    return out.sort((a, b) => b.q.rank - a.q.rank || a.fill.t - b.fill.t);
+  }
+  ranked() {   // filled layouts first (by their best fill's ranking score), then probe/fill cost, then score; over-long layouts go last
+    const fr = new Map(); for (const x of this.rankedFills()) if (!fr.has(x.L.id)) fr.set(x.L.id, x.q.rank);
+    const cost = L => this.overLong(L) ? 5000 : fr.has(L.id) ? -1 : L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000);
+    const r = [...this.layouts].sort((a, b) => cost(a) - cost(b) || (fr.has(a.id) && fr.has(b.id) ? fr.get(b.id) - fr.get(a.id) : 0) || b.score - a.score);
     if (this.focus) { const i = r.findIndex(L => L.id === this.focus); if (i > 0) r.unshift(r.splice(i, 1)[0]); }
     return r;
   }
