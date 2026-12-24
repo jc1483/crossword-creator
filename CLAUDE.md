@@ -955,6 +955,18 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      Fixtures unchanged (ingrid15 0.14/0.03 s, empty21 0.69/0.96 s with SAC on). All wasm rebuilt; app tests pass (fillcheck, budget,
      hotrepair, polish, fillfamilies).
 
+78. **Idea 3 full build: core with its own black squares, then extend (2026-12-23) → dropped.** aclib env `CORE="r0,c0,r1,c1"`: slots
+   without a window square are dropped (unlinked, `sdrop`, never fail setup), squares outside are wild; patac6 in core mode moves only free
+   squares inside the window (`frc`) and ignores dropped slots in `ac_deadcount`; `long_excess` skips dropped slots. Without CORE nothing
+   changes (wasm NOT rebuilt for this; src and wasm differ only in this env-gated code). Driver `bench/core/core2.py` (results in
+   `bench/core/results2/`): arm core = window among the 6 (of all WS×WS) with the most failing-slot squares of the start, patac6 CORE for
+   CS s, then (if a fillable core) its inner letters fixed and the whole grid searched for the rest of S s; arm plain = patac6 S s.
+   - 78%/55+ strict (L12303, L11084; TB 100 / TBSOFT 97, LONGMAX 10, 4 min each, S 30 / CS 12 / WS 9): **0 cores solved**; best 4 vs 4 and
+     7 vs 7; WS 11 / CS 25 / S 45: 0 cores, best 4 vs 4. The failing windows cannot be made fillable by moving their own black squares.
+   - 74%/50+ (L1434, TB 114): cores solve every time (21/21) but **0 fills vs plain 35 fills in 36 runs** (fixing core letters hurts; 13 of
+     21 core runs also ended without a valid extension). Plain patac6 now fills #1434 in 35 of 36 30-s runs (entry 50 with the old engine:
+     0/10 fresh, 2/8 restarts): the SAC speedup (entry 77) at work.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

@@ -24,7 +24,7 @@
 int ac_limit=1<<30, ac_aborted=0; char ac_long[MAXS];   // long slots count once whether wiped or not, so only other wipes count toward the limit
 int ac_deadcount(){ // full propagation that continues past wipeouts; returns #slots with empty domain
  int q[MAXS]; for(int s=0;s<ns;s++){ q[s]=s; inq[s]=1; }
- int dead[MAXS]={0}; int nd=0, nl=0; for(int s=0;s<ns;s++) if(!cnt[s]){dead[s]=1;nd++; nl+=!ac_long[s];}
+ int dead[MAXS]={0}; int nd=0, nl=0; for(int s=0;s<ns;s++) if(!cnt[s]){dead[s]=1; if(sdrop[s]) continue; nd++; nl+=!ac_long[s];}
  if(nl>ac_limit){ for(int s=0;s<ns;s++) inq[s]=0; ac_aborted=1; return nd; }
  while(1){ int best=-1; for(int s=0;s<ns;s++) if(inq[s]&&!dead[s]&&(best<0||cnt[s]<cnt[best])) best=s; if(best<0) break; inq[best]=0;
   int s=best; for(int i=0;i<sl[s].L;i++){ int t=sl[s].xs[i]; if(t<0||dead[t]) continue; int m=letmask(s,i); int r=restrict_(t,sl[s].xp[i],m); if(r<0){ dead[t]=1; nd++; nl+=!ac_long[t]; if(nl>ac_limit){ for(int u=0;u<ns;u++) inq[u]=0; ac_aborted=1; return nd; } } else if(r>0) inq[t]=1; } }
@@ -191,15 +191,16 @@ int main(int argc,char**argv){
  cur=EVAL(d0,d0?99:w0,nbl0); best=1e18;
  fprintf(stderr,"start: dead %d wipeouts %d blacks %d (budget %d)\n",d0,d0?-1:w0,nbl0,TBF);
  double wall_end=getenv("WALL")?now_s()+atof(getenv("WALL")):0; long itdone=0;
+ static int frc[MAXN*MAXN]; int nfc=0; if(core_on()){ for(int k=0;k<nf;k++) if(IN_CORE(fr[k][0],fr[k][1])) frc[nfc++]=k; fprintf(stderr,"core window %d,%d-%d,%d: %d free squares move\n",core_r0,core_c0,core_r1,core_c1,nfc); }
  int EARLY=getenv("EARLY")?atoi(getenv("EARLY")):1; double uacc=1; long early0=0, earlyab=0;   // early rejection on by default (EARLY=0 turns it off)
  int curLR=longruns(); if(curLR) fprintf(stderr,"start has %d fill run(s) longer than %d letters\n",curLR,LONGMAX);
  if(getenv("FLIP")){ fl_lr0=curLR; g_TBS=TBS; g_XBW=XBW; wall_end_g=wall_end; fl_solsec=solsec; flipmode(atoi(getenv("FLIP"))); printf("CLEANCHECK solved %ld unsat %ld timeout %ld\n",n_solved,n_unsat,n_tout); dumpbest(); return 0; }
  for(long it=0;it<iters;it++){ itdone=it;
   if(wall_end>0 && (it&63)==0 && now_s()>wall_end) break;
   double T=T0*(1-(double)it/iters)+0.02;
-  int i=rand()%nf; int r=fr[i][0],c=fr[i][1];
+  int i=nfc?frc[rand()%nfc]:rand()%nf; int r=fr[i][0],c=fr[i][1];
   int mr[3],mc[3],nm=0; mr[nm]=r;mc[nm]=c;nm++;
-  int extra=rand()%3; for(int e=0;e<extra;e++){ int rr=r+rand()%5-2, cc=c+rand()%5-2; if(rr<0||cc<0||rr>=N||cc>=N) continue; if(fixedc[rr][cc]||capm[rr][cc]) continue; int dup=0; for(int q=0;q<nm;q++) if(mr[q]==rr&&mc[q]==cc) dup=1; if(!dup){mr[nm]=rr;mc[nm]=cc;nm++;} }
+  int extra=rand()%3; for(int e=0;e<extra;e++){ int rr=r+rand()%5-2, cc=c+rand()%5-2; if(rr<0||cc<0||rr>=N||cc>=N) continue; if(fixedc[rr][cc]||capm[rr][cc]) continue; if(nfc&&!IN_CORE(rr,cc)) continue; int dup=0; for(int q=0;q<nm;q++) if(mr[q]==rr&&mc[q]==cc) dup=1; if(!dup){mr[nm]=rr;mc[nm]=cc;nm++;} }
   for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1;
   int nbl=0; for(int k=0;k<nf;k++) nbl+=blk[fr[k][0]][fr[k][1]];
   int nlr=0; if(nbl>TBF||structural()||!connected()||(nlr=longruns())>curLR){ for(int q=0;q<nm;q++) blk[mr[q]][mc[q]]^=1; rejected++; continue; }

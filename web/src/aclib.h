@@ -94,7 +94,7 @@ static inline int forced_weak(int s){ if(sl[s].kind||sdrop[s]||!cnt[s]) return 0
 // Data from the user's runs: patterns whose longest fill slot is 16+ letters almost never get close to a fill.
 int LONGMAX=0;
 int is_long(int s){ if(!LONGMAX||sl[s].L<=LONGMAX) return 0; for(int i=0;i<sl[s].L;i++) if(grid[sl[s].cr[i]][sl[s].cc[i]]=='.') return 1; return 0; }
-int long_excess(){ if(!LONGMAX) return 0; int n=0; for(int s=0;s<ns;s++) n+=cnt[s]>0&&is_long(s); return n; }   // a slot already wiped out counts once
+int long_excess(){ if(!LONGMAX) return 0; int n=0; for(int s=0;s<ns;s++) n+=cnt[s]>0&&!sdrop[s]&&is_long(s); return n; }   // a slot already wiped out counts once
 int budget_excess(){ if(!WEAKMAX) return 0; int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); return fw>WEAKMAX? fw-WEAKMAX : 0; }
 // after propagation: more forced-weak slots than the budget fails; exactly the budget leaves only strong words elsewhere
 int budget_step(){ int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); if(fw>WEAKMAX) return -1; if(fw<WEAKMAX) return 0;
@@ -224,6 +224,12 @@ static int sm_apply(void){ const char*fn=getenv("SLOTMIN"); if(!fn) return 1; FI
    int nb=sl[s].nb; if(n<0) n=0; for(int k=0;k<nb;k++){ int lo=k*64; if(lo>=n) dom[s][k]=0; else if(n-lo<64) dom[s][k]&=(1ULL<<(n-lo))-1; }
    cnt[s]=popc(dom[s],nb); BUMP(s); if(!cnt[s]) ok=0; }
  fclose(f); return ok; }
+// core mode (env CORE="r0,c0,r1,c1", idea 3 full build, 2026-12-23): only slots with a square inside the window count; squares outside
+// are wild (never branched on) and slots without a window square are dropped (unlinked, never fail), so a search or fill check sees
+// just the core and its edge-crossing slots at full length (the black squares outside stay as given). Without CORE nothing changes.
+static int core_st=-1, core_r0, core_c0, core_r1, core_c1;
+static int core_on(void){ if(core_st<0){ const char*e=getenv("CORE"); core_st=e&&sscanf(e,"%d,%d,%d,%d",&core_r0,&core_c0,&core_r1,&core_c1)==4; } return core_st; }
+#define IN_CORE(r,c) ((r)>=core_r0&&(r)<=core_r1&&(c)>=core_c0&&(c)<=core_c1)
 // build slots + domains from grid[][]; returns 0 if some slot has no words initially
 int setup_grid(){
  if(!ta_loaded) ta_load();
@@ -233,10 +239,13 @@ int setup_grid(){
  for(int d=0;d<2;d++)for(int a=0;a<N;a++){int bb=0; while(bb<N){int r=d?bb:a,c=d?a:bb; if(grid[r][c]=='#'){bb++;continue;} int s0=bb; while(bb<N&&grid[d?bb:a][d?a:bb]!='#') bb++; int L=bb-s0; if(L<2) continue;
    Slot*S=&sl[ns]; S->kind=0; S->nb=nbk[L]; S->nwd=lwn[L]; S->bt=bits[L]; S->r=d?s0:a; S->c=d?a:s0; S->d=d; S->L=L; for(int i=0;i<L;i++){S->cr[i]=S->r+d*i; S->cc[i]=S->c+(1-d)*i; slotAt[S->cr[i]][S->cc[i]][d]=ns; posAt[S->cr[i]][S->cc[i]][d]=i;} ns++; }}
  for(int s=0;s<ns;s++) for(int i=0;i<sl[s].L;i++){ int o=slotAt[sl[s].cr[i]][sl[s].cc[i]][1-sl[s].d]; sl[s].xs[i]=o; sl[s].xp[i]=o>=0?posAt[sl[s].cr[i]][sl[s].cc[i]][1-sl[s].d]:0; }
+ if(core_on()){ for(int r=0;r<N;r++)for(int c=0;c<N;c++) wild[r][c]=!IN_CORE(r,c);
+   for(int s=0;s<ns;s++){ int in=0; for(int i=0;i<sl[s].L;i++) if(IN_CORE(sl[s].cr[i],sl[s].cc[i])) in=1; if(in) continue;
+     sdrop[s]=1; for(int i=0;i<sl[s].L;i++){ int r=sl[s].cr[i],c=sl[s].cc[i]; slotAt[r][c][sl[s].d]=-1; int t=sl[s].xs[i]; if(t>=0) sl[t].xs[sl[s].xp[i]]=-1; sl[s].xs[i]=-1; } } }
  if(!dom_alloc){ for(int s=0;s<MAXS;s++) dom[s]=malloc(8*4096); stamp=calloc(MAXS,sizeof(int)); captr=1024; trail=malloc(sizeof(Tr)*captr); dom_alloc=1; }
  memset(stamp,0,sizeof(int)*MAXS); ntr=0; level=1;
  int ok=1;
- for(int s=0;s<ns;s++) if(!init_dom(s)) ok=0;
+ for(int s=0;s<ns;s++) if(!init_dom(s)&&!sdrop[s]) ok=0;
  if(ta_ns&&!ta_apply()) ok=0;
  if(!sm_apply()) ok=0;
  return ok; }
