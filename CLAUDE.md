@@ -966,6 +966,9 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - 74%/50+ (L1434, TB 114): cores solve every time (21/21) but **0 fills vs plain 35 fills in 36 runs** (fixing core letters hurts; 13 of
      21 core runs also ended without a valid extension). Plain patac6 now fills #1434 in 35 of 36 30-s runs (entry 50 with the old engine:
      0/10 fresh, 2/8 restarts): the SAC speedup (entry 77) at work.
+   - **Code removed (2026-12-23, user decision):** CORE mode taken out of aclib.h / patac6.c (and src/ac/aclib_web.h), `web/src/corefill.c`
+     (entry 53) and `bench/core/` deleted; all recoverable from commit c378943. The app never used it; the rebuilt wasm is byte-identical
+     to the hosted one, so the hosted app was not updated.
 
 ## Where to pick up (suggested next steps)
 
