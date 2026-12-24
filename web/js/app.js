@@ -202,7 +202,7 @@ async function saveSession(reason) {
   if (!engine || !session.id) return;
   // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
   const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta,
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading,
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -220,7 +220,7 @@ async function loadSession(rec) {
     if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
     groupInfo(); autoLabels(); saveSettings();
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; shading = rec.shading || {}; shadeSig = ''; render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
@@ -272,7 +272,7 @@ $('importsess').addEventListener('click', async () => {
 });
 function resetView() {
   selected = null; for (const s of STAGES) stationState(s, '', false);
-  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
+  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; shading = {}; shadeSig = ''; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
   $('status').textContent = 'Ready'; ui();
 }
 
@@ -449,7 +449,7 @@ function newEngine(c, id, name) {
     minScore: c.minScore, dictFor: s => wordsFor(s).bytes, wordScore: WORDS, fillCheckSecs: 60,
     onSolved: () => alertUser('Crossword filled!', 'A complete fill was found.'),
     onFallback: fb => alertUser('Fallback fill found', `A fill with words scored ${fb.score}+ (${fb.weak.length} weak entries).`) });
-  clues = {}; pzMeta = { title: '', author: '' };
+  clues = {}; pzMeta = { title: '', author: '' }; shading = {}; shadeSig = '';
   sessKey = keyOf(c); selected = null; sessSettings = getSettings();
   if (id) { session = { id, name }; $('sessname').value = name; }
   return engine;
@@ -877,7 +877,7 @@ $('editrun').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- finished puzzle: clues and exports
-let clues = {}, pzMeta = { title: '', author: '' };
+let clues = {}, pzMeta = { title: '', author: '' }, shading = {}, shadeSig = '';   // shading: { 'L<id>' or 'fb': { 'r,c': [texture, colour] } }
 // the complete fill the puzzle section uses: the fill shown in the grid (a picked fill row, or a filled layout's best-ranked fill),
 // else the best-ranked fill overall; null if nothing has filled
 function puzzleFill() {
@@ -907,6 +907,7 @@ function renderPuzzle() {
   const which = F.kind === 'fill' && F.L ? `Layout #${F.L.id}${nf > 1 ? `, fill ${k + 1} of ${nf}` : ''} (select another fill under Best layouts to use it here). ` : '';
   $('puzzleinfo').textContent = F.kind === 'fill' ? `${which}Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
     : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
+  renderShade(F);
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
   const row = e => `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><input type="text" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}"></div>`;
   $('clues-a').innerHTML = across.map(row).join(''); $('clues-d').innerHTML = down.map(row).join('');
@@ -924,9 +925,89 @@ const meta = () => ({ title: pzMeta.title || session.name || 'Crossword', author
 const clueOf = e => clues[clueKey(e)] || '';
 const fileBase = () => (meta().title || 'crossword').replace(/[^A-Za-z0-9 _.-]+/g, '').trim().replace(/\s+/g, ' ') || 'crossword';
 $('ex-puz').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + '.puz', buildPuz(F.g, meta(), clueOf), 'application/x-crossword'); });
-$('ex-ipuz').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + '.ipuz', new TextEncoder().encode(JSON.stringify(buildIpuz(F.g, meta(), clueOf), null, 1)), 'application/json'); });
-$('ex-print').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' puzzle.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, false)), 'text/html'); });
-$('ex-key').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' answers.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, true)), 'text/html'); });
+$('ex-ipuz').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + '.ipuz', new TextEncoder().encode(JSON.stringify(buildIpuz(F.g, meta(), clueOf, curShade(F)), null, 1)), 'application/json'); });
+$('ex-print').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' puzzle.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, false, curShade(F))), 'text/html'); });
+$('ex-key').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' answers.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, true, curShade(F))), 'text/html'); });
+// ---------------------------------------------------------------- finished puzzle: shading squares with textures
+const SHADE_COLOURS = [['Blue', '#2f6fb3'], ['Green', '#2e8b57'], ['Red', '#c0392b'], ['Orange', '#d4840a'], ['Purple', '#7b4fa0'], ['Grey', '#666666']];
+const TEX_NAME = { stripes: 'stripes', hexes: 'hexes', squiggles: 'squiggles', solid: 'solid' };
+let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1;
+const shadeKey = F => F.L ? 'L' + F.L.id : 'fb';
+function curShade(F) { return (F && shading[shadeKey(F)]) || {}; }
+const shadeTex = () => (document.querySelector('input[name=shtex]:checked') || {}).value || 'stripes';
+const shadeCol = () => { const r = document.querySelector('input[name=shcol]:checked'); return r ? (r.value === 'custom' ? $('shade-custom').value : r.value) : SHADE_COLOURS[0][1]; };
+const colourName = hex => { const k = SHADE_COLOURS.find(x => x[1].toLowerCase() === String(hex).toLowerCase()); return k ? k[0].toLowerCase() : `colour ${hex}`; };
+(function buildShadeBar() {
+  $('shade-col').innerHTML = SHADE_COLOURS.map(([n, h], i) => `<label><input type="radio" name="shcol" value="${h}"${i ? '' : ' checked'}><i class="sw" style="background:${h}"></i>${n}</label>`).join('')
+    + `<label><input type="radio" name="shcol" value="custom">Custom</label><input type="color" id="shade-custom" value="#1e7f8c" aria-label="Custom colour">`;
+  const swatches = () => { const c = shadeCol(); for (const i of document.querySelectorAll('#shade-tex .sw[data-t]')) i.setAttribute('style', textureCSS(i.dataset.t, c) + (i.dataset.t === 'solid' ? '' : 'background-size:auto;')); };
+  $('shade-col').addEventListener('change', swatches);
+  $('shade-custom').addEventListener('input', () => { document.querySelector('input[name=shcol][value=custom]').checked = true; swatches(); });
+  swatches();
+})();
+function shadeCellText(F, r, c) {
+  const where = `Row ${r + 1}, column ${c + 1}`;
+  if (!F.g[r][c]) return `${where}: black square.`;
+  const sh = curShade(F)[r + ',' + c];
+  return `${where}, ${F.g[r][c]}: ${sh ? `${TEX_NAME[sh[0]]} in ${colourName(sh[1])}` : 'no shading'}.`;
+}
+function renderShade(F, force) {
+  const el = $('shadegrid'); shadeF = F;
+  const sh = curShade(F), N = F.g.length;
+  const sig = shadeKey(F) + '|' + F.g.map(r => r.map(x => x || '#').join('')).join('') + '|' + JSON.stringify(sh) + '|' + shadeCur + '|' + (document.activeElement === el);
+  if (!force && sig === shadeSig) return; shadeSig = sig;
+  const { nums } = numberGrid(F.g); el.style.gridTemplateColumns = `repeat(${N},minmax(0,1fr))`;
+  let h = '';
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const cur = document.activeElement === el && shadeCur[0] === r && shadeCur[1] === c ? ' cur' : '';
+    if (!F.g[r][c]) { h += `<div class="b${cur}" data-k="${r * N + c}"></div>`; continue; }
+    const s = sh[r + ',' + c];
+    h += `<div data-k="${r * N + c}"${cur ? ' class="cur"' : ''}${s ? ` style='${textureCSS(s[0], s[1])}'` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${F.g[r][c]}</div>`;
+  }
+  el.innerHTML = h;
+  const n = Object.keys(sh).length;
+  el.setAttribute('aria-label', `Shading grid, ${N} by ${N}, ${n} square${n === 1 ? '' : 's'} shaded`);
+}
+function paintCell(k, erase) {
+  const F = shadeF; if (!F) return false; const N = F.g.length, r = Math.floor(k / N), c = k % N;
+  if (!F.g[r] || !F.g[r][c]) return false;
+  const key = shadeKey(F), t = erase ? 'clear' : shadeTex(), m = shading[key] || (shading[key] = {}), id = r + ',' + c;
+  if (t === 'clear') { if (!m[id]) return false; delete m[id]; }
+  else { const v = [t, shadeCol()]; if (m[id] && m[id][0] === v[0] && m[id][1] === v[1]) return false; m[id] = v; }
+  if (!Object.keys(m).length) delete shading[key];
+  return true;
+}
+let shadeSave = null;
+const shadeChanged = () => { renderShade(shadeF, true); clearTimeout(shadeSave); shadeSave = setTimeout(() => saveSession(), 1500); };
+const cellUnder = e => { const d = document.elementFromPoint(e.clientX, e.clientY); const x = d && d.closest('#shadegrid [data-k]'); return x ? +x.dataset.k : -1; };
+$('shadegrid').addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !shadeF) return; e.preventDefault(); $('shadegrid').focus();
+  $('shadegrid').setPointerCapture(e.pointerId); painting = true; paintLast = -1;
+  const k = cellUnder(e); if (k < 0) return; const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; paintLast = k;
+  if (paintCell(k)) shadeChanged(); else renderShade(shadeF, true);
+  $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
+});
+$('shadegrid').addEventListener('pointermove', e => {
+  if (!painting) return; const k = cellUnder(e); if (k < 0 || k === paintLast) return; paintLast = k;
+  const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; if (paintCell(k)) shadeChanged();
+});
+const endPaint = () => { if (painting) { painting = false; if (shadeF) $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur); } };
+$('shadegrid').addEventListener('pointerup', endPaint); $('shadegrid').addEventListener('pointercancel', endPaint);
+$('shadegrid').addEventListener('keydown', e => {
+  if (!shadeF) return; const N = shadeF.g.length, mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+  if (mv) { e.preventDefault(); shadeCur = [Math.max(0, Math.min(N - 1, shadeCur[0] + mv[0])), Math.max(0, Math.min(N - 1, shadeCur[1] + mv[1]))]; renderShade(shadeF); }
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (paintCell(shadeCur[0] * N + shadeCur[1])) shadeChanged(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (paintCell(shadeCur[0] * N + shadeCur[1], true)) shadeChanged(); }
+  else return;
+  $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
+});
+$('shadegrid').addEventListener('focus', () => { if (shadeF) { renderShade(shadeF); $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur); } });
+$('shadegrid').addEventListener('blur', () => { if (shadeF) renderShade(shadeF); });
+$('shade-clear').addEventListener('click', () => {
+  if (!shadeF) return; const key = shadeKey(shadeF), n = Object.keys(shading[key] || {}).length; if (!n) return;
+  if (!confirm(`Clear the shading of all ${n} squares?`)) return;
+  delete shading[key]; shadeChanged(); $('shadeinfo').textContent = 'All shading cleared.';
+});
 const missingClues = () => { const F = finishedGrid(); if (!F) return 0; const { across, down } = numberGrid(F.g); return [...across, ...down].filter(e => !clueOf(e).trim()).length; };
 async function saveBytes(name, bytes, type) {
   const m = missingClues(); if (m) log(`Note: ${m} entries have no clue yet; they are saved with empty clues.`);

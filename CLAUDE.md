@@ -1016,6 +1016,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    PEETE 50 → PEETA 55, ATTN 50 → ANTS 80; below 55: 24 → 17, worst-10 47.0 → 47.5. SWTENN 40 and EYO 40 cannot be raised with these black
    squares (rings up to 6 proven unsat in seconds; EYO is pinned by COOKY and GOTOTHEZOO). `examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt`.
 
+83. **ATTN back + square shading (2026-12-24, user request).** The 95-black #5305 fill: ATTN → ANTS reverted (user doesn't want LOIS):
+   ATTN / MET / LOIN again, 18 fill entries below 55, worst-10 47.5 (example file updated). Web app: "Shade squares" in the Finished puzzle
+   panel (`#shadegrid`, texture radios `shtex` stripes / hexes / squiggles / solid / eraser, colour radios `shcol` blue / green / red /
+   orange / purple / grey + custom colour input, "Clear all shading"; click or drag with pointer events, keyboard arrows + Space / Delete
+   with a live-region description). Stored per layout as `shading['L<id>' | 'fb'] = {'r,c': [texture, colour]}`, saved in the session
+   record. `js/puzzle.js`: `textureSVG` / `textureCSS` (SVG tiles over white, lines at 0.7 opacity; solid = colour at 35% alpha);
+   `buildPrintable(…, shade)` draws them (print-color-adjust: exact); `buildIpuz(…, shade)` writes `style.color` for shaded cells; .puz
+   has no shading. Test `web/test/browser10.py` (export 14:55: click, drag, keyboard, erase, save + reload, printable 5 textured
+   squares, ipuz 5 styled cells, axe clean light + dark, no page errors).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

@@ -1,5 +1,5 @@
 # Layout #5305, 21x21, 95 black / 346 white (78.5%), every letter crossed, longest fill 10. SNORT (row 20) and LATEENT (last column, counted as 55) set by the user.
-# Weakest fill: SWTENN 40, EYO 40, OSHA 45, then 14 at 50; 17 fill entries below 55, worst-10 average 47.5 (entry 82).
+# ATTN / MET / LOIN kept (user rejected LOIS). Weakest fill: SWTENN 40, EYO 40, OSHA 45, then 15 at 50; 18 fill entries below 55, worst-10 average 47.5 (entry 82).
 B A S E D . O W L . O I L . . E N L A C E
 A P P L E . S H O W B O A T . M E A T A X
 S H E L F . H O T H O U S E . T E S O R I
@@ -11,9 +11,9 @@ L I D S . S N I D E R . B O O K N O O K .
 A S A . P E E T A . E T A P E . T O T E M
 S S N . S T E A M . . U S E D . . D Y E S
 T O D A Y . . . . C A F E . . S W T E N N
-. M E N . A D S . A P T . G E M A R T . .
+. M E T . A D S . A P T . G E M A R T . .
 F E L T . D I M I T R I . O M E G A . . .
-L O I S . H O O K S I N . T B A . I N T L
+L O I N . H O O K S I N . T B A . I N T L
 O N O . H E D G E H O G . O R R . N O R A
 P E N C A S E . A I R . . T O O . . T A T
 . . . E L I . . S T I T C H I N G . A C E

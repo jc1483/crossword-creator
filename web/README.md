@@ -16,6 +16,11 @@ Open `index.html` directly (works from `file://`), or serve the folder (`python3
    temperature) plus exact local repair (`lnsrepair` around a failing slot). Stops when a grid fills; the fill is verified
    (all words in the list, every letter crossed, 3+ letters, fill target met).
 
+**Finished puzzle**: clues, title/author, exports (.puz, ipuz, printable puzzle, answer key) and **shading**: paint squares with a
+texture (stripes, hexes, squiggles or solid) in a colour, by mouse (click/drag) or keyboard (arrows, Space, Delete). Shading is saved
+per layout in the session (`shading`), drawn in the printable puzzle and answer key (SVG tiles, `textureCSS` in `js/puzzle.js`), kept
+as a cell colour in ipuz (no textures there) and left out of .puz (the format has none).
+
 Each stage has its own toggle and time budget. Sessions save in the browser (localStorage) and can be copied/pasted as JSON.
 
 ## Files

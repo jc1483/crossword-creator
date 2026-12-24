@@ -52,29 +52,48 @@ function buildPuz(grid, meta, clueOf) {
   return new Uint8Array([...head, ...body]);
 }
 
-function buildIpuz(grid, meta, clueOf) {
+function buildIpuz(grid, meta, clueOf, shade) {
   const { nums, across, down } = numberGrid(grid);
   return {
     version: 'http://ipuz.org/v2', kind: ['http://ipuz.org/crossword#1'],
     title: meta.title || '', author: meta.author || '', copyright: meta.copyright || '', notes: meta.notes || '',
     dimensions: { width: grid[0].length, height: grid.length },
-    puzzle: grid.map((row, r) => row.map((ch, c) => ch ? nums[r][c] : '#')),
+    puzzle: grid.map((row, r) => row.map((ch, c) => { if (!ch) return '#'; const sh = shadeAt(shade, r, c);   // ipuz has no textures: shaded squares keep their colour
+      return sh ? { cell: nums[r][c] || 0, style: { color: sh[1].replace('#', '').toUpperCase() } } : nums[r][c]; })),
     solution: grid.map(row => row.map(ch => ch || '#')),
     clues: { Across: across.map(e => [e.n, clueOf(e) || '']), Down: down.map(e => [e.n, clueOf(e) || '']) }
   };
 }
 
+// ---------------------------------------------------------------- square shading (textures)
+// shade: { "r,c": [texture, colour] }, texture one of stripes / hexes / squiggles / solid, colour "#rrggbb".
+// Textures are small repeating SVG tiles drawn in the colour over white; solid is a light tint so letters stay readable.
+const TEXTURES = ['stripes', 'hexes', 'squiggles', 'solid'];
+function textureSVG(t, color) {
+  const st = `stroke="${color}" stroke-opacity="0.7" fill="none" stroke-linecap="round"`;
+  if (t === 'stripes') return `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path d="M-2 2l4-4M0 8L8 0M6 10l4-4" ${st} stroke-width="1.6"/></svg>`;
+  if (t === 'hexes') return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="10.392"><path d="M0 5.196L3 0H9L12 5.196L9 10.392H3ZM12 5.196H18" ${st} stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+  if (t === 'squiggles') return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7"><path d="M0 3.5Q3 0.5 6 3.5T12 3.5" ${st} stroke-width="1.4"/></svg>`;
+  return '';
+}
+function textureCSS(t, color) {
+  if (!t || !color) return '';
+  if (t === 'solid') return `background:${color}59;`;
+  return `background:#fff url("data:image/svg+xml,${encodeURIComponent(textureSVG(t, color))}") repeat;`;
+}
+const shadeAt = (shade, r, c) => shade && shade[r + ',' + c];
+
 const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Printable page (puzzle with empty squares, or the answer key with letters)
-function buildPrintable(grid, meta, clueOf, key) {
+function buildPrintable(grid, meta, clueOf, key, shade) {
   const { nums, across, down } = numberGrid(grid), N = grid.length, W = grid[0].length;
   const cell = Math.min(36, Math.floor(680 / W));
   const cells = grid.map((row, r) => row.map((ch, c) => ch
-    ? `<td>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
+    ? `<td${shadeAt(shade, r, c) ? ` style='${textureCSS(...shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
   const list = (es, name) => `<div class="cl"><h2>${name}</h2><ol>${es.map(e => `<li value="${e.n}">${escH(clueOf(e) || '')}${key ? ` <b>${e.w}</b>` : ''}</li>`).join('')}</ol></div>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escH(meta.title || 'Crossword')}${key ? ' (answers)' : ''}</title>
 <style>body{font:14px/1.4 Georgia,serif;color:#000;margin:24px}h1{font-size:24px;margin:0}p.by{margin:2px 0 14px}
-table{border-collapse:collapse;margin-bottom:18px}td{width:${cell}px;height:${cell}px;border:1px solid #000;position:relative;padding:0;vertical-align:top}
+table{border-collapse:collapse;margin-bottom:18px}td{width:${cell}px;height:${cell}px;border:1px solid #000;position:relative;padding:0;vertical-align:top;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Math.round(cell * 0.28))}px Arial,sans-serif}.l{display:block;text-align:center;font:bold ${Math.round(cell * 0.55)}px Arial,sans-serif;line-height:${cell}px}
 .cls{columns:2;column-gap:28px}.cl h2{font-size:16px;margin:0 0 4px}.cl ol{margin:0 0 12px;padding-left:2.4em}.cl li{break-inside:avoid}
 @media print{body{margin:0}}</style></head><body>
@@ -83,4 +102,4 @@ td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Ma
 <div class="cls">${list(across, 'Across')}${list(down, 'Down')}</div></body></html>`;
 }
 
-if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum };
+if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS };
