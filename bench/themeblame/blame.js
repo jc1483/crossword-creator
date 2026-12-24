@@ -1,5 +1,5 @@
 // Which theme words sit in the failing slots of the best near misses, checked strictly at a target word score.
-// Usage: node blame.js OUT.json MINSCORE PERRUN EXPORT1.json [EXPORT2.json ...]
+// Usage: node blame.js OUT.json MINSCORE PERRUN EXPORT1.json [EXPORT2.json ...]   (env PROMO=file: extra words counted as MINSCORE+)
 // For each export: the PERRUN layouts with the lowest recorded best cost; their best black-square pattern is re-evaluated with
 // native pateval (WIPES=1) at MINSCORE+ (main + extra lists, no weaker-entry budget). Each failing slot is attributed to the theme
 // entries whose letters it contains. Writes one record per layout: {run, id, white, wipe, dead, ents:[{w, fam, r, c, d}], fails:[{r,c,d,L,pat,theme:[w...]}]}.
@@ -10,7 +10,7 @@ const MIN = +MINS, K = +PERRUN, TMP = '/tmp/tb';
 const main = E.parseWordlist(fs.readFileSync(WEB + '/wordlist30.txt', 'utf8'));
 const b64 = fs.readFileSync(WEB + '/js/wordlist_extra.js', 'utf8').match(/"([A-Za-z0-9+/=]{1000,})"/)[1];
 const W = new Map(E.parseWordlist(zlib.gunzipSync(Buffer.from(b64, 'base64')).toString())); for (const [w, s] of main) W.set(w, s);
-const base = [...W].filter(([w, s]) => s >= MIN).map(([w]) => w), baseSet = new Set(base), baseTxt = base.join('\n') + '\n';
+const base = [...W].filter(([w, s]) => s >= MIN).map(([w]) => w).concat(process.env.PROMO ? fs.readFileSync(process.env.PROMO, 'utf8').split('\n').filter(w => w && (W.get(w) || 0) < MIN) : []), baseSet = new Set(base), baseTxt = base.join('\n') + '\n';
 const EN = new Set(zlib.gunzipSync(Buffer.from(fs.readFileSync(WEB + '/js/english.js', 'utf8').match(/"([A-Za-z0-9+/=]+)"/)[1], 'base64')).toString().split('\n'));
 const famsOf = txt => txt.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
   const fl = l.match(/^[?+]*/)[0], ws = l.slice(fl.length).trim().split(/[\s,]+/).map(w => w.toLowerCase().replace(/[^a-z]/g, '')).filter(w => w.length >= 2);

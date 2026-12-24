@@ -923,6 +923,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Theme squares: 139–157 per layout (~146 = 33% of the grid, ~42% of the white squares at 78%); within a run they barely relate to
      failing slots (Spearman 0.01–0.27, narrow range). Conclusion: the limit is the total theme load, not particular words.
 
+75. **Under-rated words scored 50 (2026-12-23, user question).** `bench/promote/promo.py`: Crossword Nexus words at exactly 50 (82,045 of
+   3–15 letters) checked against Spread the Word(list) (≥55 = its top tier), Kugelman (≥60), Nediger (99), ENABLE and `wordfreq` (zipf).
+   Rule "two of the other lists rate it top tier, or one does and zipf ≥ 2.5": 10,550 words (3: 132, 4: 187, 5: 397, 6: 933, 7: 3,129,
+   8+: 5,772); samples look like ordinary good words (GOAT, AIRY, HUES, ABLY, IDLY, CANVAS, DOABLE, DUGOUT, FUNGI, SOFTLY, RAMEN) with
+   some partial phrases (ATEIT, EVERSO, DIDUP). Frequency alone mostly finds names/abbreviations (BMI, LLC, NAACP); STWL alone mostly
+   crosswordese (EWER, OOHS). `blame.js` got env `PROMO=file` (extra words counted as MIN+), but failing-slot counts are not monotone in
+   the word list (entry 39), so its numbers (1030 mean 12.9 → 16.7, 0843 32.0 → 28.5) do not measure the effect; a real run does.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
