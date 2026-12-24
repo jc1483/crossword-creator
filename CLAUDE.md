@@ -1008,6 +1008,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    20 s each: 12 unsat, 37 timeouts, no fill. Result: **346 white (78.5%)**, every letter crossed, longest fill 10, 3 weak (SWTENN, EYO, ESHA,
    all 40), 24 fill entries below 55, worst-10 average 47.0 (the 97-black fill: 18 and 47.9); `examples/user_21x21_78pct_L5305_FILLED_95black.txt`.
 
+82. **#5305 95-black fill: user edits + polish (2026-12-24, user request).** User: row 20 SKORS → SNORT; allow LATEENT (last column, rows
+   14–20) and count it as 55. `bench/polish_native/polish.py SOL THEME OUT SECS word:r:c:d…` (native version of engine.polishFill: forced
+   words fixed, broken runs repaired first (floor 55 → 50 → 40, rings 0–2), then refill rings around the weakest fill runs with acsolve +
+   `SLOTMIN` on a score-sorted dictionary; kept only if worst-10 rises, ties fewer < 50 / < 55; env LVLS, SECS0, SECS3; `mkscores.js` builds
+   scores: main + extra + promoted, ≥ 40, LATEENT 55). The broken down run (col 17, rows 17–20) became ANNA (80). Improvements: ESHA 40 → OSHA 45,
+   PEETE 50 → PEETA 55, ATTN 50 → ANTS 80; below 55: 24 → 17, worst-10 47.0 → 47.5. SWTENN 40 and EYO 40 cannot be raised with these black
+   squares (rings up to 6 proven unsat in seconds; EYO is pinned by COOKY and GOTOTHEZOO). `examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt`.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
