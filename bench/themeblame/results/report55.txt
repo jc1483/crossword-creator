@@ -1,0 +1,89 @@
+873 layouts (20261223-0843 82, 20261222-2313 53, 20261222-2228 300, 20261223-1030 293, 20261222-1714 145), checked at 55+; mean failing slots 17.4, dead squares 0.76
+
+15226 failing slots; 0 (0%) have no 55+ word fitting the theme letters alone (forced by theme letters + black squares).
+
+Families (appearances = layouts that use the family; share = layouts where it touches a failing slot; per letter: failing slots per theme letter vs the average):
+family         layouts fails/layout root/layout share vs avg/letter
+trainpuzzle        873         1.68        0.00  0.76          1.66
+stickerbook        873         1.60        0.00  0.76          1.61
+embroidery         873         1.59        0.00  0.75          1.61
+greenhouse         873         1.50        0.00  0.76          1.60
+booknook           873         1.48        0.00  0.75          1.72
+treadmill          873         1.48        0.00  0.73          1.52
+stitching          873         1.48        0.00  0.72          1.55
+dandelion          873         1.42        0.00  0.70          1.47
+hedgehog           873         1.38        0.00  0.72          1.60
+whittling          873         1.32        0.00  0.71          1.68
+telescope          873         1.31        0.00  0.69          1.40
+needlepunch        873         1.31        0.00  0.71          1.61
+adhesives          873         1.28        0.00  0.70          1.53
+headset            873         1.24        0.00  0.71          1.65
+steamers           873         1.14        0.00  0.67          1.68
+clothing           873         1.12        0.00  0.67          1.65
+tractor            873         1.08        0.00  0.64          1.43
+wafers             873         0.97        0.00  0.60          1.65
+diamondart         873         0.95        0.00  0.61          1.45
+bookshelf          873         0.90        0.00  0.57          1.67
+felt               873         0.66        0.00  0.51          1.53
+exit               873         0.62        0.00  0.50          1.45
+
+Theme words used in at least 20 layouts:
+word             family       layouts fails/layout root/layout vs avg/letter
+trainpuzzles     trainpuzzle       34         2.68        0.00          2.07
+needlepoint      embroidery        23         2.30        0.00          1.94
+needlework       embroidery        33         2.30        0.00          2.14
+trainpuzzle      trainpuzzle      123         2.13        0.00          1.80
+stickerbook      stickerbook       53         2.09        0.00          1.77
+greenhouse       greenhouse        96         2.03        0.00          1.88
+needlepunch      needlepunch      113         2.03        0.00          1.71
+hedgehogs        hedgehog          39         2.00        0.00          2.06
+embroidery       embroidery        32         1.88        0.00          1.74
+clothing         clothing          93         1.60        0.00          1.86
+woodtrain        trainpuzzle      712         1.56        0.00          1.61
+scenebook        stickerbook      792         1.56        0.00          1.61
+embroider        embroidery       765         1.51        0.00          1.56
+farscope         telescope         79         1.51        0.00          1.75
+booknook         booknook         791         1.50        0.00          1.73
+chocolate        dandelion        181         1.49        0.00          1.54
+plantshop        greenhouse       385         1.49        0.00          1.54
+steamers         steamers         253         1.49        0.00          1.72
+stitching        stitching        546         1.49        0.00          1.53
+treadmill        treadmill        861         1.47        0.00          1.52
+stitcher         stitching        191         1.43        0.00          1.66
+whittling        whittling         71         1.42        0.00          1.47
+woodnook         booknook          67         1.42        0.00          1.64
+stitchery        stitching        125         1.41        0.00          1.45
+clothes          clothing         102         1.39        0.00          1.84
+dandelion        dandelion        675         1.39        0.00          1.43
+adhesives        adhesives        156         1.38        0.00          1.42
+hothouse         greenhouse       375         1.36        0.00          1.58
+spyglass         telescope        165         1.36        0.00          1.57
+hedgehog         hedgehog         834         1.36        0.00          1.57
+farsight         telescope         51         1.33        0.00          1.55
+scenebooks       stickerbook       22         1.32        0.00          1.22
+whittle          whittling        709         1.30        0.00          1.72
+cookies          wafers            27         1.30        0.00          1.72
+tractors         tractor           21         1.29        0.00          1.49
+gemarts          diamondart        22         1.27        0.00          1.69
+whittles         whittling         82         1.27        0.00          1.47
+stickies         adhesives        308         1.26        0.00          1.46
+telescope        telescope        569         1.25        0.00          1.29
+headset          headset          871         1.24        0.00          1.64
+sticker          adhesives        380         1.23        0.00          1.64
+tufting          needlepunch      757         1.20        0.00          1.59
+steamy           steamers         348         1.17        0.00          1.81
+attire           clothing          45         1.11        0.00          1.72
+tractor          tractor          852         1.08        0.00          1.43
+wafers           wafers           347         1.00        0.00          1.55
+halara           clothing         620         0.99        0.00          1.54
+gemart           diamondart       847         0.94        0.00          1.45
+wafer            wafers           497         0.93        0.00          1.72
+shelf            bookshelf        869         0.90        0.00          1.67
+steam            steamers         251         0.77        0.00          1.43
+felt             felt             873         0.66        0.00          1.53
+exit             exit             864         0.63        0.00          1.45
+
+Theme letters: share of each letter's squares that lie in a failing slot, relative to all theme letters (1.00 = average; letters with 200+ squares):
+U 1.12  R 1.11  L 1.10  M 1.10  N 1.10  C 1.08  Z 1.06  B 1.06  W 1.05  D 1.03  G 1.02  Y 1.02  H 1.01  O 1.00  I 0.98  F 0.97  S 0.97  K 0.95  P 0.95  E 0.93  T 0.93  A 0.92  X 0.87
+
+Most common failing slot shapes with no 55+ word (count, words at 50+, theme words involved):

@@ -909,6 +909,20 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    old sessions/exports: `bpMode`/`abRuns` fields and the `bp` name in `expSummary`. patac6 still has the `BPW`/`BPREF` env (default 0, unused).
    Planning doc: idea 1 Dropped. Tests: `TAMODE=ab STAGE=2 fillcheck.js` (fills, experiment log), browser9 (axe clean).
 
+74. **Which theme words block 78%/55+? (2026-12-23, user chose the analysis.)** `bench/themeblame/blame.js OUT MIN K EXPORTS…` re-evaluates
+   the best pattern of the K lowest-cost layouts of each export with native pateval (WIPES=1) strictly at MIN+ (main + extra lists, no weak
+   budget) and attributes each failing slot to the theme entries whose letters it contains; `report.js` summarises (`results/report55.txt`).
+   873 layouts from the five 55+ runs (0843, 2313, 2228 at 80%; 1030 at 78%; 1714 at 74%), 15,226 failing slots (mean 17.4 per layout;
+   best strict counts: 1030 min 6, 2228 min 2, 0843 min 14).
+   - **No single blocker:** 0 failing slots lack a 55+ word for their theme letters alone (failures come from crossings interacting);
+     every family touches a failing slot in 50–76% of layouts; per theme letter the families differ only ~1.3× (1.40–1.72), letters
+     0.87 (X) to 1.12 (U). Longest entries touch most (TRAINPUZZLE(S), NEEDLEWORK/NEEDLEPOINT, GREENHOUSE, NEEDLEPUNCH, STICKERBOOK ~2+
+     per layout vs EXIT, FELT ~0.6); per letter the worst are NEEDLEWORK 2.14, TRAINPUZZLES 2.07, HEDGEHOGS 2.06, NEEDLEPOINT 1.94,
+     GREENHOUSE 1.88 and the best TELESCOPE 1.29, DANDELION 1.43, TRACTOR 1.43, ADHESIVES 1.42 (relative; multi-counted).
+   - The generator already picks the short alternates (WOODTRAIN 712 of 873, SCENEBOOK 792, EMBROIDER 765, TUFTING 757, WHITTLE 709).
+   - Theme squares: 139–157 per layout (~146 = 33% of the grid, ~42% of the white squares at 78%); within a run they barely relate to
+     failing slots (Spearman 0.01–0.27, narrow range). Conclusion: the limit is the total theme load, not particular words.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
