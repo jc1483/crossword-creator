@@ -19,7 +19,6 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   const pat = fs.readFileSync('/home/claude/u2/pat_1434.txt', 'utf8');
   const L = await eng.importLayout(g, pat);
   console.log('best', L.best && L.best.dead, L.best && L.best.wipe, 'fill', L.best && L.best.fill);
-  if (process.env.BPMODE) eng.bpMode = process.env.BPMODE;   // estimated fill count: off | on | ab
   if (process.env.TAMODE) eng.taMode = process.env.TAMODE;   // theme alternates in the fill: off | on | ab
   if (process.env.STAGE) await eng.fillStage({ minutes: +(process.env.STAGE), topK: 1, restartSecs: 60 });
   // wait for pending fill checks / fallbacks

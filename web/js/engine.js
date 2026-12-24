@@ -463,7 +463,6 @@ class Engine {
   // Each run is one trial in engine.trials; expSummary() gives paired, always-valid results.
   expFactors(L) {   // settings varied inside a search block
     const f = [];
-    if (this.bpMode === 'ab') f.push('bp');
     if (this.taMode === 'ab' && this.themeAlt(L)) f.push('ta');
     return f;
   }
@@ -486,9 +485,8 @@ class Engine {
     const files = Object.assign(this.layoutFiles(L), { 's.txt': start });
     if (this.slack) extraEnv = Object.assign({ TBSOFT: this.TB }, extraEnv);
     const arms = (meta && meta.arms) || {}, live = this.inFill && extraEnv.FLIP === undefined;
-    // steering by the estimated fill count (flip mode excluded: it has its own score)
-    const bp = arms.bp !== undefined ? arms.bp : (live && this.bpMode === 'on' ? 1 : 0);
-    if (bp) extraEnv = Object.assign({ BPW: 1, BPREF: this.bpRef }, extraEnv);
+    // (steering by the estimated fill count, idea 1, was removed 2026-12-23: no effect in four user A/B runs; old trials keep their bp field)
+    const bp = 0;
     // theme alternates in the fill (idea 4)
     let ta = null, dx = this.dictExtra(L);
     const taOn = arms.ta !== undefined ? arms.ta : (live && this.taMode === 'on' ? 1 : 0);
@@ -754,7 +752,7 @@ class Engine {
     const st = this.kindStats || {}, ks = Object.keys(st); if (!ks.length) return;
     this.log('Black-square search, deeper work by method: ' + ks.sort((a, b) => st[b].n - st[a].n).map(k => `${k} ${st[k].wins} of ${st[k].n} jobs succeeded (${Math.round(st[k].secs / Math.max(1, st[k].n))} s each)`).join('; ') + '.');
   }
-  abTesting() { return this.bpMode === 'ab' || this.taMode === 'ab'; }
+  abTesting() { return this.taMode === 'ab'; }
 
   // --- black-square flipping around the failing slots: steepest descent over single, paired and swapped flips (patac6 FLIP mode)
   async flipRepair(L, secs = 60) {
@@ -1259,8 +1257,6 @@ class Engine {
   async fillStage(opts) {
     this.slack = Math.max(0, this.fillExtra || 0);
     if (this.slack) this.log(`Black-square search: up to ${this.slack} extra black square${this.slack === 1 ? '' : 's'} allowed (at least ${this.mw} white instead of ${this.minWhite}); patterns within the target are preferred.`);
-    if (this.bpMode !== 'off') this.log(this.bpMode === 'on' ? `Black-square search: steering by the estimated fill count.`
-      : `Black-square search: A/B test of steering by the estimated fill count (paired runs from the same start and seed); the search keeps going after a fill to collect more trials.`);
     if (this.taMode !== 'off') this.log(this.taMode === 'on' ? `Black-square search: theme entries may change to a same-length word from their family during the fill.`
       : `Black-square search: A/B test of theme alternates in the fill (paired runs from the same start and seed); the search keeps going after a fill to collect more trials.`);
     this.inFill = true;

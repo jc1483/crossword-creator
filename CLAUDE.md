@@ -903,6 +903,12 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      STITCHER…, so later fills failed verification and form words counted as fill). Now forms are expanded like the app. The app was not
      affected. 16:15 rerun with forms (60 s each): 7 of 14 improved, same sizes as entry 71 (#169 46.0 → 48.0).
 
+73. **Estimated fill count removed (2026-12-23, user decision).** Steering by it showed no effect in four user A/B runs (13:21 5 vs 5 fills,
+   14:55 1 vs 1, 16:15 4 vs 1 with cost 1 vs 3, 18:35 0 vs 1). The "Estimated fill count" setting (`fill-bp`, `#bphelp`) is gone from the page,
+   FIELDS and the summary; `anneal1` never sets BPW; `expFactors` no longer adds `bp`; `abTesting()` = theme alternates A/B only. Kept for
+   old sessions/exports: `bpMode`/`abRuns` fields and the `bp` name in `expSummary`. patac6 still has the `BPW`/`BPREF` env (default 0, unused).
+   Planning doc: idea 1 Dropped. Tests: `TAMODE=ab STAGE=2 fillcheck.js` (fills, experiment log), browser9 (axe clean).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

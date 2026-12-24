@@ -27,7 +27,7 @@ const DEFAULT_GROUPS = `+telescope telescopic spyglass farscope farsight
 
 // ---------------------------------------------------------------- settings
 const FIELDS = ['size', 'fill', 'minscore', 'workers', 'st-layout', 'min-layout', 'layout-run', 'stop-layout', 'stopw-layout',
-  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'fill-xb', 'fill-bp', 'fill-ta', 'st-repair', 'st-flip',
+  'st-elite', 'min-elite', 'elite-k', 'stop-elite', 'stopw-elite', 'st-full', 'st-fill', 'min-fill', 'fill-run', 'fill-k', 'fill-xb', 'fill-ta', 'st-repair', 'st-flip',
   'st-swap', 'st-relocate', 'st-polish', 'al-notify', 'al-sound', 'weakmax', 'weakfloor', 'longmax', 'xwextra'];
 const val = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.value; };
 const setVal = (id, v) => { const e = $(id); if (!e || v === undefined) return; if (e.type === 'checkbox') e.checked = !!v; else { e.value = v; if (e.tagName === 'SELECT' && e.selectedIndex < 0) e.selectedIndex = 0; } };
@@ -471,7 +471,6 @@ async function run() {
   engine.weakMax = wk.max; engine.weakFloor = wk.floor;
   engine.longMax = Math.max(0, Math.min(c.N, Math.round(+val('longmax') || 0)));
   engine.fillExtra = Math.max(0, Math.min(10, Math.round(+val('fill-xb') || 0)));
-  engine.bpMode = ['off', 'on', 'ab'].includes(val('fill-bp')) ? val('fill-bp') : 'off';
   engine.taMode = ['off', 'on', 'ab'].includes(val('fill-ta')) ? val('fill-ta') : 'off';
   engine.polishOn = !!val('st-polish'); userStopped = false;
   if (engine.longMax) log(`Longest fill word: ${engine.longMax} letters. Layouts that force a longer one are skipped, and longer fill slots count as failing.`);
@@ -1007,7 +1006,7 @@ function stationSummaries() {
   set('sum-elite', `${val('min-elite')} min · top ${val('elite-k')} families · ${stop('elite')}`);
   set('sum-full', `${+val('workers') || 1} layouts (one per worker)`);
   const rp = [val('st-repair') && 'window', val('st-flip') && 'flipping', val('st-swap') && 'swaps', val('st-relocate') && 'moves'].filter(Boolean).join(', ') || 'no repair';
-  set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${+val('fill-xb') ? `up to ${val('fill-xb')} extra black` : 'hard black limit'}${val('fill-bp') === 'on' ? ' · steering by estimate' : val('fill-bp') === 'ab' ? ' · estimate A/B test' : ''}${val('fill-ta') === 'on' ? ' · theme alternates' : val('fill-ta') === 'ab' ? ' · theme alternates A/B test' : ''} · ${rp}`);
+  set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${+val('fill-xb') ? `up to ${val('fill-xb')} extra black` : 'hard black limit'}${val('fill-ta') === 'on' ? ' · theme alternates' : val('fill-ta') === 'ab' ? ' · theme alternates A/B test' : ''} · ${rp}`);
 }
 document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
 stationSummaries();
