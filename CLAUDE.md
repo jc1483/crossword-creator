@@ -1046,6 +1046,17 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    with `preventScroll`. Test `web/test/browser12.py` (both orders keep both layers, eraser, printable tints + textures, ipuz colours, old
    format renders, axe clean); browser10 and browser11 still pass.
 
+86. **Shading colours meet contrast and stay distinguishable (2026-12-24, user request).** User asked for each preset colour to meet WCAG
+   with black text and "between each other colour". WCAG contrast is luminance only: with every colour ≥ 4.5:1 against black, at most 2
+   colours can be 3:1 apart, so the user chose (survey) to keep 6 and make them perceptually distinct instead. `bench/palette/` (`pal.py`:
+   WCAG contrast, CIEDE2000, Machado 2009 colour-blindness simulation; `search.py`: simulated annealing over OKLCH within named hue ranges,
+   chroma ≥ 0.11, plus the tint share; `check.py` → `check_output.txt`; `sample_sheet.png`). New presets: Blue #47bfff, Green #a1d58e,
+   Red #e3332d, Orange #f59901, Purple #8e5691, Grey #9d9d9d; solid tint share 0.72 (was 0.35). Black text: worst 4.61 (lines over another
+   tint), tints 6.8–14.5. Closest pair (CIEDE2000, solid and texture): normal vision 20.0, deuteranopia 15.1, protanopia 15.3, tritanopia
+   15.3 (old palette: Blue/Purple 1.8 under protanopia). `js/puzzle.js`: `TINT_A`, `LINE_A`, `tintHex` and `lineHex` lighten a custom
+   colour until black text keeps 4.5:1 (presets unchanged by this), `OLD_PRESETS` maps shading saved with the old presets to the new ones.
+   Test `web/test/palette.js` (reads SHADE_COLOURS from app.js); browser10/11/12 pass with the new values, axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

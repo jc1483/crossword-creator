@@ -969,7 +969,7 @@ $('pz-unpaste').addEventListener('click', async () => {
   pasted = null; shadeSig = ''; $('pz-pasteinfo').textContent = 'Back to the generator’s fill.'; render(); renderPuzzle(true); await saveSession('pasted grid removed');
 });
 // ---------------------------------------------------------------- finished puzzle: shading squares with textures
-const SHADE_COLOURS = [['Blue', '#2f6fb3'], ['Green', '#2e8b57'], ['Red', '#c0392b'], ['Orange', '#d4840a'], ['Purple', '#7b4fa0'], ['Grey', '#666666']];
+const SHADE_COLOURS = [['Blue', '#47bfff'], ['Green', '#a1d58e'], ['Red', '#e3332d'], ['Orange', '#f59901'], ['Purple', '#8e5691'], ['Grey', '#9d9d9d']];   // see js/puzzle.js OLD_PRESETS
 const TEX_NAME = { stripes: 'stripes', hexes: 'hexes', squiggles: 'squiggles', solid: 'solid' };
 let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1;
 const shadeKey = F => F.kind === 'pasted' ? 'P' : F.L ? 'L' + F.L.id : 'fb';

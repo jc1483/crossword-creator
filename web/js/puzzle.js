@@ -70,7 +70,7 @@ function buildIpuz(grid, meta, clueOf, shade) {
 // Textures are small repeating SVG tiles drawn in the colour over white; solid is a light tint so letters stay readable.
 const TEXTURES = ['stripes', 'hexes', 'squiggles', 'solid'];
 function textureSVG(t, color) {
-  const st = `stroke="${color}" stroke-opacity="0.7" fill="none" stroke-linecap="round"`;
+  const st = `stroke="${lineHex(color)}" stroke-opacity="${LINE_A}" fill="none" stroke-linecap="round"`;
   if (t === 'stripes') return `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path d="M-2 2l4-4M0 8L8 0M6 10l4-4" ${st} stroke-width="1.6"/></svg>`;
   if (t === 'hexes') return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="10.392"><path d="M0 5.196L3 0H9L12 5.196L9 10.392H3ZM12 5.196H18" ${st} stroke-width="1.2" stroke-linejoin="round"/></svg>`;
   if (t === 'squiggles') return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7"><path d="M0 3.5Q3 0.5 6 3.5T12 3.5" ${st} stroke-width="1.4"/></svg>`;
@@ -79,14 +79,33 @@ function textureSVG(t, color) {
 // A shaded square is { b: background colour, t: texture, c: texture colour } (either layer may be missing); the older one-layer
 // form [texture, colour] still loads. Colours are "#rrggbb"; the background is drawn as an opaque light tint (35% colour on white),
 // so it looks the same on screen and on paper, and the texture lines are drawn on top of it.
+// Preset colours (2026-12-24): chosen so black text keeps 4.5:1 or better on every form (solid tint, texture lines, lines over any preset
+// tint) and every pair stays clearly different (CIEDE2000 >= 15) for normal vision and deuteranopia, protanopia and tritanopia
+// (bench/palette). Shading saved with the earlier presets is mapped to the new ones.
+const OLD_PRESETS = { '#2f6fb3': '#47bfff', '#2e8b57': '#a1d58e', '#c0392b': '#e3332d', '#d4840a': '#f59901', '#7b4fa0': '#8e5691', '#666666': '#9d9d9d' };
+const presetFix = c => c && OLD_PRESETS[String(c).toLowerCase()] || c;
 function shadeNorm(v) {
   if (!v) return null;
-  if (Array.isArray(v)) return v[0] === 'solid' ? { b: v[1] } : { t: v[0], c: v[1] };
-  return (v.t || v.b) ? v : null;
+  if (Array.isArray(v)) v = v[0] === 'solid' ? { b: v[1] } : { t: v[0], c: v[1] };
+  if (!(v.t || v.b)) return null;
+  return Object.assign({}, v, v.b ? { b: presetFix(v.b) } : {}, v.c ? { c: presetFix(v.c) } : {});
 }
-function tintHex(hex, a = 0.35) {
-  const n = parseInt(String(hex).replace('#', ''), 16), m = x => Math.round(255 - (255 - x) * a);
-  return '#' + [m(n >> 16 & 255), m(n >> 8 & 255), m(n & 255)].map(x => x.toString(16).padStart(2, '0')).join('');
+const TINT_A = 0.72, LINE_A = 0.7;
+const hexRGB = h => { const n = parseInt(String(h).replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgbHex = a => '#' + a.map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+const relLum = a => { const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; return 0.2126 * f(a[0]) + 0.7152 * f(a[1]) + 0.0722 * f(a[2]); };
+const blackContrast = a => (relLum(a) + 0.05) / 0.05;
+// light tint of a colour (a = share of colour on white), lightened further if black text would fall below 4.5:1 (custom colours)
+function tintHex(hex, a = TINT_A) {
+  const c = hexRGB(hex);
+  for (let k = a; k >= 0; k -= 0.02) { const t = c.map(x => 255 - (255 - x) * k); if (blackContrast(t) >= 4.5) return rgbHex(t); }
+  return '#ffffff';
+}
+// texture line colour: drawn at LINE_A opacity; lightened if black text over the lines on white would fall below 4.5:1 (custom colours)
+function lineHex(hex) {
+  const c = hexRGB(hex);
+  for (let k = 0; k <= 1; k += 0.02) { const l = c.map(x => x + (255 - x) * k), seen = l.map(x => x * LINE_A + 255 * (1 - LINE_A)); if (blackContrast(seen) >= 4.5) return rgbHex(l); }
+  return '#ffffff';
 }
 function shadeCSS(v) {
   v = shadeNorm(v); if (!v) return '';
@@ -116,4 +135,4 @@ td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Ma
 <div class="cls">${list(across, 'Across')}${list(down, 'Down')}</div></body></html>`;
 }
 
-if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex };
+if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex, lineHex, OLD_PRESETS };

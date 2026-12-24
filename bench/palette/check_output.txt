@@ -1,0 +1,16 @@
+black text contrast (needs 4.5):
+  Blue    #47bfff solid tint #7bd1ff 12.41 | texture lines 12.55 | lines over each tint min  8.18
+  Green   #a1d58e solid tint #bbe1ae 14.49 | texture lines 14.67 | lines over each tint min 10.03
+  Red     #e3332d solid tint #eb6c68  6.88 | texture lines  7.07 | lines over each tint min  4.93
+  Orange  #f59901 solid tint #f8b648 11.78 | texture lines 11.95 | lines over each tint min  8.40
+  Purple  #8e5691 solid tint #ae85b0  6.78 | texture lines  7.07 | lines over each tint min  4.61
+  Grey    #9d9d9d solid tint #b8b8b8 10.59 | texture lines 10.82 | lines over each tint min  7.19
+closest pairs (CIEDE2000):
+  normal       solid   min  20.2 (Blue/Grey)  median  34.5
+  normal       texture min  20.0 (Blue/Grey)  median  34.1
+  deuteranopia solid   min  15.3 (Red/Orange)  median  20.1
+  deuteranopia texture min  15.1 (Purple/Grey)  median  19.6
+  protanopia   solid   min  15.5 (Green/Orange)  median  24.9
+  protanopia   texture min  15.3 (Green/Orange)  median  24.1
+  tritanopia   solid   min  15.3 (Blue/Green)  median  24.4
+  tritanopia   texture min  15.3 (Blue/Green)  median  24.3
