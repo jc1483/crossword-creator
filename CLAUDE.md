@@ -1087,6 +1087,24 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      SCENEBOOK and names/abbreviations have none). Test `web/test/browser14.py` (keyboard, mouse, Escape, fill/undo, preset name,
      top third in grid + printable, axe clean with the list open and in both themes); browser10–13 and palette.js pass.
 
+89. **More clue sources (2026-12-24, user request; user allowed kaikki.org and Hugging Face).**
+   - `bench/clues/gen_kk.py`: full English Wiktionary (kaikki.org wiktextract JSONL, 3.4 GB) → up to 4 per answer, including names,
+     abbreviations and phrases; form-of senses become crossword-style clues ("Initialism of X" → "X: Abbr.", "comparative of snide" →
+     "More snide", past/participle forms → the lemma's verb gloss inflected with Wiktionary's own form table, "dated spelling of cookie" →
+     "Cookie, old-style"); obsolete/archaic/rare/nonstandard/dialectal/misspelling senses and bare surname glosses skipped. 185,022 answers.
+     `merge.py` takes turns between WordNet (`gen.py`, now all answers 30+) and Wiktionary → `open.tsv`, 228,527 answers → `js/clues_wn.js`
+     (CC BY-SA 4.0, 7.9 MB). (`mhollingshead/open-dictionary` on GitHub, a Wiktionary subset, was the first try: 66% coverage.)
+   - `bench/clues/gen_pub.py`: Berkeley CrosswordQA `train.csv` (6.4 M published clue/answer pairs, NYT and others, licence unknown):
+     per answer the most repeated clues first (cryptics rarely repeat), then the shortest; variants merged by letters/digits/blanks, the
+     commonest punctuated spelling kept; final periods dropped except after abbreviations seen mid-clue; cross-references, enumerations and
+     clues containing the answer skipped. 263,790 answers → `js/clues_pub.js` (10.3 MB), **hosted app only** (`.gitignore`; user agreed to
+     keep published clues out of the public repo). App: both files load lazily; a box shows up to 4: published 1–2, dictionary 1–2, then
+     the rest, duplicates dropped; without clues_pub.js the info line says "dictionary suggestions only".
+   - Coverage of the 836 entries in the 6 filled example grids: WordNet 59%, dictionary (WordNet + Wiktionary) 86%, published 89%, either
+     94%; #5305 grid 130 of 140 (left: theme compounds and a few names). Some single published clues are cryptic-style (HOMESOIL) or for
+     another split of the letters (NORA "... ___ lender be"); help text asks to check them. Wikidata skipped (user: too big).
+   - browser14 passes (130 comboboxes, axe clean); without clues_pub.js 117 of 140, no errors.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

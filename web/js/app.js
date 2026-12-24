@@ -929,30 +929,44 @@ function renderPuzzle(force) {
 // Clue suggestions (Open English WordNet, js/clues_wn.js, loaded the first time the clue list is shown): up to 4 per answer.
 // Each clue box with suggestions is an ARIA 1.2 combobox: type your own clue, or open the list (Down arrow, Alt+Down or the ▾ button)
 // and pick one with the arrow keys and Enter, or a click.
-let CLUE_SUG = null, clueSugLoading = false, lastAutofill = null;
+let CLUE_SUG = null, clueSugLoading = false, lastAutofill = null;   // CLUE_SUG: true once the suggestion files are parsed
 function loadClueSuggestions() {
   if (CLUE_SUG || clueSugLoading) return; clueSugLoading = true;
-  const done = async () => {
-    try {
-      const text = await new Response(new Blob([b64bytes(window.CLUES_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-      CLUE_SUG = new Map();
-      for (const line of text.split('\n')) { if (!line) continue; const p = line.split('\t'); CLUE_SUG.set(p[0], p.slice(1)); }
-    } catch (err) { CLUE_SUG = new Map(); log('Could not load clue suggestions: ' + err.message); }
-    renderPuzzle(true);
+  const parse = async b64 => {
+    const m = new Map(), text = await new Response(new Blob([b64bytes(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    for (const line of text.split('\n')) { if (!line) continue; const i = line.indexOf('\t'); m.set(line.slice(0, i), line.slice(i + 1).split('\t')); }
+    return m;
   };
-  if (window.CLUES_GZ_B64) { done(); return; }
-  const sc = document.createElement('script'); sc.src = 'js/clues_wn.js';
-  sc.onload = done; sc.onerror = () => { CLUE_SUG = new Map(); clueSugLoading = false; log('Could not load clue suggestions (js/clues_wn.js).'); updateClueTools(null); };
-  document.head.appendChild(sc);
+  // published clues (js/clues_pub.js) only exist in the private copy of the app; the open file (WordNet + Wiktionary) always loads
+  const load = (src, v) => window[v] ? Promise.resolve(true) : new Promise(res => { const sc = document.createElement('script'); sc.src = src; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); });
+  Promise.all([load('js/clues_wn.js', 'CLUES_GZ_B64'), load('js/clues_pub.js', 'CLUES_PUB_GZ_B64')]).then(async ([okOpen]) => {
+    try {
+      CLUE_OPEN = window.CLUES_GZ_B64 ? await parse(window.CLUES_GZ_B64) : new Map();
+      CLUE_PUB = window.CLUES_PUB_GZ_B64 ? await parse(window.CLUES_PUB_GZ_B64) : new Map();
+      if (!okOpen) log('Could not load clue suggestions (js/clues_wn.js).');
+    } catch (err) { CLUE_OPEN = new Map(); CLUE_PUB = new Map(); log('Could not load clue suggestions: ' + err.message); }
+    CLUE_SUG = true; renderPuzzle(true);
+  });
 }
-const clueSuggestions = w => (CLUE_SUG && CLUE_SUG.get(w.toLowerCase())) || [];
+let CLUE_OPEN = new Map(), CLUE_PUB = new Map();
+// up to 4: two published clues first (real crossword style), then dictionary ones, taking turns; duplicates dropped
+const clueSuggestions = w => {
+  if (!CLUE_SUG) return [];
+  const k = w.toLowerCase(), p = CLUE_PUB.get(k) || [], o = CLUE_OPEN.get(k) || [], out = [], seen = new Set();
+  for (const c of [...p.slice(0, 2), ...o.slice(0, 2), ...p.slice(2), ...o.slice(2)]) {
+    const n = c.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+    if (!seen.has(n)) { seen.add(n); out.push(c); }
+    if (out.length === 4) break;
+  }
+  return out;
+};
 function updateClueTools(entries) {
   const st = $('pz-autoinfo'), b = $('pz-autoclue');
   if (!CLUE_SUG) { b.disabled = true; st.textContent = 'Loading clue suggestions…'; loadClueSuggestions(); return; }
   if (!entries) { const F = finishedGrid(); if (!F) return; const { across, down } = numberGrid(F.g); entries = across.concat(down); }
   const withS = entries.filter(e => clueSuggestions(e.w).length), empty = withS.filter(e => !(clues[clueKey(e)] || '').trim());
   b.disabled = !empty.length; $('pz-autoundo').hidden = !lastAutofill;
-  st.textContent = `${withS.length} of ${entries.length} answers have suggestions (mostly dictionary words; names, abbreviations and most phrases have none). ${empty.length ? `${empty.length} of them have an empty clue.` : 'All of those have a clue.'}`;
+  st.textContent = `${withS.length} of ${entries.length} answers have suggestions${CLUE_PUB.size ? '' : ' (dictionary suggestions only: this copy has no published clues)'}. ${empty.length ? `${empty.length} of them have an empty clue.` : 'All of those have a clue.'}`;
 }
 $('pz-autoclue').addEventListener('click', () => {
   const F = finishedGrid(); if (!F || !CLUE_SUG) return;

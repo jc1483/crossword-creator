@@ -2,3 +2,6 @@ wordlists/*.txt
 wordlists/collaborative-word-list/
 *.o
 bin/
+
+# published crossword clues (no clear licence): kept out of the public repo, hosted app only
+web/js/clues_pub.js
