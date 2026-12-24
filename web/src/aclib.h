@@ -250,7 +250,7 @@ long luby(int i){ int k=1; while(((1L<<k)-1)<i) k++; if(i==(1L<<k)-1) return 1L<
 int solve(double secs){ tlimit=secs; t0=clock(); long tot=0;
  { static int sac_on=-1, sac_max=20; static double sac_cap=0.5; if(sac_on<0){ const char*e=getenv("SAC"); sac_on=!e||atoi(e)!=0; e=getenv("SACSECS"); if(e) sac_cap=atof(e); e=getenv("SACMAX"); if(e) sac_max=atoi(e); }
    if(sac_on){ long pr; int rm; double cap=sac_cap<secs*0.5?sac_cap:secs*0.5; int r=sac_run(cap,sac_max,&pr,&rm); sac_last=r; if(r==0){ nodes=0; return 0; } } }
- int mark=ntr; int lv=level;
- for(int rs=0;;rs++){ long cap=LUBYU*luby(rs+1); nodecap=cap; nodes=0; backtracks=0; solved_flag=0; int r=search(); tot+=nodes; if(r==1){nodes=tot;return 1;} undo_to(mark); level=lv+1+rs;
+ int mark=ntr;
+ for(int rs=0;;rs++){ long cap=LUBYU*luby(rs+1); nodecap=cap; nodes=0; backtracks=0; solved_flag=0; int r=search(); tot+=nodes; if(r==1){nodes=tot;return 1;} undo_to(mark); level++;   // never reuse a level: save() skips a slot whose stamp equals the current level, and undo does not reset stamps
    if(((double)(clock()-t0))/CLOCKS_PER_SEC>tlimit){nodes=tot;return -1;} if(r==0 && nodes<cap){nodes=tot;return 0;} } }
 void print_solution(FILE*o){ for(int r=0;r<N;r++){ for(int c=0;c<N;c++){ char ch=grid[r][c]; if(ch=='#'){fputc('.',o);fputc(' ',o);continue;} int m=cellmask(r,c); fputc('A'+__builtin_ctz(m),o); fputc(' ',o);} fputc('\n',o);} }

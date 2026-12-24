@@ -982,6 +982,24 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      current: with promoted words #511's pattern passes propagation (0 failing; 3 failing strict without weak words), but 314 nearby clean
      grids were proven unfillable, 136 checks timed out; #532 stays at 1 (5 dead squares strict). No fills either way.
 
+80. **Overnight run (export 2026-12-24 08:51, `bench/fit_v3/user_run_20261224-0851.json`) + a solver soundness bug.** 21×21, **78%, 55+**,
+   weak budget 3 at 40+, longest fill 11, +3 extra blacks, extra lists, theme alternates On, 16 workers, 471 min (layout 120, refine 30,
+   black-square search 320); page loaded after SAC and the promoted words. 5,332 layouts (2,954 more rejected by the word-aware line check),
+   4,312 with a start. **First clean patterns at 78%/55+**: 16 layouts from 3 families (S0E-307437 ×8, S0E-307812 ×6, S5E-310145 ×2), the
+   first at 160 min (#5305, a theme-word swap), most from relocations; 297 clean states came from hot-slot repairs. All "proven unfillable"
+   (3,746 clean states). No fill. Methods: hot 108/331 improvements, flip 13/3,094, fresh 22/4,359, relocate 6/101, swap 3/22, anneal 0/75.
+   - **Bug (pre-existing since the Luby restarts):** `solve()` set `level=lv+1+rs` after each restart, reusing level numbers from the
+     previous restart's search. `save()` skips a slot whose `stamp` equals the current level and `undo_to` never resets stamps, so after a
+     restart some domain changes were not saved, never undone, and the search could wrongly end "unsat". Every unsat proof that needed
+     more than the first restart (300 nodes) was suspect; SAC proofs (monotonic levels) and fills were not affected (domains only shrink,
+     so a found fill is valid). Fix: `level++` (never reuse). Evidence: #5305's clean pattern with dict 50+/weak 30–49 ≤6 was "unsat" in 0.7 s
+     although a fill with dict 50+/weak 40–49 ≤3 exists (a subset); with the fix it times out instead. Entry 68's one SAC-uncaught "unsat"
+     grid (L207 unsat_31) fills in 0.13 s with the fix. All wasm rebuilt, hosted app updated; tests/run_tests.sh, fillcheck, budget, hotrepair pass.
+   - **78% fill (not 55+):** #5305's clean pattern fills (found by the pre-fix solver, verified independently): 344 white (78.0%), every letter
+     crossed, all fill 50+ except TBR 40, EYO 40, ICHI 49; 18 fill entries below 55, worst-10 average 47.9; 9 from the extra lists
+     (`examples/user_21x21_78pct_L5305_FILLED_50plus_3weak.txt`). At 55+/weak 3 at 40+ (fixed solver, 60 s): #4977 unsat (SAC), #5339 unsat
+     (8.6k nodes), #5305/#5366/#5369 timeout.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

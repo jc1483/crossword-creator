@@ -1,0 +1,24 @@
+# Layout #5305 (family S0E-307812, overnight run 2026-12-24 08:51), 21x21, 344 white (78.0%), every letter crossed.
+# All fill 50+ except TBR 40, EYO 40, ICHI 49; 15 more fill entries at exactly 50 (18 below 55). Main + extra lists, promoted 50->55 words.
+# Found offline by acsolve (WEAKMAX 3, weak 40-49) from the run's clean pattern the app had 'proven' unfillable; see CLAUDE.md entry 80.
+C U B E D . I M A . N G L . . E N L A C E 
+A G R E E . C A N W E N O T . M E A T A X 
+S H E L F . H O T H O U S E . T E S O R I 
+E N E . A H I . S I N . E L L . . S L O T 
+D O C I L E . N Y T . T R E A D M I L L . 
+. . H A L A R A . T R I . S M E E . . . . 
+. . . M A D A M . L I L A C . C A W S . . 
+I M D B . S I P P E D . B O O K N O O K . 
+B A A . T E S L A . . T A P A . S O B I G 
+U R N . S T E A M . . U S E R . . D E L A 
+S I D E A . . . . C A F E . . E N T I T Y 
+. N E A . A D S . A P T . G E M A R T . . 
+F E L T . D I M I T R I . O M E G A . . . 
+L O I S . H O O K S I N . T B R . I N T L 
+A N O . H E D G E H O G . O R S . N O R A 
+P E N C A S E . A I R . . T O O . . T A T 
+. . . A S I . . S T I T C H I N G . A C E 
+. U P R I V E R . . . H O E D . L A T T E 
+. S C E N E B O O K . O O Z E . O N I O N 
+. S O S . S A L V O . S K O R . S K O R S 
+. R S S . . Y E A S . E Y O . . S A N . . 
