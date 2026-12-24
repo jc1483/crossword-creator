@@ -1105,6 +1105,27 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      another split of the letters (NORA "... ___ lender be"); help text asks to check them. Wikidata skipped (user: too big).
    - browser14 passes (130 comboboxes, axe clean); without clues_pub.js 117 of 140, no errors.
 
+90. **Separate texture colours + typing letters in the shading grid (2026-12-24, user request).**
+   - Two colour sets: background presets (light, black text ≥ 4.5:1; unchanged) and texture presets (dark, ≥ 3:1 against white and every
+     background preset): Blue #07019d, Green #0f3225, Red #350405, Orange #3c2703, Purple #2a0334, Grey #1a1b20 (`bench/palette/search3.py`:
+     OKLCH annealing, maximise the smallest CIEDE2000 between them for normal vision + 3 colour-blindness types; min ΔE 18.8 normal,
+     8.6 colour-blind; they are necessarily near-black because Red #c3504c, the darkest background, needs luminance ≤ 0.026 for 3:1;
+     sample sheet `bench/palette/texture_sample.png`). The colour bar (legend "Texture colour" / "Background colour") follows the
+     texture choice (Solid background → backgrounds, a texture → textures, eraser keeps the last). Both sets editable and saved in
+     localStorage (`xwgen-shade-presets`, `xwgen-texture-presets`); an edited or custom colour is fitted to its set (`tintHex` lightens
+     a background for black text, `js/puzzle.js darkHex` darkens a texture colour toward black until it has 3:1 against `BG_SET` = the
+     current background presets + white); changing a background preset refits the texture presets. Texture lines are drawn at full
+     opacity in `darkHex(colour)`; top third uses it too. Old shading: texture colours that were light presets move to the texture
+     preset of the same name (`migrateShading`), others are darkened when drawn. Letters and numbers on textured squares get a white
+     halo (`.tx` text-shadow, grid and printable page).
+   - Typing letters: with the shading grid focused, A–Z replaces the square's letter and moves on (across, or down after Up/Down);
+     radio "Clicking a square: Shades it / Selects it for typing"; Backspace steps back in typing mode. Stored per grid in `letters`
+     ({'L<id>'|'fb'|'P': {'r,c': 'X'}}, session record), applied by `finishedGrid` (`withLetters`), so clues, downloads and the clue list
+     use them; typing the fill's own letter back removes the edit; edited squares are underlined; the message names the across/down
+     entries through the square and whether they are in the word list; Undo covers letters too. Pasting a new grid clears letters.P.
+   - Tests: `web/test/palette.js` (new checks), `browser15.py` (set switching, fitting, saved/restored presets, typing, reload, answer key,
+     undo, axe clean); browser10/12/13/14 pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

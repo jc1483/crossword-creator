@@ -70,7 +70,7 @@ function buildIpuz(grid, meta, clueOf, shade) {
 // Textures are small repeating SVG tiles drawn in the colour over white; solid is a light tint so letters stay readable.
 const TEXTURES = ['stripes', 'hexes', 'squiggles', 'topthird', 'solid'];
 function textureSVG(t, color) {
-  const st = `stroke="${lineHex(color)}" stroke-opacity="${LINE_A}" fill="none" stroke-linecap="round"`;
+  const st = `stroke="${darkHex(color)}" fill="none" stroke-linecap="round"`;
   if (t === 'stripes') return `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path d="M-2 2l4-4M0 8L8 0M6 10l4-4" ${st} stroke-width="1.6"/></svg>`;
   if (t === 'hexes') return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="10.392"><path d="M0 5.196L3 0H9L12 5.196L9 10.392H3ZM12 5.196H18" ${st} stroke-width="1.2" stroke-linejoin="round"/></svg>`;
   if (t === 'squiggles') return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7"><path d="M0 3.5Q3 0.5 6 3.5T12 3.5" ${st} stroke-width="1.4"/></svg>`;
@@ -91,7 +91,7 @@ function shadeNorm(v) {
   if (!(v.t || v.b)) return null;
   return Object.assign({}, v, v.b ? { b: presetFix(v.b) } : {}, v.c ? { c: presetFix(v.c) } : {});
 }
-const TINT_A = 1.0, LINE_A = 0.7;   // solid = the colour itself (lightened only if black text would fall below 4.5:1)
+const TINT_A = 1.0;   // solid = the colour itself (lightened only if black text would fall below 4.5:1)
 const hexRGB = h => { const n = parseInt(String(h).replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const rgbHex = a => '#' + a.map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
 const relLum = a => { const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; return 0.2126 * f(a[0]) + 0.7152 * f(a[1]) + 0.0722 * f(a[2]); };
@@ -102,19 +102,26 @@ function tintHex(hex, a = TINT_A) {
   for (let k = a; k >= 0; k -= 0.02) { const t = c.map(x => 255 - (255 - x) * k); if (blackContrast(t) >= 4.5) return rgbHex(t); }
   return '#ffffff';
 }
-// texture line colour: drawn at LINE_A opacity; lightened if black text over the lines on white would fall below 4.5:1 (custom colours)
-function lineHex(hex) {
-  const c = hexRGB(hex);
-  for (let k = 0; k <= 1; k += 0.02) { const l = c.map(x => x + (255 - x) * k), seen = l.map(x => x * LINE_A + 255 * (1 - LINE_A)); if (blackContrast(seen) >= 4.5) return rgbHex(l); }
-  return '#ffffff';
+// Texture colours (stripes, hexes, squiggles, top third) are dark: each keeps at least 3:1 WCAG contrast with white and with every
+// solid background preset (BG_SET, set by the app when the presets change), so a texture shows on any background. A colour that is
+// too light is darkened toward black until it does. Letters on textured squares get a white halo (see .tx) so black text stays readable.
+let BG_SET = ['#689ef6', '#a4fecf', '#c3504c', '#fdc470', '#a3679f', '#959897'];
+function setShadeBackgrounds(list) { BG_SET = list.slice(); darkCache.clear(); }
+const darkCache = new Map();
+const contrast = (a, b) => { const x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+function darkHex(hex) {
+  hex = String(hex).toLowerCase(); if (darkCache.has(hex)) return darkCache.get(hex);
+  const c = hexRGB(hex), bgs = [...BG_SET, '#ffffff'].map(hexRGB); let out = '#000000';
+  for (let k = 1; k >= 0; k -= 0.01) { const d = c.map(x => x * k); if (bgs.every(b => contrast(d, b) >= 3)) { out = rgbHex(d); break; } }
+  darkCache.set(hex, out); return out;
 }
+const lineHex = darkHex;   // older name
 function shadeCSS(v) {
   v = shadeNorm(v); if (!v) return '';
   const bg = v.b ? tintHex(v.b) : '#fff';
   if (!v.t) return `background:${bg};`;
-  // top third: a solid band of the colour's tint across the top third of the square (the clue number sits on it, so it uses the
-  // same black-text-safe tint as a solid background)
-  if (v.t === 'topthird') return `background:linear-gradient(to bottom,${tintHex(v.c)} 0,${tintHex(v.c)} 33.333%,transparent 33.333%),${bg};`;
+  // top third: a band of the texture colour across the top third of the square (the clue number on it gets the white halo)
+  if (v.t === 'topthird') return `background:linear-gradient(to bottom,${darkHex(v.c)} 0,${darkHex(v.c)} 33.333%,transparent 33.333%),${bg};`;
   return `background:url("data:image/svg+xml,${encodeURIComponent(textureSVG(v.t, v.c))}") repeat,${bg};`;
 }
 function textureCSS(t, color) { return t && color ? shadeCSS(t === 'solid' ? { b: color } : { t, c: color }) : ''; }
@@ -126,12 +133,13 @@ function buildPrintable(grid, meta, clueOf, key, shade) {
   const { nums, across, down } = numberGrid(grid), N = grid.length, W = grid[0].length;
   const cell = Math.min(36, Math.floor(680 / W));
   const cells = grid.map((row, r) => row.map((ch, c) => ch
-    ? `<td${shadeAt(shade, r, c) ? ` style='${shadeCSS(shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
+    ? `<td${shadeAt(shade, r, c) ? `${shadeAt(shade, r, c).t ? ' class="tx"' : ''} style='${shadeCSS(shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
   const list = (es, name) => `<div class="cl"><h2>${name}</h2><ol>${es.map(e => `<li value="${e.n}">${escH(clueOf(e) || '')}${key ? ` <b>${e.w}</b>` : ''}</li>`).join('')}</ol></div>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escH(meta.title || 'Crossword')}${key ? ' (answers)' : ''}</title>
 <style>body{font:14px/1.4 Georgia,serif;color:#000;margin:24px}h1{font-size:24px;margin:0}p.by{margin:2px 0 14px}
 table{border-collapse:collapse;margin-bottom:18px}td{width:${cell}px;height:${cell}px;border:1px solid #000;position:relative;padding:0;vertical-align:top;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Math.round(cell * 0.28))}px Arial,sans-serif}.l{display:block;text-align:center;font:bold ${Math.round(cell * 0.55)}px Arial,sans-serif;line-height:${cell}px}
+.tx .n,.tx .l{text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff}
 .cls{columns:2;column-gap:28px}.cl h2{font-size:16px;margin:0 0 4px}.cl ol{margin:0 0 12px;padding-left:2.4em}.cl li{break-inside:avoid}
 @media print{body{margin:0}}</style></head><body>
 <h1>${escH(meta.title || 'Crossword')}${key ? ' – answers' : ''}</h1>${meta.author ? `<p class="by">by ${escH(meta.author)}</p>` : '<p class="by"></p>'}
@@ -139,4 +147,4 @@ td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Ma
 <div class="cls">${list(across, 'Across')}${list(down, 'Down')}</div></body></html>`;
 }
 
-if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex, lineHex, OLD_PRESETS };
+if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex, lineHex, darkHex, setShadeBackgrounds, contrast, OLD_PRESETS };

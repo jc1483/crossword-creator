@@ -202,7 +202,7 @@ async function saveSession(reason) {
   if (!engine || !session.id) return;
   // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
   const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted,
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted, letters,
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -220,7 +220,7 @@ async function loadSession(rec) {
     if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
     groupInfo(); autoLabels(); saveSettings();
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; shading = rec.shading || {}; pasted = rec.pasted || null; shadeSig = ''; resetUndo(); render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; shading = rec.shading || {}; migrateShading(); pasted = rec.pasted || null; letters = rec.letters || {}; shadeSig = ''; resetUndo(); render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
@@ -272,7 +272,7 @@ $('importsess').addEventListener('click', async () => {
 });
 function resetView() {
   selected = null; for (const s of STAGES) stationState(s, '', false);
-  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; shading = {}; pasted = null; shadeSig = ''; resetUndo(); drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
+  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; shading = {}; letters = {}; pasted = null; shadeSig = ''; resetUndo(); drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
   $('status').textContent = 'Ready'; ui();
 }
 
@@ -449,7 +449,7 @@ function newEngine(c, id, name) {
     minScore: c.minScore, dictFor: s => wordsFor(s).bytes, wordScore: WORDS, fillCheckSecs: 60,
     onSolved: () => alertUser('Crossword filled!', 'A complete fill was found.'),
     onFallback: fb => alertUser('Fallback fill found', `A fill with words scored ${fb.score}+ (${fb.weak.length} weak entries).`) });
-  clues = {}; pzMeta = { title: '', author: '' }; shading = {}; pasted = null; shadeSig = ''; resetUndo();
+  clues = {}; pzMeta = { title: '', author: '' }; shading = {}; letters = {}; pasted = null; shadeSig = ''; resetUndo();
   sessKey = keyOf(c); selected = null; sessSettings = getSettings();
   if (id) { session = { id, name }; $('sessname').value = name; }
   return engine;
@@ -877,7 +877,7 @@ $('editrun').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- finished puzzle: clues and exports
-let clues = {}, pzMeta = { title: '', author: '' }, shading = {}, shadeSig = '', pasted = null;   // pasted: rows of letters / '#' (a filled grid the person pasted)   // shading: { 'L<id>' or 'fb': { 'r,c': [texture, colour] } }
+let clues = {}, pzMeta = { title: '', author: '' }, shading = {}, shadeSig = '', pasted = null, letters = {};   // letters: { 'L<id>' | 'fb' | 'P': { 'r,c': 'X' } } hand-typed letters   // pasted: rows of letters / '#' (a filled grid the person pasted)   // shading: { 'L<id>' or 'fb': { 'r,c': [texture, colour] } }
 // the complete fill the puzzle section uses: the fill shown in the grid (a picked fill row, or a filled layout's best-ranked fill),
 // else the best-ranked fill overall; null if nothing has filled
 function puzzleFill() {
@@ -887,7 +887,7 @@ function puzzleFill() {
   const top = engine.rankedFills()[0]; return top ? { fill: top.fill, L: top.L } : null;
 }
 function finishedGrid() {   // the filled grid shown in the puzzle section: a pasted grid, else the selected fill, else the fallback fill
-  if (pasted) return { kind: 'pasted', g: pasted.map(row => row.map(x => x === '#' ? null : x)) };
+  if (pasted) return withLetters({ kind: 'pasted', g: pasted.map(row => row.map(x => x === '#' ? null : x)) });
   if (!engine) return null;
   const pf = puzzleFill();
   const src = pf ? { grid: pf.fill.grid, kind: 'fill', fill: pf.fill, L: pf.L } : (engine.fallbacks.length ? { grid: engine.fallbacks[0].grid, kind: 'fallback', fb: engine.fallbacks[0] } : null);
@@ -896,7 +896,13 @@ function finishedGrid() {   // the filled grid shown in the puzzle section: a pa
   const rows = src.grid.trim().split('\n').map(r => r.trim().split(/\s+/));
   // letters from the fill itself (a fill may change a theme entry to a family alternate); unfilled squares fall back to the layout
   const g = rows.map((row, r) => row.map((t, c) => t === '.' || t === '#' ? null : (/^[A-Za-z]$/.test(t) ? t : (L && L.g[r][c]) || t).toUpperCase()));
-  return Object.assign(src, { g });
+  return withLetters(Object.assign(src, { g }));
+}
+// letters typed into the shading grid replace the fill's letters (kept per grid, like shading)
+function withLetters(F) {
+  const m = letters[shadeKey(F)]; F.edited = 0;
+  if (m) for (const [id, ch] of Object.entries(m)) { const [r, c] = id.split(',').map(Number); if (F.g[r] && F.g[r][c]) { if (F.g[r][c] !== ch) F.edited++; F.g[r][c] = ch; } }
+  return F;
 }
 const clueKey = e => e.w;
 function renderPuzzle(force) {
@@ -911,6 +917,7 @@ function renderPuzzle(force) {
     $('puzzleinfo').textContent = `Your pasted grid: ${F.g.length}×${F.g[0].length}, ${across.length} across and ${down.length} down entries${unknown ? `, ${unknown} not in the word list (fine for theme words or words you chose)` : ''}${short ? `, ${short} of 2 letters` : ''}. Write a clue for each; they are saved with the session.`;
   } else $('puzzleinfo').textContent = F.kind === 'fill' ? `${which}Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
     : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
+  if (F.edited) $('puzzleinfo').textContent += ` ${F.edited} square${F.edited === 1 ? '' : 's'} changed by hand (Undo under the grid takes changes back; typing the original letter restores a square).`;
   renderShade(F);
   if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
   closeCluePop();
@@ -1069,7 +1076,7 @@ function parseFilledGrid(text) {
 $('pz-usepaste').addEventListener('click', async () => {
   let g; try { g = parseFilledGrid($('pz-pastebox').value); } catch (e) { $('pz-pasteinfo').textContent = 'Not used: ' + e.message + '.'; return; }
   if (!engine) { if (!session.id) startNewSession(); newEngine(config()); }
-  pasted = g; shadeSig = ''; $('pz-pastebox').value = '';
+  pasted = g; delete letters.P; shadeSig = ''; $('pz-pastebox').value = '';
   $('pz-pasteinfo').textContent = `Using your ${g.length}×${g[0].length} grid.`;
   log(`Using a pasted ${g.length}×${g[0].length} filled grid for clues, shading and downloads.`);
   render(); renderPuzzle(true); await saveSession('pasted grid');
@@ -1077,74 +1084,112 @@ $('pz-usepaste').addEventListener('click', async () => {
 $('pz-unpaste').addEventListener('click', async () => {
   if (!pasted) return;
   if (!confirm('Stop using the pasted grid? Its clues stay saved (they are kept per answer), and its shading is kept in case you paste it again.')) return;
-  pasted = null; shadeSig = ''; $('pz-pasteinfo').textContent = 'Back to the generator’s fill.'; render(); renderPuzzle(true); await saveSession('pasted grid removed');
+  pasted = null; delete letters.P; shadeSig = ''; $('pz-pasteinfo').textContent = 'Back to the generator’s fill.'; render(); renderPuzzle(true); await saveSession('pasted grid removed');
 });
 // ---------------------------------------------------------------- finished puzzle: shading squares with textures
 const SHADE_DEFAULTS = [['Blue', '#689ef6'], ['Green', '#a4fecf'], ['Red', '#c3504c'], ['Orange', '#fdc470'], ['Purple', '#a3679f'], ['Grey', '#959897']];   // see js/puzzle.js OLD_PRESETS
 const TEX_NAME = { stripes: 'stripes', hexes: 'hexes', squiggles: 'squiggles', topthird: 'top third', solid: 'solid' };
-let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1;
+let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1, clickMode = 'shade', typeDir = [0, 1];
 const shadeKey = F => F.kind === 'pasted' ? 'P' : F.L ? 'L' + F.L.id : 'fb';
 function curShade(F) { return (F && shading[shadeKey(F)]) || {}; }
-// the six preset colours can each be changed (kept in this browser); they keep their names
-const PRESETS_KEY = 'xwgen-shade-presets';
-let shadePresets = (() => { try { const a = JSON.parse(localStorage.getItem(PRESETS_KEY) || 'null'); if (Array.isArray(a) && a.length === SHADE_DEFAULTS.length && a.every(h => /^#[0-9a-f]{6}$/i.test(h))) return a.map(h => OLD_PRESETS[h.toLowerCase()] || h.toLowerCase()); /* old default colours move to the new defaults */ } catch (e) {} return SHADE_DEFAULTS.map(x => x[1]); })();
-const savePresets = () => { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(shadePresets)); } catch (e) {} };
+// Two groups of six preset colours, each changeable (kept in this browser) and keeping their names: light background colours (black
+// text 4.5:1 or better) and dark texture colours (3:1 or better against white and every background preset; js/puzzle.js darkHex).
+// The colour bar shows the texture group for stripes / hexes / squiggles / top third and the background group for Solid background.
+const TEX_DEFAULTS = [['Blue', '#07019d'], ['Green', '#0f3225'], ['Red', '#350405'], ['Orange', '#3c2703'], ['Purple', '#2a0334'], ['Grey', '#1a1b20']];
+const PRESETS_KEY = 'xwgen-shade-presets', TPRESETS_KEY = 'xwgen-texture-presets';
+const loadPresets = (key, defs, fix) => { try { const a = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(a) && a.length === defs.length && a.every(h => /^#[0-9a-f]{6}$/i.test(h))) return a.map(h => fix(h.toLowerCase())); } catch (e) {} return defs.map(x => x[1]); };
+let shadePresets = loadPresets(PRESETS_KEY, SHADE_DEFAULTS, h => OLD_PRESETS[h] || h);   // old default colours move to the new defaults
+setShadeBackgrounds(shadePresets);
+let texPresets = loadPresets(TPRESETS_KEY, TEX_DEFAULTS, h => darkHex(h));
+const savePresets = () => { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(shadePresets)); localStorage.setItem(TPRESETS_KEY, JSON.stringify(texPresets)); } catch (e) {} };
 const presetName = i => SHADE_DEFAULTS[i][0];   // presets keep their names even when changed (user request)
 const shadeTex = () => (document.querySelector('input[name=shtex]:checked') || {}).value || 'stripes';
-const shadeCol = () => { const r = document.querySelector('input[name=shcol]:checked'), v = r ? r.value : 'p0'; return v === 'custom' ? $('shade-custom').value : shadePresets[+v.slice(1)] || shadePresets[0]; };
-const colourName = hex => { const i = shadePresets.indexOf(String(hex).toLowerCase()); return i >= 0 ? presetName(i).toLowerCase() : `colour ${hex}`; };
-function updateTexSwatches() { const c = shadeCol(); for (const i of document.querySelectorAll('#shade-tex .sw[data-t]')) i.setAttribute('style', textureCSS(i.dataset.t, c) + (i.dataset.t === 'solid' ? '' : 'background-size:auto;')); }
+let colGroup = 'tx';   // which group the colour bar shows ('bg' or 'tx'); the eraser keeps the last one
+const groupOf = t => t === 'solid' ? 'bg' : t === 'clear' ? colGroup : 'tx';
+const presetsOf = g => g === 'bg' ? shadePresets : texPresets;
+const defaultsOf = g => g === 'bg' ? SHADE_DEFAULTS : TEX_DEFAULTS;
+const fitColour = (g, hex) => g === 'bg' ? tintHex(hex) : darkHex(hex);   // lighten a background for black text / darken a texture colour
+let customCol = { bg: '#9fd8e0', tx: '#0e4a52' };
+const shadeCol = () => { const r = document.querySelector('input[name=shcol]:checked'), v = r ? r.value : 'p0'; return v === 'custom' ? customCol[colGroup] : presetsOf(colGroup)[+v.slice(1)] || presetsOf(colGroup)[0]; };
+const colourName = hex => { hex = String(hex).toLowerCase(); let i = texPresets.indexOf(hex); if (i >= 0) return 'dark ' + presetName(i).toLowerCase(); i = shadePresets.indexOf(hex); return i >= 0 ? presetName(i).toLowerCase() : `colour ${hex}`; };
+function updateTexSwatches() {
+  const tc = colGroup === 'tx' ? shadeCol() : texPresets[0], bc = colGroup === 'bg' ? shadeCol() : shadePresets[0];
+  for (const i of document.querySelectorAll('#shade-tex .sw[data-t]')) i.setAttribute('style', i.dataset.t === 'solid' ? textureCSS('solid', bc) : textureCSS(i.dataset.t, tc) + 'background-size:auto;');
+}
 function renderColourBar() {
-  const sel = (document.querySelector('input[name=shcol]:checked') || {}).value || 'p0', custom = $('shade-custom') ? $('shade-custom').value : '#1e7f8c';
-  $('shade-col').innerHTML = shadePresets.map((h, i) => `<span class="pre"><label><input type="radio" name="shcol" value="p${i}"${sel === 'p' + i ? ' checked' : ''}>${presetName(i)}</label><input type="color" class="swin" data-i="${i}" value="${h}" aria-label="Change the ${presetName(i)} colour" title="Change this colour"></span>`).join('')
-    + `<span class="pre"><label><input type="radio" name="shcol" value="custom"${sel === 'custom' ? ' checked' : ''}>Custom</label><input type="color" id="shade-custom" class="swin" value="${custom}" aria-label="Custom colour"></span>`
-    + `<button class="sm" id="shade-resetcol"${shadePresets.every((h, i) => h === SHADE_DEFAULTS[i][1]) ? ' disabled' : ''}>Reset colours</button>`;
+  const sel = (document.querySelector('input[name=shcol]:checked') || {}).value || 'p0', g = colGroup, P = presetsOf(g), what = g === 'bg' ? 'background' : 'texture';
+  $('shade-col-legend').textContent = g === 'bg' ? 'Background colour' : 'Texture colour';
+  $('shade-col').innerHTML = P.map((h, i) => `<span class="pre"><label><input type="radio" name="shcol" value="p${i}"${sel === 'p' + i ? ' checked' : ''}>${presetName(i)}</label><input type="color" class="swin" data-i="${i}" value="${h}" aria-label="Change the ${presetName(i)} ${what} colour" title="Change this colour"></span>`).join('')
+    + `<span class="pre"><label><input type="radio" name="shcol" value="custom"${sel === 'custom' ? ' checked' : ''}>Custom</label><input type="color" id="shade-custom" class="swin" value="${customCol[g]}" aria-label="Custom ${what} colour"></span>`
+    + `<button class="sm" id="shade-resetcol"${shadePresets.every((h, i) => h === SHADE_DEFAULTS[i][1]) && texPresets.every((h, i) => h === TEX_DEFAULTS[i][1]) ? ' disabled' : ''}>Reset colours</button>`;
   updateTexSwatches();
+}
+// texture colours saved before there were two groups were light (a background preset): they move to the texture preset of the same
+// name; any other texture colour is darkened when drawn
+function migrateShading() {
+  const light = new Map(); SHADE_DEFAULTS.forEach(([, h], i) => light.set(h, i)); shadePresets.forEach((h, i) => light.set(h, i));
+  for (const [o, n] of Object.entries(OLD_PRESETS)) if (light.has(n)) light.set(o, light.get(n));
+  for (const k of Object.keys(shading)) for (const id of Object.keys(shading[k])) {
+    const v = shadeNorm(shading[k][id]); if (!v) continue;
+    if (v.c && light.has(v.c.toLowerCase())) v.c = texPresets[light.get(v.c.toLowerCase())];
+    shading[k][id] = v;
+  }
 }
 // ---- undo: each paint stroke, keyboard change, clear-all or preset change is one step (whole shading + presets are saved)
 var undoStack = [];
-const shadeSnap = () => JSON.stringify({ s: shading, p: shadePresets });
+const shadeSnap = () => JSON.stringify({ s: shading, l: letters, p: shadePresets, q: texPresets });
 function updateUndo() { const b = $('shade-undo'); b.disabled = !undoStack.length; b.textContent = undoStack.length ? `Undo (${undoStack.length})` : 'Undo'; }
 function endAction(before, what) { if (before === shadeSnap()) return; undoStack.push({ snap: before, what }); if (undoStack.length > 200) undoStack.shift(); updateUndo(); }
 function undoShade() {
   const u = undoStack.pop(); if (!u) return; const o = JSON.parse(u.snap);
-  shading = o.s || {}; const presetsChanged = JSON.stringify(o.p) !== JSON.stringify(shadePresets); shadePresets = o.p; savePresets();
+  const lettersChanged = JSON.stringify(o.l || {}) !== JSON.stringify(letters);
+  shading = o.s || {}; letters = o.l || {};
+  const presetsChanged = JSON.stringify([o.p, o.q]) !== JSON.stringify([shadePresets, texPresets]);
+  shadePresets = o.p; texPresets = o.q || texPresets; setShadeBackgrounds(shadePresets); savePresets();
   if (presetsChanged) renderColourBar();
-  if (shadeF) shadeChanged(); updateUndo();
+  if (lettersChanged) { shadeSig = ''; renderPuzzle(true); saveSoon(); } else if (shadeF) shadeChanged();
+  updateUndo();
   $('shadeinfo').textContent = `Undone: ${u.what}.`;
 }
 function resetUndo() { undoStack = []; if ($('shade-undo')) updateUndo(); }
-// change preset i to a new colour: squares painted with the old colour (any grid in this session) take the new one
-function setPreset(i, hex) {
-  hex = hex.toLowerCase(); const old = shadePresets[i]; if (hex === old) return false;
-  shadePresets[i] = hex; savePresets();
-  for (const k of Object.keys(shading)) for (const id of Object.keys(shading[k])) {
-    const v = shadeNorm(shading[k][id]); if (!v) continue; let ch = false;
-    if (v.b && v.b.toLowerCase() === old) { v.b = hex; ch = true; } if (v.c && v.c.toLowerCase() === old) { v.c = hex; ch = true; }
-    if (ch) shading[k][id] = v;
-  }
-  return true;
+// change preset i of group g to a new colour (lightened / darkened to fit its group): squares painted with the old colour take the new
+// one. A changed background preset can make texture presets need darkening; they are refitted (and their squares follow).
+function setPreset(g, i, hex) {
+  const P = presetsOf(g); hex = fitColour(g, hex.toLowerCase()); const old = P[i]; if (hex === old) return false;
+  P[i] = hex;
+  const recolour = (field, from, to) => { for (const k of Object.keys(shading)) for (const id of Object.keys(shading[k])) {
+    const v = shadeNorm(shading[k][id]); if (v && v[field] && v[field].toLowerCase() === from) { v[field] = to; shading[k][id] = v; } } };
+  recolour(g === 'bg' ? 'b' : 'c', old, hex);
+  if (g === 'bg') { setShadeBackgrounds(shadePresets); texPresets.forEach((h, j) => { const d = darkHex(h); if (d !== h) { texPresets[j] = d; recolour('c', h, d); } }); }
+  savePresets(); return true;
 }
 (function buildShadeBar() {
-  renderColourBar();
+  colGroup = groupOf(shadeTex()) === 'bg' ? 'bg' : 'tx'; renderColourBar();
   $('shade-col').addEventListener('change', e => {
     const t = e.target;
     if (t.classList.contains('swin') && t.dataset.i !== undefined) {
-      const i = +t.dataset.i, before = shadeSnap(), was = presetName(i);
-      if (setPreset(i, t.value)) {
+      const i = +t.dataset.i, before = shadeSnap(), was = presetName(i), g = colGroup, what = g === 'bg' ? 'background' : 'texture';
+      if (setPreset(g, i, t.value)) {
+        const now = presetsOf(g)[i];
         renderColourBar(); document.querySelector(`input[name=shcol][value=p${i}]`).checked = true; updateTexSwatches();
-        endAction(before, `changing the ${was.toLowerCase()} colour`); if (shadeF) shadeChanged();
-        $('shadeinfo').textContent = `${was} is now ${t.value}; squares painted with it changed too.`;
-      }
+        endAction(before, `changing the ${was.toLowerCase()} ${what} colour`); if (shadeF) shadeChanged();
+        $('shadeinfo').textContent = `${was} ${what} colour is now ${now}${now !== t.value.toLowerCase() ? ` (${g === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 3:1 contrast with every background colour'})` : ''}; squares painted with it changed too.`;
+      } else t.value = presetsOf(g)[i];
       return;
     }
-    if (t.id === 'shade-custom') document.querySelector('input[name=shcol][value=custom]').checked = true;
+    if (t.id === 'shade-custom') {
+      const fit = fitColour(colGroup, t.value.toLowerCase()); customCol[colGroup] = fit; t.value = fit;
+      document.querySelector('input[name=shcol][value=custom]').checked = true;
+      if (fit !== t.value.toLowerCase()) $('shadeinfo').textContent = `Custom colour ${colGroup === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 3:1 contrast with every background colour'}: ${fit}.`;
+    }
     updateTexSwatches();
   });
-  $('shade-col').addEventListener('input', e => { if (e.target.id === 'shade-custom') { document.querySelector('input[name=shcol][value=custom]').checked = true; updateTexSwatches(); } });
+  $('shade-col').addEventListener('input', e => { if (e.target.id === 'shade-custom') { document.querySelector('input[name=shcol][value=custom]').checked = true; } });
+  // the colour bar follows the texture choice: Solid background -> background colours, a texture -> texture colours
+  $('shade-tex').addEventListener('change', () => { const g = groupOf(shadeTex()); if (g !== colGroup) { colGroup = g; renderColourBar(); } else updateTexSwatches(); });
   $('shade-col').addEventListener('click', e => {
     if (e.target.id !== 'shade-resetcol') return;
-    const before = shadeSnap(); SHADE_DEFAULTS.forEach(([, h], i) => setPreset(i, h)); renderColourBar();
+    const before = shadeSnap(); SHADE_DEFAULTS.forEach(([, h], i) => setPreset('bg', i, h)); TEX_DEFAULTS.forEach(([, h], i) => setPreset('tx', i, h)); renderColourBar();
     endAction(before, 'resetting the colours'); if (shadeF) shadeChanged(); $('shadeinfo').textContent = 'Colours reset to the defaults; squares painted with them changed too.';
   });
   $('shade-undo').addEventListener('click', undoShade);
@@ -1153,23 +1198,30 @@ function setPreset(i, hex) {
 function shadeCellText(F, r, c) {
   const where = `Row ${r + 1}, column ${c + 1}`;
   if (!F.g[r][c]) return `${where}: black square.`;
-  const sh = shadeNorm(curShade(F)[r + ',' + c]);
-  if (!sh) return `${where}, ${F.g[r][c]}: no shading.`;
+  const sh = shadeNorm(curShade(F)[r + ',' + c]), words = cellWords(F, r, c);
+  if (!sh) return `${where}, ${F.g[r][c]}: no shading.${words}`;
   const parts = [sh.t ? `${TEX_NAME[sh.t]} in ${colourName(sh.c)}` : '', sh.b ? `${sh.t ? 'on ' : ''}solid ${colourName(sh.b)} background` : ''].filter(Boolean);
-  return `${where}, ${F.g[r][c]}: ${parts.join(' ')}.`;
+  return `${where}, ${F.g[r][c]}: ${parts.join(' ')}.${words}`;
+}
+// the across and down entries through a square, and whether each is in the word list (shown after typing a letter)
+function cellWords(F, r, c) {
+  if (!cellWords.on) return '';
+  const run = (dr, dc) => { let r0 = r, c0 = c; while (F.g[r0 - dr] && F.g[r0 - dr][c0 - dc]) { r0 -= dr; c0 -= dc; } let w = ''; for (let rr = r0, cc = c0; F.g[rr] && F.g[rr][cc]; rr += dr, cc += dc) w += F.g[rr][cc]; return w; };
+  const say = (w, d) => w.length < 3 ? '' : ` ${d} ${w}${WORDS.has(w.toLowerCase()) ? '' : ' (not in the word list)'}.`;
+  return say(run(0, 1), 'Across:') + say(run(1, 0), 'Down:');
 }
 function renderShade(F, force) {
   const el = $('shadegrid'); shadeF = F;
-  const sh = curShade(F), N = F.g.length;
-  const sig = shadeKey(F) + '|' + F.g.map(r => r.map(x => x || '#').join('')).join('') + '|' + JSON.stringify(sh) + '|' + shadeCur + '|' + (document.activeElement === el);
+  const sh = curShade(F), N = F.g.length, lm = letters[shadeKey(F)] || {};
+  const sig = clickMode + '|' + shadeKey(F) + '|' + F.g.map(r => r.map(x => x || '#').join('')).join('') + '|' + JSON.stringify(sh) + '|' + shadeCur + '|' + (document.activeElement === el);
   if (!force && sig === shadeSig) return; shadeSig = sig;
   const { nums } = numberGrid(F.g); el.style.gridTemplateColumns = `repeat(${N},minmax(0,1fr))`;
   let h = '';
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     const cur = document.activeElement === el && shadeCur[0] === r && shadeCur[1] === c ? ' cur' : '';
     if (!F.g[r][c]) { h += `<div class="b${cur}" data-k="${r * N + c}"></div>`; continue; }
-    const s = sh[r + ',' + c];
-    h += `<div data-k="${r * N + c}"${cur ? ' class="cur"' : ''}${s ? ` style='${shadeCSS(s)}'` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${F.g[r][c]}</div>`;
+    const s = sh[r + ',' + c], nv = shadeNorm(s), cls = [cur ? 'cur' : '', nv && nv.t ? 'tx' : '', lm[r + ',' + c] ? 'ed' : ''].filter(Boolean).join(' ');
+    h += `<div data-k="${r * N + c}"${cls ? ` class="${cls}"` : ''}${s ? ` style='${shadeCSS(s)}'` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${F.g[r][c]}</div>`;
   }
   el.innerHTML = h;
   const n = Object.keys(sh).length;
@@ -1190,7 +1242,7 @@ function paintCell(k, erase) {
   return true;
 }
 let shadeSave = null;
-const shadeChanged = () => { renderShade(shadeF, true); clearTimeout(shadeSave); shadeSave = setTimeout(() => saveSession(), 1500); };
+const shadeChanged = () => { renderShade(shadeF, true); saveSoon(); };
 const cellUnder = e => { const d = document.elementFromPoint(e.clientX, e.clientY); const x = d && d.closest('#shadegrid [data-k]'); return x ? +x.dataset.k : -1; };
 $('shadegrid').addEventListener('pointerdown', e => {
   if (e.button !== 0 || !shadeF) return; e.preventDefault();
@@ -1198,6 +1250,7 @@ $('shadegrid').addEventListener('pointerdown', e => {
   $('shadegrid').focus({ preventScroll: true });
   $('shadegrid').setPointerCapture(e.pointerId); painting = true; paintLast = -1; strokeBefore = shadeSnap();
   const k = k0 >= 0 ? k0 : cellUnder(e); if (k < 0) return; const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; paintLast = k;
+  if (clickMode === 'type') { painting = false; strokeBefore = null; renderShade(shadeF, true); $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur); return; }
   if (paintCell(k)) shadeChanged(); else renderShade(shadeF, true);
   $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
 });
@@ -1210,13 +1263,35 @@ const endPaint = () => { if (painting) { painting = false; if (strokeBefore) end
 $('shadegrid').addEventListener('pointerup', endPaint); $('shadegrid').addEventListener('pointercancel', endPaint);
 $('shadegrid').addEventListener('keydown', e => {
   if (!shadeF) return; const N = shadeF.g.length, mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
-  if (mv) { e.preventDefault(); shadeCur = [Math.max(0, Math.min(N - 1, shadeCur[0] + mv[0])), Math.max(0, Math.min(N - 1, shadeCur[1] + mv[1]))]; renderShade(shadeF); }
+  if (mv) { e.preventDefault(); typeDir = mv[0] ? [1, 0] : [0, 1]; shadeCur = [Math.max(0, Math.min(N - 1, shadeCur[0] + mv[0])), Math.max(0, Math.min(N - 1, shadeCur[1] + mv[1]))]; renderShade(shadeF); }
+  else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); typeLetter(e.key.toUpperCase()); return; }
   else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); const b = shadeSnap(); if (paintCell(shadeCur[0] * N + shadeCur[1])) { shadeChanged(); endAction(b, shadeTex() === 'clear' ? 'erasing' : 'painting'); } }
+  else if (e.key === 'Backspace' && clickMode === 'type') { e.preventDefault(); stepCur(-1); renderShade(shadeF); }
   else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const b = shadeSnap(); if (paintCell(shadeCur[0] * N + shadeCur[1], true)) { shadeChanged(); endAction(b, 'erasing'); } }
   else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoShade(); return; }
   else return;
   $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
 });
+// ---- typing letters into the grid: a typed letter replaces the square's letter and moves on (across, or down after Up/Down)
+function stepCur(d) {   // next (d=1) or previous (d=-1) white square in the typing direction
+  const F = shadeF, N = F.g.length; let [r, c] = shadeCur;
+  for (;;) { r += typeDir[0] * d; c += typeDir[1] * d; if (r < 0 || c < 0 || r >= N || c >= N) return; if (F.g[r][c]) { shadeCur = [r, c]; return; } }
+}
+const saveSoon = () => { clearTimeout(shadeSave); shadeSave = setTimeout(() => saveSession(), 1500); };
+function typeLetter(ch) {
+  const F = shadeF, [r, c] = shadeCur; if (!F || !F.g[r][c]) return;
+  const key = shadeKey(F), id = r + ',' + c, before = shadeSnap(), base = finishedGridBase(r, c);
+  const m = letters[key] || (letters[key] = {});
+  if (ch === base) delete m[id]; else m[id] = ch;   // typing the fill's own letter back removes the edit
+  if (!Object.keys(m).length) delete letters[key];
+  endAction(before, 'typing a letter');
+  stepCur(1); shadeSig = ''; renderPuzzle(true); saveSoon();
+  cellWords.on = true; $('shadeinfo').textContent = `Row ${r + 1}, column ${c + 1} is now ${ch}.` + cellWords(shadeF, r, c); cellWords.on = false;
+}
+function finishedGridBase(r, c) {   // the square's letter without hand edits
+  const keep = letters; letters = {}; const F = finishedGrid(); letters = keep; return F && F.g[r][c];
+}
+$('shade-mode').addEventListener('change', e => { clickMode = e.target.value; shadeSig = ''; if (shadeF) renderShade(shadeF, true); $('shadegrid').style.cursor = clickMode === 'type' ? 'text' : ''; });
 $('shadegrid').addEventListener('focus', () => { if (shadeF) { renderShade(shadeF); $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur); } });
 $('shadegrid').addEventListener('blur', () => { if (shadeF) renderShade(shadeF); });
 $('shade-clear').addEventListener('click', () => {

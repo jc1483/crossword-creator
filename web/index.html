@@ -265,6 +265,8 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 #shadegrid div.b{background:#111}#shadegrid div small{position:absolute;top:1px;left:2px;font-size:clamp(5px,0.9vw,8px);font-weight:600}
 #shadegrid:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 #shadegrid div.cur{outline:3px solid var(--focus);outline-offset:-3px;z-index:1}
+#shadegrid div.tx{text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff}
+#shadegrid div.ed{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:2px}
 #pz-paste-d{margin:4px 0 14px}#pz-paste-d summary{cursor:pointer;font-weight:600}#pz-pastebox{width:100%;min-height:9em;font-family:ui-monospace,Menlo,Consolas,monospace}
 .cluecols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}@media(max-width:800px){.cluecols{grid-template-columns:1fr}}
 .cluecols h3{margin:0 0 6px}.clue{display:grid;grid-template-columns:3.2em minmax(0,9em) minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}
@@ -299,7 +301,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
   <div id="pz-work">
   <div class="form" style="max-width:640px"><label for="pz-title">Title</label><input type="text" id="pz-title" style="max-width:100%"><label for="pz-author">Author</label><input type="text" id="pz-author" style="max-width:100%"></div>
   <h3 id="shade-h" style="margin:14px 0 4px">Shade squares</h3>
-  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture (stripes, hexes, squiggles or a solid top third) is drawn on top of it, so you can paint a square solid first and then add stripes, hexes or squiggles in another colour (the eraser clears both). Click a colour's swatch to change that colour to your own; squares already painted with it change too (Undo or Reset colours brings the old ones back). Colours too dark for black text are lightened on the grid so letters stay readable. Undo (or Ctrl+Z / Cmd+Z in the grid) takes back the last change. With the keyboard: focus the grid, move with the arrow keys, press Space to shade and Delete to clear. Shading is saved with the session and printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
+  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture (stripes, hexes, squiggles or a solid top third) is drawn on top of it, so you can paint a square solid first and then add a texture (the eraser clears both). There are two sets of colours: light background colours that keep black letters readable (4.5:1 or better), and dark texture colours with at least 3:1 contrast against every background colour, so a texture shows on any of them; the colour bar switches between them when you pick Solid background or a texture. Click a swatch to change that colour to your own (it is lightened or darkened to fit its set if needed, and squares painted with it change too); both sets are kept in this browser. Letters on textured squares get a thin white outline so they stay readable. To change letters, focus the grid (or choose "Selects it for typing" and click a square) and type: the letter replaces the square's letter and the cursor moves on across, or down after you use the Up or Down arrow; Backspace steps back while typing. Changed letters are saved with the session, used in the clue list and the downloads, and the message under the grid says whether the entries through the square are in the word list. Undo (or Ctrl+Z / Cmd+Z in the grid) takes back the last change. With the keyboard: move with the arrow keys, press Space to shade and Delete to clear shading. Shading is printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
   <div class="shadebar">
     <fieldset><legend>Texture</legend><div class="opts" id="shade-tex">
       <label><input type="radio" name="shtex" value="stripes" checked><i class="sw" data-t="stripes"></i>Stripes</label>
@@ -309,7 +311,8 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
       <label><input type="radio" name="shtex" value="solid"><i class="sw" data-t="solid"></i>Solid background</label>
       <label><input type="radio" name="shtex" value="clear"><i class="sw"></i>Eraser</label>
     </div></fieldset>
-    <fieldset><legend>Colour</legend><div class="opts" id="shade-col"></div></fieldset>
+    <fieldset><legend id="shade-col-legend">Texture colour</legend><div class="opts" id="shade-col"></div></fieldset>
+    <fieldset><legend>Clicking a square</legend><div class="opts" id="shade-mode"><label><input type="radio" name="shmode" value="shade" checked>Shades it</label><label><input type="radio" name="shmode" value="type">Selects it for typing</label></div></fieldset>
     <div class="addrow" style="margin:0"><button class="sm" id="shade-undo" disabled>Undo</button><button class="sm" id="shade-clear">Clear all shading</button></div>
   </div>
   <div id="shadegrid" tabindex="0" aria-labelledby="shade-h" aria-describedby="shade-help"></div>
