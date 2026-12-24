@@ -24,10 +24,10 @@ async def main():
         await pg.evaluate("(() => { const i = document.querySelector('.swin[data-i=\"0\"]'); i.value = '#ff66cc'; i.dispatchEvent(new Event('change', {bubbles: true})); })()")
         lab = await pg.evaluate("document.querySelector('input[name=shcol][value=p0]').parentElement.textContent")
         print('preset label now:', lab, '|', await pg.inner_text('#shadeinfo'))
-        st0 = await cell(1).get_attribute('style'); print('square 2 (stripes) follows (darkened pink):', '880467' in (st0 or '') and '07019d' not in (st0 or ''), '|', await undo(), '| reset enabled', not await pg.is_disabled('#shade-resetcol'))
+        st0 = await cell(1).get_attribute('style'); print('square 2 (stripes) follows (pink as picked):', 'ff66cc' in (st0 or '') and '2c4efe' not in (st0 or ''), '|', await undo(), '| reset enabled', not await pg.is_disabled('#shade-resetcol'))
         await pg.click('#shade-undo')
         lab = await pg.evaluate("document.querySelector('input[name=shcol][value=p0]').parentElement.textContent")
-        print('after undo:', lab, '| square 2 blue again:', '283f91' in (await cell(1).get_attribute('style') or ''), '|', await pg.inner_text('#shadeinfo'))
+        print('after undo:', lab, '| square 2 blue again:', '2c4efe' in (await cell(1).get_attribute('style') or ''), '|', await pg.inner_text('#shadeinfo'))
         # drag across 4 squares = one undo step
         await pg.check('input[name=shtex][value=hexes]')
         b1 = await cell(22).bounding_box(); b4 = await cell(25).bounding_box()

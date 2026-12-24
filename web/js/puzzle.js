@@ -70,7 +70,7 @@ function buildIpuz(grid, meta, clueOf, shade) {
 // Textures are small repeating SVG tiles drawn in the colour over white; solid is a light tint so letters stay readable.
 const TEXTURES = ['stripes', 'hexes', 'squiggles', 'topthird', 'solid'];
 function textureSVG(t, color) {
-  const st = `stroke="${darkHex(color)}" fill="none" stroke-linecap="round"`;
+  const st = `stroke="${color}" fill="none" stroke-linecap="round"`;
   if (t === 'stripes') return `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path d="M-2 2l4-4M0 8L8 0M6 10l4-4" ${st} stroke-width="1.6"/></svg>`;
   if (t === 'hexes') return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="10.392"><path d="M0 5.196L3 0H9L12 5.196L9 10.392H3ZM12 5.196H18" ${st} stroke-width="1.2" stroke-linejoin="round"/></svg>`;
   if (t === 'squiggles') return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7"><path d="M0 3.5Q3 0.5 6 3.5T12 3.5" ${st} stroke-width="1.4"/></svg>`;
@@ -102,11 +102,11 @@ function tintHex(hex, a = TINT_A) {
   for (let k = a; k >= 0; k -= 0.02) { const t = c.map(x => 255 - (255 - x) * k); if (blackContrast(t) >= 4.5) return rgbHex(t); }
   return '#ffffff';
 }
-// Texture colours (stripes, hexes, squiggles, top third) are darker: each keeps at least TX_CONTRAST (2:1) WCAG contrast with white
-// and with every solid background preset (BG_SET, set by the app when the presets change), so a texture shows on any background. A
-// colour that is too light is darkened in OKLCH (lightness lowered, hue and chroma kept as far as the screen gamut allows), so it
-// stays recognisably the colour that was picked. Letters on textured squares get a white halo (see .tx) so black text stays readable.
-const TX_CONTRAST = 2;
+// Texture colours (stripes, hexes, squiggles, top third): the preset defaults keep at least TX_CONTRAST (1.25:1) WCAG contrast with
+// white and with every solid background preset (BG_SET), so a texture shows on any background; colours the person picks are drawn
+// exactly as picked (user decision 2026-12-24). darkHex (lower OKLCH lightness, keep hue and chroma) is kept for checks and tools.
+// Letters on textured squares get a white halo (see .tx) so black text stays readable.
+const TX_CONTRAST = 1.25;
 let BG_SET = ['#689ef6', '#a4fecf', '#c3504c', '#fdc470', '#a3679f', '#959897'];
 function setShadeBackgrounds(list) { BG_SET = list.slice(); darkCache.clear(); }
 const darkCache = new Map();
@@ -144,7 +144,7 @@ function shadeCSS(v) {
   const bg = v.b ? tintHex(v.b) : '#fff';
   if (!v.t) return `background:${bg};`;
   // top third: a band of the texture colour across the top third of the square (the clue number on it gets the white halo)
-  if (v.t === 'topthird') return `background:linear-gradient(to bottom,${darkHex(v.c)} 0,${darkHex(v.c)} 33.333%,transparent 33.333%),${bg};`;
+  if (v.t === 'topthird') return `background:linear-gradient(to bottom,${v.c} 0,${v.c} 33.333%,transparent 33.333%),${bg};`;
   return `background:url("data:image/svg+xml,${encodeURIComponent(textureSVG(v.t, v.c))}") repeat,${bg};`;
 }
 function textureCSS(t, color) { return t && color ? shadeCSS(t === 'solid' ? { b: color } : { t, c: color }) : ''; }
@@ -170,4 +170,4 @@ td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Ma
 <div class="cls">${list(across, 'Across')}${list(down, 'Down')}</div></body></html>`;
 }
 
-if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex, lineHex, darkHex, setShadeBackgrounds, contrast, OLD_PRESETS };
+if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex, lineHex, darkHex, setShadeBackgrounds, contrast, toOklch, fromOklch, OLD_PRESETS };

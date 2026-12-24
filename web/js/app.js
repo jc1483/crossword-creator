@@ -202,7 +202,7 @@ async function saveSession(reason) {
   if (!engine || !session.id) return;
   // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
   const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted, letters, presets: { bg: shadePresets, tx: texPresets },
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted, letters, presets: { bg: shadePresets, tx: texPresets, at: presetsAt },
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -220,7 +220,7 @@ async function loadSession(rec) {
     if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
     groupInfo(); autoLabels(); saveSettings();
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; if (rec.presets) restorePresets(rec.presets); shading = rec.shading || {}; migrateShading(); pasted = rec.pasted || null; letters = rec.letters || {}; shadeSig = ''; resetUndo(); render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; if (rec.presets) restorePresets(rec.presets); shading = rec.shading || {}; migrateShading(!rec.presets); pasted = rec.pasted || null; letters = rec.letters || {}; shadeSig = ''; resetUndo(); render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
@@ -1093,25 +1093,29 @@ let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1, clickMod
 const shadeKey = F => F.kind === 'pasted' ? 'P' : F.L ? 'L' + F.L.id : 'fb';
 function curShade(F) { return (F && shading[shadeKey(F)]) || {}; }
 // Two groups of six preset colours, each changeable (kept in this browser) and keeping their names: light background colours (black
-// text 4.5:1 or better) and darker texture colours (2:1 or better against white and every background preset; js/puzzle.js darkHex).
+// text 4.5:1 or better) and texture colours (defaults 1.25:1 or better against white and every background preset; picks used as chosen).
 // The colour bar shows the texture group for stripes / hexes / squiggles / top third and the background group for Solid background.
-const TEX_DEFAULTS = [['Blue', '#283f91'], ['Green', '#024c2f'], ['Red', '#791b27'], ['Orange', '#673d01'], ['Purple', '#73126a'], ['Grey', '#424141']];
-// the first texture set (3:1, near-black) moves to these
-const OLD_TEX = { '#07019d': '#283f91', '#0f3225': '#024c2f', '#350405': '#791b27', '#3c2703': '#673d01', '#2a0334': '#73126a', '#1a1b20': '#424141' };
+const TEX_DEFAULTS = [['Blue', '#2c4efe'], ['Green', '#0b7701'], ['Red', '#ce020e'], ['Orange', '#ad4600'], ['Purple', '#9803ef'], ['Grey', '#666666']];
+// earlier texture sets (3:1 near-black, then 2:1) move to these
+const OLD_TEX = { '#07019d': '#2c4efe', '#0f3225': '#0b7701', '#350405': '#ce020e', '#3c2703': '#ad4600', '#2a0334': '#9803ef', '#1a1b20': '#666666',
+  '#283f91': '#2c4efe', '#024c2f': '#0b7701', '#791b27': '#ce020e', '#673d01': '#ad4600', '#73126a': '#9803ef', '#424141': '#666666' };
 const PRESETS_KEY = 'xwgen-shade-presets', TPRESETS_KEY = 'xwgen-texture-presets';
 const loadPresets = (key, defs, fix) => { try { const a = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(a) && a.length === defs.length && a.every(h => /^#[0-9a-f]{6}$/i.test(h))) return a.map(h => fix(h.toLowerCase())); } catch (e) {} return defs.map(x => x[1]); };
 let shadePresets = loadPresets(PRESETS_KEY, SHADE_DEFAULTS, h => OLD_PRESETS[h] || h);   // old default colours move to the new defaults
 setShadeBackgrounds(shadePresets);
-let texPresets = loadPresets(TPRESETS_KEY, TEX_DEFAULTS, h => darkHex(OLD_TEX[h] || h));
-const savePresets = () => { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(shadePresets)); localStorage.setItem(TPRESETS_KEY, JSON.stringify(texPresets)); } catch (e) {} };
+let texPresets = loadPresets(TPRESETS_KEY, TEX_DEFAULTS, h => OLD_TEX[h] || h);
+// presetsAt = when the colours were last changed; a session stores it too, so loading a session never brings back older colours
+let presetsAt = (() => { try { return localStorage.getItem(TPRESETS_KEY) || localStorage.getItem(PRESETS_KEY) ? Number(localStorage.getItem('xwgen-presets-at')) || 1 : 0; } catch (e) { return 0; } })();
+const savePresets = (at) => { presetsAt = at || Date.now(); try { localStorage.setItem(PRESETS_KEY, JSON.stringify(shadePresets)); localStorage.setItem(TPRESETS_KEY, JSON.stringify(texPresets)); localStorage.setItem('xwgen-presets-at', String(presetsAt)); } catch (e) {} };
 const presetName = i => SHADE_DEFAULTS[i][0];   // presets keep their names even when changed (user request)
 const shadeTex = () => (document.querySelector('input[name=shtex]:checked') || {}).value || 'stripes';
 let colGroup = 'tx';   // which group the colour bar shows ('bg' or 'tx'); the eraser keeps the last one
 const groupOf = t => t === 'solid' ? 'bg' : t === 'clear' ? colGroup : 'tx';
 const presetsOf = g => g === 'bg' ? shadePresets : texPresets;
 const defaultsOf = g => g === 'bg' ? SHADE_DEFAULTS : TEX_DEFAULTS;
-const fitColour = (g, hex) => g === 'bg' ? tintHex(hex) : darkHex(hex);   // lighten a background for black text / darken a texture colour
-let customCol = { bg: '#9fd8e0', tx: '#0e4a52' };
+const fitColour = (g, hex) => g === 'bg' ? tintHex(hex) : hex;   // a background is lightened for black text; a texture colour is used as picked
+let customCol = (() => { try { const c = JSON.parse(localStorage.getItem('xwgen-custom-colours') || 'null'); if (c && /^#[0-9a-f]{6}$/i.test(c.bg) && /^#[0-9a-f]{6}$/i.test(c.tx)) return c; } catch (e) {} return { bg: '#9fd8e0', tx: '#0e4a52' }; })();
+const saveCustom = () => { try { localStorage.setItem('xwgen-custom-colours', JSON.stringify(customCol)); } catch (e) {} };
 const shadeCol = () => { const r = document.querySelector('input[name=shcol]:checked'), v = r ? r.value : 'p0'; return v === 'custom' ? customCol[colGroup] : presetsOf(colGroup)[+v.slice(1)] || presetsOf(colGroup)[0]; };
 const colourName = hex => { hex = String(hex).toLowerCase(); let i = texPresets.indexOf(hex); if (i >= 0) return 'dark ' + presetName(i).toLowerCase(); i = shadePresets.indexOf(hex); return i >= 0 ? presetName(i).toLowerCase() : `colour ${hex}`; };
 function updateTexSwatches() {
@@ -1128,19 +1132,21 @@ function renderColourBar() {
 }
 // colours saved with a session (the session is kept in IndexedDB, so they survive even where this browser's localStorage does not)
 function restorePresets(p) {
+  if (presetsAt && !(p.at > presetsAt)) return;   // this browser's colours are as new or newer
   const ok = a => Array.isArray(a) && a.length === 6 && a.every(h => /^#[0-9a-f]{6}$/i.test(h));
   if (ok(p.bg)) { shadePresets = p.bg.map(h => OLD_PRESETS[h.toLowerCase()] || h.toLowerCase()); setShadeBackgrounds(shadePresets); }
-  if (ok(p.tx)) texPresets = p.tx.map(h => darkHex(OLD_TEX[h.toLowerCase()] || h.toLowerCase()));
-  savePresets(); if ($('shade-col')) renderColourBar();
+  if (ok(p.tx)) texPresets = p.tx.map(h => OLD_TEX[h.toLowerCase()] || h.toLowerCase());
+  savePresets(p.at || 1); if ($('shade-col')) renderColourBar();
 }
 // texture colours saved before there were two groups were light (a background preset): they move to the texture preset of the same
-// name; any other texture colour is darkened when drawn
-function migrateShading() {
+// name (only for sessions saved before the two sets; a texture colour picked since then is kept as picked); colours of the earlier
+// texture default sets move to the current defaults
+function migrateShading(oldSession) {
   const light = new Map(); SHADE_DEFAULTS.forEach(([, h], i) => light.set(h, i)); shadePresets.forEach((h, i) => light.set(h, i));
   for (const [o, n] of Object.entries(OLD_PRESETS)) if (light.has(n)) light.set(o, light.get(n));
   for (const k of Object.keys(shading)) for (const id of Object.keys(shading[k])) {
     const v = shadeNorm(shading[k][id]); if (!v) continue;
-    if (v.c && light.has(v.c.toLowerCase())) v.c = texPresets[light.get(v.c.toLowerCase())];
+    if (oldSession && v.c && light.has(v.c.toLowerCase())) v.c = texPresets[light.get(v.c.toLowerCase())];
     else if (v.c && OLD_TEX[v.c.toLowerCase()]) v.c = OLD_TEX[v.c.toLowerCase()];
     shading[k][id] = v;
   }
@@ -1162,7 +1168,7 @@ function undoShade() {
   $('shadeinfo').textContent = `Undone: ${u.what}.`;
 }
 function resetUndo() { undoStack = []; if ($('shade-undo')) updateUndo(); }
-// change preset i of group g to a new colour (lightened / darkened to fit its group): squares painted with the old colour take the new
+// change preset i of group g to a new colour (a background is lightened for black text; a texture colour is kept): squares painted with the old colour take the new
 // one. A changed background preset can make texture presets need darkening; they are refitted (and their squares follow).
 function setPreset(g, i, hex) {
   const P = presetsOf(g); hex = fitColour(g, hex.toLowerCase()); const old = P[i]; if (hex === old) return false;
@@ -1170,7 +1176,7 @@ function setPreset(g, i, hex) {
   const recolour = (field, from, to) => { for (const k of Object.keys(shading)) for (const id of Object.keys(shading[k])) {
     const v = shadeNorm(shading[k][id]); if (v && v[field] && v[field].toLowerCase() === from) { v[field] = to; shading[k][id] = v; } } };
   recolour(g === 'bg' ? 'b' : 'c', old, hex);
-  if (g === 'bg') { setShadeBackgrounds(shadePresets); texPresets.forEach((h, j) => { const d = darkHex(h); if (d !== h) { texPresets[j] = d; recolour('c', h, d); } }); }
+  if (g === 'bg') setShadeBackgrounds(shadePresets);
   savePresets(); return true;
 }
 (function buildShadeBar() {
@@ -1183,14 +1189,14 @@ function setPreset(g, i, hex) {
         const now = presetsOf(g)[i];
         renderColourBar(); document.querySelector(`input[name=shcol][value=p${i}]`).checked = true; updateTexSwatches();
         endAction(before, `changing the ${was.toLowerCase()} ${what} colour`); if (shadeF) shadeChanged(); else saveSoon();
-        $('shadeinfo').textContent = `${was} ${what} colour is now ${now}${now !== t.value.toLowerCase() ? ` (${g === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 2:1 contrast with every background colour'})` : ''}; squares painted with it changed too.`;
+        $('shadeinfo').textContent = `${was} ${what} colour is now ${now}${now !== t.value.toLowerCase() ? ` (lightened so black letters stay readable)` : ''}; squares painted with it changed too.`;
       } else { t.value = presetsOf(g)[i]; $('shadeinfo').textContent = `${was} ${what} colour: ${t.value} is what that choice comes out as after ${g === 'bg' ? 'lightening' : 'darkening'}, so nothing changed.`; }
       return;
     }
     if (t.id === 'shade-custom') {
-      const fit = fitColour(colGroup, t.value.toLowerCase()); customCol[colGroup] = fit; t.value = fit;
+      const picked = t.value.toLowerCase(), fit = fitColour(colGroup, picked); customCol[colGroup] = fit; t.value = fit; saveCustom();
       document.querySelector('input[name=shcol][value=custom]').checked = true;
-      if (fit !== t.value.toLowerCase()) $('shadeinfo').textContent = `Custom colour ${colGroup === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 2:1 contrast with every background colour'}: ${fit}.`;
+      if (fit !== picked) $('shadeinfo').textContent = `Custom colour lightened so black letters stay readable: ${fit}.`;
     }
     updateTexSwatches();
   });

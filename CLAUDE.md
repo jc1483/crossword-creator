@@ -1140,6 +1140,21 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      (`restorePresets`); a colour change saves the session. Test `web/test/browser16.py` (colours come back after wiping localStorage);
      palette.js, browser13/14/15 pass.
 
+92. **Lighter, more saturated texture colours; picks kept exactly; colour-saving fix (2026-12-24, user requests).**
+   - User chose (survey, sheet `bench/palette/texture_options.png`) 1.25:1 against white and every background preset, and that their own
+     texture picks are used exactly as picked. New defaults (`bench/palette/candidates.js 1.25`: per hue the lightest, most saturated OKLCH
+     colour on the darker side of the backgrounds that keeps 1.25:1): Blue #2c4efe, Green #0b7701, Red #ce020e, Orange #ad4600, Purple
+     #9803ef, Grey #666666 (contrast 1.25–1.27). Both earlier default sets map to these (`OLD_TEX`). Texture colours are drawn as stored
+     (no `darkHex` when rendering; `fitColour('tx')` is the identity; a background change no longer refits textures); backgrounds are still
+     lightened for black text. Light background colours used as textures are moved to the texture set only for sessions saved before the
+     two sets (`migrateShading(!rec.presets)`), so a light texture colour picked on purpose stays.
+   - **Saving bug fixed:** a session holds the colours too (entry 91), and loading it always restored them, so a session saved before a
+     change (e.g. the page reloaded within the 1.5 s save delay, or a large session still writing) brought the old colours back over the
+     newer ones in localStorage. Now `presetsAt` (time of the last change, localStorage `xwgen-presets-at`, session `presets.at`) decides:
+     a session's colours are used only if newer. The Custom colour of each set is now remembered too (`xwgen-custom-colours`).
+   - Tests: palette.js (1.25:1), browser13 (pick kept as picked), browser15, browser16 (session restore), immediate-reload check; browser10/12/14
+     pass, axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
