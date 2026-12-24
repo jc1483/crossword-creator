@@ -264,6 +264,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 #shadegrid div.b{background:#111}#shadegrid div small{position:absolute;top:1px;left:2px;font-size:clamp(5px,0.9vw,8px);font-weight:600}
 #shadegrid:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 #shadegrid div.cur{outline:3px solid var(--focus);outline-offset:-3px;z-index:1}
+#pz-paste-d{margin:4px 0 14px}#pz-paste-d summary{cursor:pointer;font-weight:600}#pz-pastebox{width:100%;min-height:9em;font-family:ui-monospace,Menlo,Consolas,monospace}
 .cluecols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}@media(max-width:800px){.cluecols{grid-template-columns:1fr}}
 .cluecols h3{margin:0 0 6px}.clue{display:grid;grid-template-columns:3.2em minmax(0,9em) minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}
 .clue b{text-align:right}.clue code{font:600 14px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}.clue input{width:100%}
@@ -280,11 +281,18 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 
   <div class="addrow" style="margin-top:12px"><button id="export" class="sm">Export run results (.json)</button><span class="help" style="margin:0">Everything this session learned: every layout checked (with its scoring features), why rejected ones failed, probe and fill results, and a timeline of which method improved what. Upload the file in a chat for analysis.</span></div>
     </div></div>
-  <section id="puzzle" hidden>
+  <section id="puzzle">
 <div class="panel" data-key="puzzle">
     <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-puzzle" data-panel="puzzle" data-default="1"><span class="chev" aria-hidden="true"></span>Finished puzzle</button></h2>
     <div class="pbody" id="pb-puzzle">
     <p class="help" id="puzzleinfo"></p>
+  <details id="pz-paste-d"><summary>Paste a filled grid</summary>
+    <p class="help" id="pz-paste-help">Paste a finished grid, one row per line: letters, with <b>#</b> or <b>.</b> for black squares (spaces between squares are optional; lines of text such as notes are skipped). It takes the place of the generator's fill in this section, so you can write clues, shade squares and download the puzzle. Clues and shading are saved with the session.</p>
+    <textarea id="pz-pastebox" spellcheck="false" aria-label="Filled grid" aria-describedby="pz-paste-help" placeholder="B A S E D # O W L # …"></textarea>
+    <div class="addrow"><button class="sm" id="pz-usepaste">Use this grid</button></div>
+  </details>
+  <div class="addrow" style="margin:-6px 0 12px"><button class="sm" id="pz-unpaste">Stop using the pasted grid</button><span class="help" id="pz-pasteinfo" aria-live="polite" style="margin:0"></span></div>
+  <div id="pz-work">
   <div class="form" style="max-width:640px"><label for="pz-title">Title</label><input type="text" id="pz-title" style="max-width:100%"><label for="pz-author">Author</label><input type="text" id="pz-author" style="max-width:100%"></div>
   <h3 id="shade-h" style="margin:14px 0 4px">Shade squares</h3>
   <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. With the keyboard: focus the grid, move with the arrow keys, press Space to shade and Delete to clear. Shading is saved with the session and printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
@@ -303,6 +311,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
   <p class="help" id="shadeinfo" aria-live="polite"></p>
   <div class="cluecols"><div><h3>Across</h3><div id="clues-a"></div></div><div><h3>Down</h3><div id="clues-d"></div></div></div>
   <div class="addrow" style="margin-top:12px"><button class="sm" id="ex-puz">Download .puz</button><button class="sm" id="ex-ipuz">Download ipuz</button><button class="sm" id="ex-print">Download printable puzzle</button><button class="sm" id="ex-key">Download answer key</button><span class="help" style="margin:0">Clues save with the session. .puz opens in Across Lite and most crossword apps; the printable pages are HTML files to print or save as PDF.</span></div>
+  </div>
     </div></div>
   </section>
 

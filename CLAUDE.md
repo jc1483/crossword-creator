@@ -1026,6 +1026,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    has no shading. Test `web/test/browser10.py` (export 14:55: click, drag, keyboard, erase, save + reload, printable 5 textured
    squares, ipuz 5 styled cells, axe clean light + dark, no page errors).
 
+84. **Paste a filled grid for clues and shading (2026-12-24, user request).** Finished puzzle panel (now always shown; its work area `#pz-work`
+   is hidden until there is a grid): "Paste a filled grid" (`#pz-pastebox`, `parseFilledGrid`: rows of single-character squares,
+   space-separated or packed, `#`/`.` = black, lines with longer tokens such as notes skipped, errors name the row and square) → `pasted`
+   (rows of letters/'#'), saved in the session record; `finishedGrid()` returns it first (`kind: 'pasted'`), so clues, shading (key `P`) and
+   all downloads use it; info line counts entries not in the word list and 2-letter entries; "Stop using the pasted grid" (shown only while
+   one is in use) goes back to the generator's fill. Pasting with no engine yet creates one for the current session. `render()` now draws the
+   puzzle panel even without an engine; `renderPuzzle(force)` redraws the clues even when focus is inside the panel. Test
+   `web/test/browser11.py` (fresh profile: bad paste message, paste the #5305 example file, 140 clue rows, clue + shading survive a reload,
+   answer key has them, stop button, axe clean light + dark); browser10 still passes.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

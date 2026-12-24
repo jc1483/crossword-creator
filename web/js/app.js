@@ -202,7 +202,7 @@ async function saveSession(reason) {
   if (!engine || !session.id) return;
   // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
   const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading,
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted,
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -220,7 +220,7 @@ async function loadSession(rec) {
     if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
     groupInfo(); autoLabels(); saveSettings();
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; shading = rec.shading || {}; shadeSig = ''; render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; shading = rec.shading || {}; pasted = rec.pasted || null; shadeSig = ''; render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
@@ -272,7 +272,7 @@ $('importsess').addEventListener('click', async () => {
 });
 function resetView() {
   selected = null; for (const s of STAGES) stationState(s, '', false);
-  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; shading = {}; shadeSig = ''; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
+  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; shading = {}; pasted = null; shadeSig = ''; drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
   $('status').textContent = 'Ready'; ui();
 }
 
@@ -449,7 +449,7 @@ function newEngine(c, id, name) {
     minScore: c.minScore, dictFor: s => wordsFor(s).bytes, wordScore: WORDS, fillCheckSecs: 60,
     onSolved: () => alertUser('Crossword filled!', 'A complete fill was found.'),
     onFallback: fb => alertUser('Fallback fill found', `A fill with words scored ${fb.score}+ (${fb.weak.length} weak entries).`) });
-  clues = {}; pzMeta = { title: '', author: '' }; shading = {}; shadeSig = '';
+  clues = {}; pzMeta = { title: '', author: '' }; shading = {}; pasted = null; shadeSig = '';
   sessKey = keyOf(c); selected = null; sessSettings = getSettings();
   if (id) { session = { id, name }; $('sessname').value = name; }
   return engine;
@@ -568,7 +568,7 @@ let renderTimer = null;
 function scheduleRender() { if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 400); }
 function render() {
   $('status').innerHTML = statusText(); ui();
-  if (!engine) return;
+  if (!engine) { renderPuzzle(); return; }
   const ranked = engine.ranked();
   if (running && currentStage) $('s-' + currentStage).textContent = 'Running… ' + stageSummary(currentStage);
   // complete fills first, one row per fill, best ranking score first; then layouts without a fill
@@ -877,7 +877,7 @@ $('editrun').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- finished puzzle: clues and exports
-let clues = {}, pzMeta = { title: '', author: '' }, shading = {}, shadeSig = '';   // shading: { 'L<id>' or 'fb': { 'r,c': [texture, colour] } }
+let clues = {}, pzMeta = { title: '', author: '' }, shading = {}, shadeSig = '', pasted = null;   // pasted: rows of letters / '#' (a filled grid the person pasted)   // shading: { 'L<id>' or 'fb': { 'r,c': [texture, colour] } }
 // the complete fill the puzzle section uses: the fill shown in the grid (a picked fill row, or a filled layout's best-ranked fill),
 // else the best-ranked fill overall; null if nothing has filled
 function puzzleFill() {
@@ -886,7 +886,8 @@ function puzzleFill() {
   if (f) return { fill: f, L };
   const top = engine.rankedFills()[0]; return top ? { fill: top.fill, L: top.L } : null;
 }
-function finishedGrid() {   // the filled grid shown in the puzzle section: the selected fill, else the fallback fill
+function finishedGrid() {   // the filled grid shown in the puzzle section: a pasted grid, else the selected fill, else the fallback fill
+  if (pasted) return { kind: 'pasted', g: pasted.map(row => row.map(x => x === '#' ? null : x)) };
   if (!engine) return null;
   const pf = puzzleFill();
   const src = pf ? { grid: pf.fill.grid, kind: 'fill', fill: pf.fill, L: pf.L } : (engine.fallbacks.length ? { grid: engine.fallbacks[0].grid, kind: 'fallback', fb: engine.fallbacks[0] } : null);
@@ -898,17 +899,20 @@ function finishedGrid() {   // the filled grid shown in the puzzle section: the 
   return Object.assign(src, { g });
 }
 const clueKey = e => e.w;
-function renderPuzzle() {
+function renderPuzzle(force) {
   const F = finishedGrid(), sec = $('puzzle');
-  if (!F) { sec.hidden = true; return; }
-  sec.hidden = false;
+  sec.hidden = false; $('pz-work').hidden = !F; $('pz-unpaste').hidden = !pasted;
+  if (!F) { $('puzzleinfo').textContent = 'No complete fill yet. Run the search, or paste a grid you filled yourself.'; $('pz-paste-d').open = true; return; }
   const { across, down } = numberGrid(F.g), weak = new Set((F.fb ? F.fb.weak : (F.fill && F.fill.weak) || []).map(w => w.w.toUpperCase()));
   const nf = F.L ? engine.fillsOf(F.L.id).length : 0, k = F.L ? engine.fillsOf(F.L.id).indexOf(F.fill) : -1;
   const which = F.kind === 'fill' && F.L ? `Layout #${F.L.id}${nf > 1 ? `, fill ${k + 1} of ${nf}` : ''} (select another fill under Best layouts to use it here). ` : '';
-  $('puzzleinfo').textContent = F.kind === 'fill' ? `${which}Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
+  if (F.kind === 'pasted') {
+    const all = [...across, ...down], unknown = all.filter(e => e.w.length > 2 && !WORDS.has(e.w.toLowerCase())).length, short = all.filter(e => e.w.length < 3).length;
+    $('puzzleinfo').textContent = `Your pasted grid: ${F.g.length}×${F.g[0].length}, ${across.length} across and ${down.length} down entries${unknown ? `, ${unknown} not in the word list (fine for theme words or words you chose)` : ''}${short ? `, ${short} of 2 letters` : ''}. Write a clue for each; they are saved with the session.`;
+  } else $('puzzleinfo').textContent = F.kind === 'fill' ? `${which}Filled grid, ${across.length} across and ${down.length} down entries${weak.size ? ` (${weak.size} weaker, underlined)` : ''}. Write a clue for each; they are saved with the session.`
     : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
   renderShade(F);
-  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
+  if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
   const row = e => `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><input type="text" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}"></div>`;
   $('clues-a').innerHTML = across.map(row).join(''); $('clues-d').innerHTML = down.map(row).join('');
   if (document.activeElement !== $('pz-title')) $('pz-title').value = pzMeta.title || session.name || '';
@@ -928,11 +932,47 @@ $('ex-puz').addEventListener('click', () => { const F = finishedGrid(); if (F) s
 $('ex-ipuz').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + '.ipuz', new TextEncoder().encode(JSON.stringify(buildIpuz(F.g, meta(), clueOf, curShade(F)), null, 1)), 'application/json'); });
 $('ex-print').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' puzzle.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, false, curShade(F))), 'text/html'); });
 $('ex-key').addEventListener('click', () => { const F = finishedGrid(); if (F) saveBytes(fileBase() + ' answers.html', new TextEncoder().encode(buildPrintable(F.g, meta(), clueOf, true, curShade(F))), 'text/html'); });
+// ---------------------------------------------------------------- finished puzzle: paste a grid you filled yourself
+// Rows of single-character squares (space-separated or packed); # or . = black square; lines with longer tokens (notes) are skipped.
+function parseFilledGrid(text) {
+  const rows = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    const toks = line.split(/\s+/);
+    const row = toks.every(t => t.length === 1) ? toks : (toks.length === 1 ? [...line] : null);
+    if (row) rows.push(row);
+  }
+  if (rows.length < 3) throw new Error('paste at least 3 rows of squares');
+  const W = rows[0].length;
+  if (W < 3) throw new Error('rows need at least 3 squares');
+  const bad = rows.findIndex(r => r.length !== W);
+  if (bad >= 0) throw new Error(`row ${bad + 1} has ${rows[bad].length} squares, row 1 has ${W}`);
+  const out = rows.map((r, i) => r.map((x, j) => {
+    if (x === '#' || x === '.') return '#';
+    if (/^[A-Za-z]$/.test(x)) return x.toUpperCase();
+    throw new Error(`row ${i + 1}, square ${j + 1} is “${x}”: use letters for filled squares and # or . for black squares`);
+  }));
+  if (!out.some(r => r.some(x => x !== '#'))) throw new Error('the grid has no letters');
+  return out;
+}
+$('pz-usepaste').addEventListener('click', async () => {
+  let g; try { g = parseFilledGrid($('pz-pastebox').value); } catch (e) { $('pz-pasteinfo').textContent = 'Not used: ' + e.message + '.'; return; }
+  if (!engine) { if (!session.id) startNewSession(); newEngine(config()); }
+  pasted = g; shadeSig = ''; $('pz-pastebox').value = '';
+  $('pz-pasteinfo').textContent = `Using your ${g.length}×${g[0].length} grid.`;
+  log(`Using a pasted ${g.length}×${g[0].length} filled grid for clues, shading and downloads.`);
+  render(); renderPuzzle(true); await saveSession('pasted grid');
+});
+$('pz-unpaste').addEventListener('click', async () => {
+  if (!pasted) return;
+  if (!confirm('Stop using the pasted grid? Its clues stay saved (they are kept per answer), and its shading is kept in case you paste it again.')) return;
+  pasted = null; shadeSig = ''; $('pz-pasteinfo').textContent = 'Back to the generator’s fill.'; render(); renderPuzzle(true); await saveSession('pasted grid removed');
+});
 // ---------------------------------------------------------------- finished puzzle: shading squares with textures
 const SHADE_COLOURS = [['Blue', '#2f6fb3'], ['Green', '#2e8b57'], ['Red', '#c0392b'], ['Orange', '#d4840a'], ['Purple', '#7b4fa0'], ['Grey', '#666666']];
 const TEX_NAME = { stripes: 'stripes', hexes: 'hexes', squiggles: 'squiggles', solid: 'solid' };
 let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1;
-const shadeKey = F => F.L ? 'L' + F.L.id : 'fb';
+const shadeKey = F => F.kind === 'pasted' ? 'P' : F.L ? 'L' + F.L.id : 'fb';
 function curShade(F) { return (F && shading[shadeKey(F)]) || {}; }
 const shadeTex = () => (document.querySelector('input[name=shtex]:checked') || {}).value || 'stripes';
 const shadeCol = () => { const r = document.querySelector('input[name=shcol]:checked'); return r ? (r.value === 'custom' ? $('shade-custom').value : r.value) : SHADE_COLOURS[0][1]; };

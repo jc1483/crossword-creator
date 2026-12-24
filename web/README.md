@@ -20,6 +20,8 @@ Open `index.html` directly (works from `file://`), or serve the folder (`python3
 texture (stripes, hexes, squiggles or solid) in a colour, by mouse (click/drag) or keyboard (arrows, Space, Delete). Shading is saved
 per layout in the session (`shading`), drawn in the printable puzzle and answer key (SVG tiles, `textureCSS` in `js/puzzle.js`), kept
 as a cell colour in ipuz (no textures there) and left out of .puz (the format has none).
+**Paste a filled grid** (in the same panel): rows of letters with # or . for black squares (notes lines are skipped); it replaces the
+generator's fill there for clues, shading and downloads, is saved with the session (`pasted`), and "Stop using the pasted grid" goes back.
 
 Each stage has its own toggle and time budget. Sessions save in the browser (localStorage) and can be copied/pasted as JSON.
 
