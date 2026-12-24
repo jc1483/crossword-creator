@@ -59,7 +59,7 @@ function buildIpuz(grid, meta, clueOf, shade) {
     title: meta.title || '', author: meta.author || '', copyright: meta.copyright || '', notes: meta.notes || '',
     dimensions: { width: grid[0].length, height: grid.length },
     puzzle: grid.map((row, r) => row.map((ch, c) => { if (!ch) return '#'; const sh = shadeAt(shade, r, c);   // ipuz has no textures: shaded squares keep their colour
-      return sh ? { cell: nums[r][c] || 0, style: { color: sh[1].replace('#', '').toUpperCase() } } : nums[r][c]; })),
+      return sh ? { cell: nums[r][c] || 0, style: { color: (sh.b || sh.c).replace('#', '').toUpperCase() } } : nums[r][c]; })),
     solution: grid.map(row => row.map(ch => ch || '#')),
     clues: { Across: across.map(e => [e.n, clueOf(e) || '']), Down: down.map(e => [e.n, clueOf(e) || '']) }
   };
@@ -76,12 +76,26 @@ function textureSVG(t, color) {
   if (t === 'squiggles') return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="7"><path d="M0 3.5Q3 0.5 6 3.5T12 3.5" ${st} stroke-width="1.4"/></svg>`;
   return '';
 }
-function textureCSS(t, color) {
-  if (!t || !color) return '';
-  if (t === 'solid') return `background:${color}59;`;
-  return `background:#fff url("data:image/svg+xml,${encodeURIComponent(textureSVG(t, color))}") repeat;`;
+// A shaded square is { b: background colour, t: texture, c: texture colour } (either layer may be missing); the older one-layer
+// form [texture, colour] still loads. Colours are "#rrggbb"; the background is drawn as an opaque light tint (35% colour on white),
+// so it looks the same on screen and on paper, and the texture lines are drawn on top of it.
+function shadeNorm(v) {
+  if (!v) return null;
+  if (Array.isArray(v)) return v[0] === 'solid' ? { b: v[1] } : { t: v[0], c: v[1] };
+  return (v.t || v.b) ? v : null;
 }
-const shadeAt = (shade, r, c) => shade && shade[r + ',' + c];
+function tintHex(hex, a = 0.35) {
+  const n = parseInt(String(hex).replace('#', ''), 16), m = x => Math.round(255 - (255 - x) * a);
+  return '#' + [m(n >> 16 & 255), m(n >> 8 & 255), m(n & 255)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+function shadeCSS(v) {
+  v = shadeNorm(v); if (!v) return '';
+  const bg = v.b ? tintHex(v.b) : '#fff';
+  if (!v.t) return `background:${bg};`;
+  return `background:url("data:image/svg+xml,${encodeURIComponent(textureSVG(v.t, v.c))}") repeat,${bg};`;
+}
+function textureCSS(t, color) { return t && color ? shadeCSS(t === 'solid' ? { b: color } : { t, c: color }) : ''; }
+const shadeAt = (shade, r, c) => shadeNorm(shade && shade[r + ',' + c]);
 
 const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Printable page (puzzle with empty squares, or the answer key with letters)
@@ -89,7 +103,7 @@ function buildPrintable(grid, meta, clueOf, key, shade) {
   const { nums, across, down } = numberGrid(grid), N = grid.length, W = grid[0].length;
   const cell = Math.min(36, Math.floor(680 / W));
   const cells = grid.map((row, r) => row.map((ch, c) => ch
-    ? `<td${shadeAt(shade, r, c) ? ` style='${textureCSS(...shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
+    ? `<td${shadeAt(shade, r, c) ? ` style='${shadeCSS(shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
   const list = (es, name) => `<div class="cl"><h2>${name}</h2><ol>${es.map(e => `<li value="${e.n}">${escH(clueOf(e) || '')}${key ? ` <b>${e.w}</b>` : ''}</li>`).join('')}</ol></div>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escH(meta.title || 'Crossword')}${key ? ' (answers)' : ''}</title>
 <style>body{font:14px/1.4 Georgia,serif;color:#000;margin:24px}h1{font-size:24px;margin:0}p.by{margin:2px 0 14px}
@@ -102,4 +116,4 @@ td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Ma
 <div class="cls">${list(across, 'Across')}${list(down, 'Down')}</div></body></html>`;
 }
 
-if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS };
+if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex };

@@ -988,8 +988,10 @@ const colourName = hex => { const k = SHADE_COLOURS.find(x => x[1].toLowerCase()
 function shadeCellText(F, r, c) {
   const where = `Row ${r + 1}, column ${c + 1}`;
   if (!F.g[r][c]) return `${where}: black square.`;
-  const sh = curShade(F)[r + ',' + c];
-  return `${where}, ${F.g[r][c]}: ${sh ? `${TEX_NAME[sh[0]]} in ${colourName(sh[1])}` : 'no shading'}.`;
+  const sh = shadeNorm(curShade(F)[r + ',' + c]);
+  if (!sh) return `${where}, ${F.g[r][c]}: no shading.`;
+  const parts = [sh.t ? `${TEX_NAME[sh.t]} in ${colourName(sh.c)}` : '', sh.b ? `${sh.t ? 'on ' : ''}solid ${colourName(sh.b)} background` : ''].filter(Boolean);
+  return `${where}, ${F.g[r][c]}: ${parts.join(' ')}.`;
 }
 function renderShade(F, force) {
   const el = $('shadegrid'); shadeF = F;
@@ -1002,7 +1004,7 @@ function renderShade(F, force) {
     const cur = document.activeElement === el && shadeCur[0] === r && shadeCur[1] === c ? ' cur' : '';
     if (!F.g[r][c]) { h += `<div class="b${cur}" data-k="${r * N + c}"></div>`; continue; }
     const s = sh[r + ',' + c];
-    h += `<div data-k="${r * N + c}"${cur ? ' class="cur"' : ''}${s ? ` style='${textureCSS(s[0], s[1])}'` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${F.g[r][c]}</div>`;
+    h += `<div data-k="${r * N + c}"${cur ? ' class="cur"' : ''}${s ? ` style='${shadeCSS(s)}'` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${F.g[r][c]}</div>`;
   }
   el.innerHTML = h;
   const n = Object.keys(sh).length;
@@ -1013,7 +1015,12 @@ function paintCell(k, erase) {
   if (!F.g[r] || !F.g[r][c]) return false;
   const key = shadeKey(F), t = erase ? 'clear' : shadeTex(), m = shading[key] || (shading[key] = {}), id = r + ',' + c;
   if (t === 'clear') { if (!m[id]) return false; delete m[id]; }
-  else { const v = [t, shadeCol()]; if (m[id] && m[id][0] === v[0] && m[id][1] === v[1]) return false; m[id] = v; }
+  else {   // two layers: solid sets the background colour, a texture is drawn on top; each keeps the other layer
+    const was = shadeNorm(m[id]) || {}, v = Object.assign({}, was), col = shadeCol();
+    if (t === 'solid') v.b = col; else { v.t = t; v.c = col; }
+    if (JSON.stringify(v) === JSON.stringify(m[id])) return false;
+    m[id] = v;
+  }
   if (!Object.keys(m).length) delete shading[key];
   return true;
 }
@@ -1021,9 +1028,11 @@ let shadeSave = null;
 const shadeChanged = () => { renderShade(shadeF, true); clearTimeout(shadeSave); shadeSave = setTimeout(() => saveSession(), 1500); };
 const cellUnder = e => { const d = document.elementFromPoint(e.clientX, e.clientY); const x = d && d.closest('#shadegrid [data-k]'); return x ? +x.dataset.k : -1; };
 $('shadegrid').addEventListener('pointerdown', e => {
-  if (e.button !== 0 || !shadeF) return; e.preventDefault(); $('shadegrid').focus();
+  if (e.button !== 0 || !shadeF) return; e.preventDefault();
+  const hit = e.target.closest && e.target.closest('#shadegrid [data-k]'), k0 = hit ? +hit.dataset.k : -1;   // read before focus redraws the grid
+  $('shadegrid').focus({ preventScroll: true });
   $('shadegrid').setPointerCapture(e.pointerId); painting = true; paintLast = -1;
-  const k = cellUnder(e); if (k < 0) return; const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; paintLast = k;
+  const k = k0 >= 0 ? k0 : cellUnder(e); if (k < 0) return; const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; paintLast = k;
   if (paintCell(k)) shadeChanged(); else renderShade(shadeF, true);
   $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
 });

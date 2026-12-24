@@ -295,13 +295,13 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
   <div id="pz-work">
   <div class="form" style="max-width:640px"><label for="pz-title">Title</label><input type="text" id="pz-title" style="max-width:100%"><label for="pz-author">Author</label><input type="text" id="pz-author" style="max-width:100%"></div>
   <h3 id="shade-h" style="margin:14px 0 4px">Shade squares</h3>
-  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. With the keyboard: focus the grid, move with the arrow keys, press Space to shade and Delete to clear. Shading is saved with the session and printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
+  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture is drawn on top of it, so you can paint a square solid first and then add stripes, hexes or squiggles in another colour (the eraser clears both). With the keyboard: focus the grid, move with the arrow keys, press Space to shade and Delete to clear. Shading is saved with the session and printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
   <div class="shadebar">
     <fieldset><legend>Texture</legend><div class="opts" id="shade-tex">
       <label><input type="radio" name="shtex" value="stripes" checked><i class="sw" data-t="stripes"></i>Stripes</label>
       <label><input type="radio" name="shtex" value="hexes"><i class="sw" data-t="hexes"></i>Hexes</label>
       <label><input type="radio" name="shtex" value="squiggles"><i class="sw" data-t="squiggles"></i>Squiggles</label>
-      <label><input type="radio" name="shtex" value="solid"><i class="sw" data-t="solid"></i>Solid</label>
+      <label><input type="radio" name="shtex" value="solid"><i class="sw" data-t="solid"></i>Solid background</label>
       <label><input type="radio" name="shtex" value="clear"><i class="sw"></i>Eraser</label>
     </div></fieldset>
     <fieldset><legend>Colour</legend><div class="opts" id="shade-col"></div></fieldset>

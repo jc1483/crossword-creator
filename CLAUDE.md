@@ -1036,6 +1036,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    `web/test/browser11.py` (fresh profile: bad paste message, paste the #5305 example file, 140 clue rows, clue + shading survive a reload,
    answer key has them, stop button, axe clean light + dark); browser10 still passes.
 
+85. **Two shading layers: solid background + texture on top (2026-12-24, user request).** A shaded square is now
+   `{ b: background colour, t: texture, c: texture colour }` (`js/puzzle.js` `shadeNorm` also reads the old `[texture, colour]` form);
+   painting "Solid background" sets `b` and keeps the texture, painting a texture sets `t`/`c` and keeps `b`, the eraser clears both.
+   `shadeCSS(v)`: SVG texture tile layered over an **opaque** tint (`tintHex`, 35% colour on white; the earlier `#rrggbb59` alpha showed the
+   grid's black gap colour through in the app). ipuz `style.color` = background colour, else texture colour. Description reads e.g.
+   "stripes in blue on solid orange background". **Bug fixed:** clicking the shading grid when it was not focused scrolled the page on
+   focus, so `elementFromPoint` painted a square ~7 rows away; pointerdown now reads the square from the event target first and focuses
+   with `preventScroll`. Test `web/test/browser12.py` (both orders keep both layers, eraser, printable tints + textures, ipuz colours, old
+   format renders, axe clean); browser10 and browser11 still pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
