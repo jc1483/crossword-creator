@@ -1057,6 +1057,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    colour until black text keeps 4.5:1 (presets unchanged by this), `OLD_PRESETS` maps shading saved with the old presets to the new ones.
    Test `web/test/palette.js` (reads SHADE_COLOURS from app.js); browser10/11/12 pass with the new values, axe clean.
 
+87. **Editable preset colours + shading undo (2026-12-24, user request).** Each preset's swatch is an `<input type=color class=swin>`;
+   changing it (`setPreset`) replaces that preset (stored in localStorage `xwgen-shade-presets`, so per browser, not per session), recolours
+   every square in this session painted with the old colour (background or texture), and the preset is then labelled "Colour N" (default
+   name only while it has its default value); "Reset colours" restores the defaults (same recolouring). Radio values are now `p0`…`p5` /
+   `custom` (`SHADE_COLOURS` renamed `SHADE_DEFAULTS`). Custom colours keep the contrast guard of entry 86 (lightened for black text).
+   Undo (`#shade-undo`, "Undo (N)", Ctrl/Cmd+Z in the shading grid): one step per pointer stroke, keyboard paint/erase, clear-all, preset
+   change or reset; each step stores the whole shading + presets (`shadeSnap`), up to 200; cleared when another session loads or a new one
+   starts. Clear-all says "Undo brings it back". Test `web/test/browser13.py` (preset change recolours + "Colour 1", undo restores both,
+   drag = one step, Ctrl+Z, clear all + undo, presets survive reload, reset, axe clean); browser10/12 updated for the new radio values, pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

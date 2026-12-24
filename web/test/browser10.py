@@ -21,11 +21,11 @@ async def main():
         # mouse: click one square, drag across a row of three
         cell = lambda k: pg.locator(f'#shadegrid [data-k="{k}"]')
         await cell(key[0]).click()
-        await pg.check('input[name=shtex][value=hexes]'); await pg.check('input[name=shcol][value="#a1d58e"]')
+        await pg.check('input[name=shtex][value=hexes]'); await pg.check('input[name=shcol][value=p1]')
         b1 = await cell(key[1]).bounding_box(); b3 = await cell(key[3]).bounding_box()
         await pg.mouse.move(b1['x'] + 5, b1['y'] + 5); await pg.mouse.down(); await pg.mouse.move(b3['x'] + 5, b3['y'] + 5, steps=8); await pg.mouse.up()
         # keyboard: squiggles, move down twice, Space; then Delete one square
-        await pg.check('input[name=shtex][value=squiggles]'); await pg.check('input[name=shcol][value="#e3332d"]')
+        await pg.check('input[name=shtex][value=squiggles]'); await pg.check('input[name=shcol][value=p2]')
         await pg.focus('#shadegrid'); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('Space')
         print('announce:', await pg.inner_text('#shadeinfo'))
         await pg.check('input[name=shtex][value=solid]'); await pg.focus('#shadegrid'); await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('Space')

@@ -16,7 +16,7 @@ async def main():
         await pg.fill('#pz-pastebox', GRID); await pg.click('#pz-usepaste'); await pg.wait_for_timeout(500)
         cell = lambda k: pg.locator(f'#shadegrid [data-k="{k}"]')
         async def paint(tex, col, k):
-            await pg.check(f'input[name=shtex][value={tex}]'); await pg.check(f'input[name=shcol][value="{col}"]'); await cell(k).click()
+            await pg.check(f'input[name=shtex][value={tex}]'); await pg.check(f'input[name=shcol][value=p{["#47bfff","#a1d58e","#e3332d","#f59901","#8e5691","#9d9d9d"].index(col)}]'); await cell(k).click()
         await paint('solid', '#f59901', 0); await paint('stripes', '#47bfff', 0)
         print('square 1:', await pg.inner_text('#shadeinfo'))
         await paint('hexes', '#a1d58e', 1); await paint('solid', '#8e5691', 1)

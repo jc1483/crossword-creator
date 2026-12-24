@@ -17,7 +17,8 @@ Open `index.html` directly (works from `file://`), or serve the folder (`python3
    (all words in the list, every letter crossed, 3+ letters, fill target met).
 
 **Finished puzzle**: clues, title/author, exports (.puz, ipuz, printable puzzle, answer key) and **shading**: paint squares with a
-solid background colour and/or a texture (stripes, hexes, squiggles) drawn on top of it, each in its own colour, by mouse (click/drag) or keyboard (arrows, Space, Delete). Shading is saved
+solid background colour and/or a texture (stripes, hexes, squiggles) drawn on top of it, each in its own colour (the six preset colours can each be changed with their swatch, kept in this browser; Reset colours restores
+them; Undo / Ctrl+Z takes back paint strokes, clear-all and colour changes), by mouse (click/drag) or keyboard (arrows, Space, Delete). Shading is saved
 per layout in the session (`shading`), drawn in the printable puzzle and answer key (SVG tiles, `textureCSS` in `js/puzzle.js`), kept
 as a cell colour in ipuz (no textures there) and left out of .puz (the format has none).
 **Paste a filled grid** (in the same panel): rows of letters with # or . for black squares (notes lines are skipped); it replaces the
