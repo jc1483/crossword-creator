@@ -1000,6 +1000,14 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      (`examples/user_21x21_78pct_L5305_FILLED_50plus_3weak.txt`). At 55+/weak 3 at 40+ (fixed solver, 60 s): #4977 unsat (SAC), #5339 unsat
      (8.6k nodes), #5305/#5366/#5369 timeout.
 
+81. **Raising #5305's white % (2026-12-24, user request).** `bench/whiteplus/` (native; dict = 50+ strong + 40–49 weak, WEAKMAX 3, LONGMAX 11,
+   promoted words, fixed solver). Greedy single removals (`scan1.py`: every non-cap black square whose removal keeps all runs ≥ 3 and fill
+   runs ≤ 11, then acsolve 20 s): 97 → 96 (row 19 col 4, 0-based) → **95** (row 8 col 10), each filled in ~2 s. At 95: 27 valid removals,
+   none filled (20 s; the 8 undecided got 60 s, seed 7: 1 unsat, 7 timeouts). patac6 from the 95 pattern (TB 95, TBSOFT 94, 2 × 150 s,
+   NOSTOP, CLEANDUMP): clean states down to 90 blacks, but every one with ≤ 94 unsat or undecided in 2 s; the 49 undecided at 92–94 got
+   20 s each: 12 unsat, 37 timeouts, no fill. Result: **346 white (78.5%)**, every letter crossed, longest fill 10, 3 weak (SWTENN, EYO, ESHA,
+   all 40), 24 fill entries below 55, worst-10 average 47.0 (the 97-black fill: 18 and 47.9); `examples/user_21x21_78pct_L5305_FILLED_95black.txt`.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

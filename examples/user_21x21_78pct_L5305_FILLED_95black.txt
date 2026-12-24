@@ -1,0 +1,24 @@
+# Layout #5305 (overnight run 2026-12-24), 21x21, 95 black / 346 white (78.5%), every letter crossed, longest fill 10.
+# From the 97-black fill: black squares at row 20 col 5 and row 9 col 11 (1-based) removed, then refilled (entry 81).
+# All fill 50+ except SWTENN 40, EYO 40, ESHA 40; 24 fill entries below 55, worst-10 average 47.0. Main + extra lists, promoted 50->55 words.
+B A S E D . E C G . A S L . . E N L A C E 
+A P P L E . S T E W M E A T . M E A T A X 
+S H E L F . H O T H O U S E . T E S O R I 
+I R E . A H A . T I S . E L S . . S L O T 
+C A C K L E . N O T . T R E A D M I L L . 
+. . H A L A R A . T E E . S M E E . . . . 
+. . . W A D E R . L I L A C . S A W N . . 
+L I D S . S N I D E R . B O O K N O O K . 
+A S A . P E E T E . E T A P E . T O T E M 
+S S N . S T E A M . . U S E D . . D Y E S 
+T O D A Y . . . . C A F E . . S W T E N N 
+. M E T . A D S . A P T . G E M A R T . . 
+F E L T . D I M I T R I . O M E G A . . . 
+L O I N . H O O K S I N . T B A . I N T L 
+O N O . H E D G E H O G . O R R . N O R A 
+P E N C A S E . A I R . . T O O . . T A T 
+. . . E L I . . S T I T C H I N G . A C E 
+. A C T I V E X . . . H O E D . L A T T E 
+. S C E N E B O O K . O O Z E . O N I O N 
+. S T R A S B U R G . S K O R . S K O R S 
+. T V A . . S T A B . E Y O . . S I N . . 
