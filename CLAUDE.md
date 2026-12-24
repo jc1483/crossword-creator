@@ -941,6 +941,20 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      no topic tags. Topic tagging is possible with Open English WordNet (`git clone github.com/globalwordnet/english-wordnet`, CC BY 4.0:
      lexicographer files such as noun.food/plant/animal/artifact/body, ~6,700 topic-domain links like music or sport), single words mostly.
 
+77. **Idea 6: singleton arc consistency before every fill attempt (2026-12-23).** `web/src/sac.h` `sac_run(secs, maxlet, …)`: for each
+   undetermined square (fewest letters first, only squares with ≤ maxlet letters) and each possible letter: assume it, propagate, undo; a
+   letter that wipes out a slot is removed for good and propagated; repeat to a fixpoint. Sound (0 = proven unfillable). aclib `solve()` now
+   runs it first (env `SAC`, default 1; `SACSECS` cap 0.5 s and at most half the budget; `SACMAX` 20), so every tool that fills (acsolve,
+   patac6 clean checks, lnsrepair leaves, jointrep, fill improvement) uses it. `SAC=0` = old behaviour (entry 69's node-count checks).
+   `web/src/sacest.c` = test CLI. Data: `bench/sac/` (the 648 clean grids of entry 68, 72%/50+, weak budget 3, run 16:15's dictionary).
+   - Clean grids: solvable 60/60 pass (sound); solver-proven unsat 206/207 caught; **1 s timeouts 336/381 (88%) proven unfillable**;
+     median 27 ms, p90 181 ms (maxlet 20; full SAC same catches, p90 227 ms; maxlet 12: 255/381; maxlet 6: 234/381). Open grids: maxlet 20
+     skips them (2 ms); full SAC hit the 0.5 s cap on empty21 for nothing.
+   - patac6 60 s per layout, same seed, SAC off/on (8 layouts of run 16:15): iterations 10–70× higher on 6 of 8 (e.g. 1,408 → 115,008;
+     3,392 → 243,520); timeouts nearly gone; **#207 (the filling family) 43 → 350 fillable clean states**; others no fills either way.
+     Fixtures unchanged (ingrid15 0.14/0.03 s, empty21 0.69/0.96 s with SAC on). All wasm rebuilt; app tests pass (fillcheck, budget,
+     hotrepair, polish, fillfamilies).
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
