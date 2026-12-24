@@ -152,22 +152,81 @@ const shadeAt = (shade, r, c) => shadeNorm(shade && shade[r + ',' + c]);
 
 const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Printable page (puzzle with empty squares, or the answer key with letters)
+// Printable page: one A4 sheet (210 × 297 mm, 10 mm margins). The grid sits top left; clues flow into columns beside it and then
+// across the page below it. A script in the page places the clues one by one and picks the largest grid and clue size that fit
+// (a 125 mm grid with clues at 8 pt or more first, then 115 / 105 / 95 mm grids with clues down to 7.5 pt, then smaller type), so
+// everything prints on a single page.
 function buildPrintable(grid, meta, clueOf, key, shade) {
   const { nums, across, down } = numberGrid(grid), N = grid.length, W = grid[0].length;
-  const cell = Math.min(36, Math.floor(680 / W));
   const cells = grid.map((row, r) => row.map((ch, c) => ch
     ? `<td${shadeAt(shade, r, c) ? `${shadeAt(shade, r, c).t ? ' class="tx"' : ''} style='${shadeCSS(shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
-  const list = (es, name) => `<div class="cl"><h2>${name}</h2><ol>${es.map(e => `<li value="${e.n}">${escH(clueOf(e) || '')}${key ? ` <b>${e.w}</b>` : ''}</li>`).join('')}</ol></div>`;
+  const items = (es, name) => `<div class="it h">${name}</div>` + es.map(e => `<div class="it c"><b>${e.n}</b> ${escH(clueOf(e) || '')}${key ? ` <i>${e.w}</i>` : ''}</div>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escH(meta.title || 'Crossword')}${key ? ' (answers)' : ''}</title>
-<style>body{font:14px/1.4 Georgia,serif;color:#000;margin:24px}h1{font-size:24px;margin:0}p.by{margin:2px 0 14px}
-table{border-collapse:collapse;margin-bottom:18px}td{width:${cell}px;height:${cell}px;border:1px solid #000;position:relative;padding:0;vertical-align:top;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-td.b{background:#000}.n{position:absolute;top:1px;left:2px;font:${Math.max(7, Math.round(cell * 0.28))}px Arial,sans-serif}.l{display:block;text-align:center;font:bold ${Math.round(cell * 0.55)}px Arial,sans-serif;line-height:${cell}px}
+<style>
+@page{size:A4 portrait;margin:10mm}
+html,body{margin:0;padding:0;background:#fff;color:#000}
+.page{position:relative;width:190mm;height:277mm;overflow:hidden;font-family:Georgia,'Times New Roman',serif}
+@media screen{body{background:#ddd;padding:10mm 0}.page{margin:0 auto;padding:10mm;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.35);box-sizing:content-box}}
+.hd{height:9mm;display:flex;align-items:baseline;gap:4mm;white-space:nowrap;overflow:hidden}
+.hd h1{font-size:15pt;margin:0}.hd .by{font-size:9.5pt}
+table{position:absolute;left:0;top:9mm;border-collapse:collapse;table-layout:fixed}
+td{border:0.3mm solid #000;position:relative;padding:0;vertical-align:top;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+td.b{background:#000}
+.n{position:absolute;top:0.2mm;left:0.4mm;font-family:Arial,sans-serif;line-height:1}
+.l{display:block;text-align:center;font-family:Arial,sans-serif;font-weight:bold}
 .tx .n,.tx .l{text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff}
-.cls{columns:2;column-gap:28px}.cl h2{font-size:16px;margin:0 0 4px}.cl ol{margin:0 0 12px;padding-left:2.4em}.cl li{break-inside:avoid}
-@media print{body{margin:0}}</style></head><body>
-<h1>${escH(meta.title || 'Crossword')}${key ? ' – answers' : ''}</h1>${meta.author ? `<p class="by">by ${escH(meta.author)}</p>` : '<p class="by"></p>'}
-<table aria-label="${N} by ${W} crossword grid">${cells}</table>
-<div class="cls">${list(across, 'Across')}${list(down, 'Down')}</div></body></html>`;
+.col{position:absolute;overflow:hidden}
+.it{line-height:1.18;margin:0 0 0.35em;padding-left:1.6em;text-indent:-1.6em;break-inside:avoid}
+.it b{display:inline-block;min-width:1.6em;text-indent:0}
+.it.h{font-weight:bold;font-size:1.15em;padding-left:0;text-indent:0;margin:0.2em 0 0.3em}
+.it i{font-style:normal;font-weight:bold;font-family:Arial,sans-serif}
+#src{display:none}
+</style></head><body>
+<div class="page" id="page">
+<div class="hd"><h1>${escH(meta.title || 'Crossword')}${key ? ' – answers' : ''}</h1>${meta.author ? `<span class="by">by ${escH(meta.author)}</span>` : ''}</div>
+<table id="grid" aria-label="${N} by ${W} crossword grid">${cells}</table>
+</div>
+<div id="src">${items(across, 'Across')}${items(down, 'Down')}</div>
+<script>
+(function () {
+  var PAGE_W = 190, PAGE_H = 277, TOP = 9, GAP = 4, COLW = 44, W = ${W}, N = ${N};
+  var page = document.getElementById('page'), table = document.getElementById('grid'), src = document.getElementById('src');
+  var all = Array.prototype.slice.call(src.children);
+  function layout(G, pt) {
+    var cell = (G - 0.3 * (W + 1)) / W;   // collapsed 0.3 mm borders add about 0.3 mm per cell
+    table.style.width = G + 'mm'; table.style.height = (cell * N) + 'mm';
+    Array.prototype.forEach.call(table.querySelectorAll('td'), function (td) { td.style.width = td.style.height = cell + 'mm'; });
+    Array.prototype.forEach.call(table.querySelectorAll('.n'), function (e) { e.style.fontSize = (cell * 0.3) + 'mm'; });
+    Array.prototype.forEach.call(table.querySelectorAll('.l'), function (e) { e.style.fontSize = (cell * 0.58) + 'mm'; e.style.lineHeight = cell + 'mm'; });
+    Array.prototype.forEach.call(page.querySelectorAll('.col'), function (c) { c.remove(); });
+    var r = table.getBoundingClientRect(), pxmm = 96 / 25.4;   // the table's real size (borders included)
+    var gh = r.height / pxmm, gw = r.width / pxmm, cols = [], sideW = PAGE_W - gw - GAP, nSide = Math.max(0, Math.floor((sideW + GAP) / (COLW + GAP)));
+    if (nSide > 0) { var w = (sideW - (nSide - 1) * GAP) / nSide; for (var i = 0; i < nSide; i++) cols.push([gw + GAP + i * (w + GAP), TOP, w, gh]); }
+    var belowTop = TOP + gh + GAP, belowH = PAGE_H - belowTop, nBelow = Math.max(1, Math.floor((PAGE_W + GAP) / (COLW + GAP))), bw = (PAGE_W - (nBelow - 1) * GAP) / nBelow;
+    for (var j = 0; j < nBelow; j++) cols.push([j * (bw + GAP), belowTop, bw, belowH]);
+    var k = 0;
+    for (var ci = 0; ci < cols.length && k < all.length; ci++) {
+      var c = cols[ci], div = document.createElement('div');
+      div.className = 'col'; div.style.cssText = 'left:' + c[0] + 'mm;top:' + c[1] + 'mm;width:' + c[2] + 'mm;height:' + c[3] + 'mm;font-size:' + pt + 'pt';
+      page.appendChild(div);
+      while (k < all.length) {
+        var it = all[k].cloneNode(true); div.appendChild(it);
+        if (div.scrollHeight > div.clientHeight + 0.5) { div.removeChild(it); break; }
+        k++;
+      }
+      var last = div.lastElementChild;   // a heading never ends a column
+      if (last && last.classList.contains('h') && k < all.length) { div.removeChild(last); k--; }
+    }
+    return k >= all.length;
+  }
+  // a big grid (room to write) comes first, as long as clues stay at 7.5 pt or more; then smaller grids, then smaller type
+  var tries = [[125, 9], [125, 8.5], [125, 8]];
+  [115, 105, 95].forEach(function (g) { [9, 8.5, 8, 7.5].forEach(function (pt) { tries.push([g, pt]); }); });
+  [7, 6.5, 6].forEach(function (pt) { tries.push([95, pt]); });
+  for (var t = 0; t < tries.length; t++) if (layout(tries[t][0], tries[t][1])) { page.dataset.fit = tries[t].join(','); return; }
+  layout(95, 6); page.dataset.fit = 'overflow';
+})();
+</script></body></html>`;
 }
 
 if (typeof module !== 'undefined') module.exports = { numberGrid, buildPuz, buildIpuz, buildPrintable, cksum, TEXTURES, textureSVG, textureCSS, shadeCSS, shadeNorm, tintHex, lineHex, darkHex, setShadeBackgrounds, contrast, toOklch, fromOklch, OLD_PRESETS };

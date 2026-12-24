@@ -41,7 +41,7 @@ async def main():
               '| square 0 class', await pg.locator('#shadegrid [data-k="0"]').get_attribute('class'))
         await pg.check('input[name=shtex][value=solid]'); print('background Orange after reload:', await pg.evaluate(SW, 3))
         html = await pg.evaluate("(() => { const orig = window.Blob; let got = null; window.Blob = function(parts, o) { got = parts; return new orig(parts, o); }; document.getElementById('ex-key').click(); window.Blob = orig; return got ? new TextDecoder().decode(got[0]) : null; })()")
-        print('answer key has XY:', bool(html) and '<b>BXYED</b>' in html, '| halo class in printable:', bool(html) and 'class="tx"' in html)
+        print('answer key has XY:', bool(html) and '<i>BXYED</i>' in html, '| halo class in printable:', bool(html) and 'class="tx"' in html)
         # keyboard: focus grid, type a letter in shade mode too, then undo with Ctrl+Z
         await pg.locator('#shadegrid').focus(); await pg.keyboard.press('ArrowRight'); await pg.keyboard.type('Q'); await pg.wait_for_timeout(200)
         print('typed in shade mode:', await pg.inner_text('#shadeinfo'))

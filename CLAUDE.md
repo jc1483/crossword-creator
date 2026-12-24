@@ -1155,6 +1155,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Tests: palette.js (1.25:1), browser13 (pick kept as picked), browser15, browser16 (session restore), immediate-reload check; browser10/12/14
      pass, axe clean.
 
+93. **Printable puzzle and answer key on one A4 page (2026-12-24, user request).** `js/puzzle.js buildPrintable` now makes a single A4
+   sheet (`@page size A4, 10 mm margins` → 190 × 277 mm `.page`): title line, grid top left, clues as `.it` items (Across, then Down; the
+   answer key adds each answer in bold) placed by an inline script into absolutely positioned columns: beside the grid, then 4 columns
+   below it. The script measures the real table size (collapsed 0.3 mm borders: cell = (G − 0.3·(W+1))/W), fills columns item by item
+   (a heading never ends a column) and takes the first layout that fits: 125 mm grid with clues at 9/8.5/8 pt, then 115/105/95 mm grids
+   at 9–7.5 pt, then 95 mm at 7–6 pt (`#page[data-fit]` = "grid,pt" or "overflow"). On screen the page shows as a sheet on grey.
+   #5305 grid with published-clue suggestions: 125 mm grid at 8 pt; answer key 115 mm at 7.5 pt. Test `web/test/printpage.py` (Chrome PDF
+   with CSS page size: short / ~75-character / answer key / empty clues → 1 page, 210 × 297 mm, no overflow); browser10/11/12/14/15 pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
