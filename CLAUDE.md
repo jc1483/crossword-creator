@@ -970,6 +970,18 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
      (entry 53) and `bench/core/` deleted; all recoverable from commit c378943. The app never used it; the rebuilt wasm is byte-identical
      to the hosted one, so the hosted app was not updated.
 
+79. **User run 20:23 (`bench/fit_v3/user_run_20261223-2023.json`).** 21×21, **74%, 55+**, weak budget 3 at 40+, longest fill 11, +3 extra
+   blacks, extra lists, 16 workers, 63 min (layout 12, refine 5, black-square search 45), theme alternates A/B, polish on. The page was
+   loaded at 19:13, **before** the promoted 50→55 words (19:33) and SAC (19:56) were in the hosted app (no `p10550` in any feature key),
+   so this run tests neither. 550 layouts (1,497 more rejected in ms by the word-aware line check), 536 with a start; **no fill**; best
+   1 failing slot (#511 S5E-593789, #532 S5E-594626), reached at 23 min (fresh start); nothing better in the last 40 min.
+   - Theme alternates: 335 pairs, 0 fills either way, clean 2 vs 0, lower cost 150 vs 133 (P 0.84, p 0.75). Over four runs it always
+     leans on (16:15 fills 3–2, 18:35 clean 12–6) but is never significant.
+   - Deeper work: relocate 8 of 44 jobs, anneal 3/10, flip 5/136, swap 2/47, related 2/45, window 1/27. 47 family set-asides.
+   - Native check (`/tmp/r23`, not kept): #511/#532 best patterns, patac6 90 s × 2 seeds, old engine (SAC=0, no promoted words) vs
+     current: with promoted words #511's pattern passes propagation (0 failing; 3 failing strict without weak words), but 314 nearby clean
+     grids were proven unfillable, 136 checks timed out; #532 stays at 1 (5 dead squares strict). No fills either way.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
