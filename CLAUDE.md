@@ -931,6 +931,16 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    crosswordese (EWER, OOHS). `blame.js` got env `PROMO=file` (extra words counted as MIN+), but failing-slot counts are not monotone in
    the word list (entry 39), so its numbers (1030 mean 12.9 → 16.7, 0843 32.0 → 28.5) do not measure the effect; a real run does.
 
+76. **Under-rated 50s count as 55, always on (2026-12-23, user decision: no switch, a disclaimer instead).** `promo.py LIST` writes the
+   10,550-word list (entry 75 rule); `build_data.py --promoted LIST` → `js/wordlist_promoted.js` (gzip+base64, CC BY-NC-SA header).
+   app.js `applyWordLists()`: WORDS is now always a copy; with the built-in main list (`builtinBase`, false after loading a word-list file)
+   every promoted word scored exactly 50 is set to `PROMOTED_SCORE` 55; the key gets `|p10550`, so layout features rescore; `#wlinfo`
+   says how many words count as 55 and why, and that a few are partial phrases. README documents it. browser8 + browser9 pass (axe clean).
+   - Niche lists (user question): the known free niche lists are few: The Juggernaut Word List (South Asian diaspora, Sid Sivakumar,
+     all scored 70) and the Expanded Crossword Name Database (names, minority/female representation, ~2,400 entries); the big lists have
+     no topic tags. Topic tagging is possible with Open English WordNet (`git clone github.com/globalwordnet/english-wordnet`, CC BY 4.0:
+     lexicographer files such as noun.food/plant/animal/artifact/body, ~6,700 topic-domain links like music or sport), single words mostly.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

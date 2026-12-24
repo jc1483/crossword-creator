@@ -44,3 +44,7 @@ print('len  '+' '.join(k.rjust(13) for k in keys))
 for b in ['3','4','5','6','7','8+']:
     print(b.ljust(4),' '.join(str(rows[b][k]).rjust(13) for k in keys))
 json.dump({w:[v[0],v[1]] for w,v in promo.items()},open('/tmp/promo.json','w'))
+# the rule used by the app (2026-12-23): two of the other lists rate it top tier, or one does and it is reasonably common (zipf >= 2.5)
+sel = sorted(w for w, (sig, z) in promo.items() if sig['two_lists'] or sig['list_and_freq'])
+out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/promoted.txt'
+open(out, 'w').write('\n'.join(sel) + '\n'); print('promoted', len(sel), '->', out)

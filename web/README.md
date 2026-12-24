@@ -30,6 +30,11 @@ Each stage has its own toggle and time budget. Sessions save in the browser (loc
   Rebuild with `python3 build_data.py --extra --stwl path/to/spreadthewordlist.txt` (clones the GitHub lists into `../wordlists/`,
   or `--sources DIR`). Spread the Word(list) can't be redistributed here: download it from https://www.spreadthewordlist.com.
   Without `--stwl` the file is built from the other three lists, with a warning (about 11,000 fewer words scored 50+).
+- `js/wordlist_promoted.js` - under-rated words, always on with the built-in list: 10,550 main-list words scored exactly 50 that other
+  lists rate in their top tier count as 55 (two of Spread the Word(list) 55+, Kugelman 60+, Nediger 99, or one of them plus a `wordfreq`
+  Zipf frequency of 2.5+). Chosen automatically, so a few are partial phrases. Not applied to a word list loaded from a file. Rebuild:
+  `python3 ../bench/promote/promo.py LIST.txt` (needs the three lists and `pip install wordfreq`), then `python3 build_data.py --promoted LIST.txt`.
+  CC BY-NC-SA 4.0 (uses Spread the Word(list) ratings).
 - Layout score: v4 has its own scale for each word-list setting (`LAY_SCALE` in `js/engine.js`), so 0 is an average layout either
   way; switching the extra lists rescores every layout. Sessions store each layout's features with the word list they were made with.
 - `src/` - C sources (`layout.c` is the generator with runtime grid size, groups file and parameters via env; `patac6.c` has a

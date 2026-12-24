@@ -358,13 +358,18 @@ $('export').addEventListener('click', () => {
 // ---------------------------------------------------------------- engine assets
 let MODULES = null, WORDS = null, workerURL = null;
 // word lists: the main list (or the user's own file), plus the extra lists when "Use extra word lists" is ticked; main-list scores win
-let WORDS_BASE = null, WORDS_EXTRA = null, baseName = 'Crossword Nexus collaborative list (MIT licence)', wordsKey = '', usingExtra = false;
+let WORDS_BASE = null, WORDS_EXTRA = null, PROMOTED = null, builtinBase = true, baseName = 'Crossword Nexus collaborative list (MIT licence)', wordsKey = '', usingExtra = false;
+// Under-rated words (always on, built-in list only): main-list words scored exactly 50 that other lists rate in their top tier
+// count as 55 (js/wordlist_promoted.js, bench/promote/promo.py, 2026-12-23)
+const PROMOTED_SCORE = 55;
 function applyWordLists() {
-  const useExtra = !!(WORDS_EXTRA && $('xwextra').checked), key = baseName + '|' + useExtra;
+  const useExtra = !!(WORDS_EXTRA && $('xwextra').checked), promote = !!(PROMOTED && builtinBase), key = baseName + '|' + useExtra + (promote ? '|p' + PROMOTED.size : '');
   if (key === wordsKey && WORDS) return false;
-  if (useExtra) { WORDS = new Map(WORDS_EXTRA); for (const [w, sc] of WORDS_BASE) WORDS.set(w, sc); } else WORDS = WORDS_BASE;
+  WORDS = new Map(useExtra ? WORDS_EXTRA : []); for (const [w, sc] of WORDS_BASE) WORDS.set(w, sc);
+  let raised = 0; if (promote) for (const w of PROMOTED) if (WORDS.get(w) === 50) { WORDS.set(w, PROMOTED_SCORE); raised++; }
   wordsKey = key; usingExtra = useExtra; lsCache.clear();
-  $('wlinfo').textContent = `Word list: ${baseName}` + (useExtra ? ` plus the extra lists (Spread the Word(list), CC BY-NC-SA 4.0; Will Nediger, MIT; John Kugelman, MIT; Peter Broda)` : '') + `: ${WORDS.size.toLocaleString()} entries scored 30+.`;
+  $('wlinfo').textContent = `Word list: ${baseName}` + (useExtra ? ` plus the extra lists (Spread the Word(list), CC BY-NC-SA 4.0; Will Nediger, MIT; John Kugelman, MIT; Peter Broda)` : '') + `: ${WORDS.size.toLocaleString()} entries scored 30+.`
+    + (raised ? ` ${raised.toLocaleString()} words the main list scores 50 count as ${PROMOTED_SCORE}, because at least two other word lists rate them highly, or one does and they are common English words. They were picked automatically, so a few are partial phrases (such as ATE IT) or words you may not like.` : '');
   return true;
 }
 const lsCache = new Map();
@@ -376,6 +381,7 @@ async function loadAssets() {
   workerURL = URL.createObjectURL(new Blob(['(' + CROSSWORD_WORKER.toString() + ')()'], { type: 'text/javascript' }));
   const text = await new Response(new Blob([b64bytes(window.WORDLIST_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
   WORDS_BASE = parseWordlist(text);
+  if (window.WORDLIST_PROMOTED_GZ_B64) PROMOTED = new Set((await new Response(new Blob([b64bytes(window.WORDLIST_PROMOTED_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).split('\n').filter(Boolean));
   if (window.WORDLIST_EXTRA_GZ_B64) WORDS_EXTRA = parseWordlist(await new Response(new Blob([b64bytes(window.WORDLIST_EXTRA_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
   window.xwWordsReady = true; applyWordLists();
   if (window.ENGLISH_GZ_B64) ENGLISH = new Set((await new Response(new Blob([b64bytes(window.ENGLISH_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).split('\n'));
@@ -397,7 +403,7 @@ async function rescoreEngine() {
 $('xwextra').addEventListener('change', async () => { if (WORDS_BASE && applyWordLists()) await rescoreEngine(); });
 $('wlfile').addEventListener('change', async () => {
   const f = $('wlfile').files[0]; if (!f) return;
-  WORDS_BASE = parseWordlist(await f.text()); baseName = `${f.name} (lines "word;score", or one word per line = score 50)`; wordsKey = '';
+  WORDS_BASE = parseWordlist(await f.text()); builtinBase = false; baseName = `${f.name} (lines "word;score", or one word per line = score 50)`; wordsKey = '';
   applyWordLists();
   log(`Loaded word list ${f.name} (${WORDS_BASE.size} entries).`);
   await rescoreEngine();
