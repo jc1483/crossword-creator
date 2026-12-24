@@ -913,14 +913,111 @@ function renderPuzzle(force) {
     : `No fill at ${engine.minScore}+ yet, so this uses the fallback fill at ${F.fb.score}+ (underlined entries score below ${engine.minScore}). Clues you write are kept per answer, so they carry over to a later fill that reuses the word.`;
   renderShade(F);
   if (!force && document.activeElement && document.activeElement.closest && document.activeElement.closest('#puzzle')) return;   // don't redraw under the person's typing
-  const row = e => `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><input type="text" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}"></div>`;
+  closeCluePop();
+  const row = e => {
+    const id = `cl-${e.n}${e.d ? 'd' : 'a'}`, sug = clueSuggestions(e.w), lab = `Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}`;
+    const inp = sug.length
+      ? `<input type="text" id="${id}" role="combobox" aria-autocomplete="none" aria-expanded="false" aria-controls="clue-pop" data-key="${esc(clueKey(e))}" data-w="${e.w}" value="${esc(clues[clueKey(e)] || '')}" aria-label="${lab}, ${sug.length} suggestion${sug.length > 1 ? 's' : ''} (Down arrow to list)"><button type="button" class="cbtn" tabindex="-1" data-for="${id}" aria-label="Show suggestions for ${e.n} ${e.d ? 'down' : 'across'}">▾</button>`
+      : `<input type="text" id="${id}" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="${lab}${CLUE_SUG ? ', no suggestions' : ''}">`;
+    return `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><span class="cb">${inp}</span></div>`;
+  };
   $('clues-a').innerHTML = across.map(row).join(''); $('clues-d').innerHTML = down.map(row).join('');
+  updateClueTools(across.concat(down));
   if (document.activeElement !== $('pz-title')) $('pz-title').value = pzMeta.title || session.name || '';
   if (document.activeElement !== $('pz-author')) $('pz-author').value = pzMeta.author || '';
 }
+// Clue suggestions (Open English WordNet, js/clues_wn.js, loaded the first time the clue list is shown): up to 4 per answer.
+// Each clue box with suggestions is an ARIA 1.2 combobox: type your own clue, or open the list (Down arrow, Alt+Down or the ▾ button)
+// and pick one with the arrow keys and Enter, or a click.
+let CLUE_SUG = null, clueSugLoading = false, lastAutofill = null;
+function loadClueSuggestions() {
+  if (CLUE_SUG || clueSugLoading) return; clueSugLoading = true;
+  const done = async () => {
+    try {
+      const text = await new Response(new Blob([b64bytes(window.CLUES_GZ_B64)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      CLUE_SUG = new Map();
+      for (const line of text.split('\n')) { if (!line) continue; const p = line.split('\t'); CLUE_SUG.set(p[0], p.slice(1)); }
+    } catch (err) { CLUE_SUG = new Map(); log('Could not load clue suggestions: ' + err.message); }
+    renderPuzzle(true);
+  };
+  if (window.CLUES_GZ_B64) { done(); return; }
+  const sc = document.createElement('script'); sc.src = 'js/clues_wn.js';
+  sc.onload = done; sc.onerror = () => { CLUE_SUG = new Map(); clueSugLoading = false; log('Could not load clue suggestions (js/clues_wn.js).'); updateClueTools(null); };
+  document.head.appendChild(sc);
+}
+const clueSuggestions = w => (CLUE_SUG && CLUE_SUG.get(w.toLowerCase())) || [];
+function updateClueTools(entries) {
+  const st = $('pz-autoinfo'), b = $('pz-autoclue');
+  if (!CLUE_SUG) { b.disabled = true; st.textContent = 'Loading clue suggestions…'; loadClueSuggestions(); return; }
+  if (!entries) { const F = finishedGrid(); if (!F) return; const { across, down } = numberGrid(F.g); entries = across.concat(down); }
+  const withS = entries.filter(e => clueSuggestions(e.w).length), empty = withS.filter(e => !(clues[clueKey(e)] || '').trim());
+  b.disabled = !empty.length; $('pz-autoundo').hidden = !lastAutofill;
+  st.textContent = `${withS.length} of ${entries.length} answers have suggestions (mostly dictionary words; names, abbreviations and most phrases have none). ${empty.length ? `${empty.length} of them have an empty clue.` : 'All of those have a clue.'}`;
+}
+$('pz-autoclue').addEventListener('click', () => {
+  const F = finishedGrid(); if (!F || !CLUE_SUG) return;
+  const { across, down } = numberGrid(F.g), set = [];
+  for (const e of across.concat(down)) { const k = clueKey(e), s = clueSuggestions(e.w); if (s.length && !(clues[k] || '').trim() && !set.some(x => x.k === k)) { clues[k] = s[0]; set.push({ k, v: s[0] }); } }
+  lastAutofill = set.length ? set : null;
+  renderPuzzle(true); saveSession();
+  announce(`${set.length} empty clue${set.length === 1 ? '' : 's'} filled with the first suggestion. Undo clears them again.`);
+});
+$('pz-autoundo').addEventListener('click', () => {
+  if (!lastAutofill) return; let n = 0;
+  for (const { k, v } of lastAutofill) if (clues[k] === v) { delete clues[k]; n++; }   // only clues still as filled; edited ones stay
+  lastAutofill = null; renderPuzzle(true); saveSession();
+  announce(`${n} suggested clue${n === 1 ? '' : 's'} cleared.`);
+});
+function announce(t) { const a = $('pz-live'); a.textContent = ''; setTimeout(() => { a.textContent = t; }, 30); }
+const cluePop = (() => { const u = document.createElement('ul'); u.id = 'clue-pop'; u.setAttribute('role', 'listbox'); u.hidden = true; document.body.appendChild(u); return u; })();
+let popFor = null, popIdx = -1;
+function openCluePop(inp) {
+  const sug = clueSuggestions(inp.dataset.w); if (!sug.length) return;
+  if (popFor && popFor !== inp) closeCluePop();
+  popFor = inp; popIdx = -1;
+  cluePop.setAttribute('aria-label', 'Suggestions for ' + inp.getAttribute('aria-label').split(',')[0].replace(/^Clue for /, ''));
+  cluePop.innerHTML = sug.map((t, i) => `<li role="option" id="clue-opt-${i}" aria-selected="false">${esc(t)}</li>`).join('');
+  const r = inp.getBoundingClientRect();
+  Object.assign(cluePop.style, { left: (r.left + scrollX) + 'px', top: (r.bottom + scrollY + 2) + 'px', minWidth: r.width + 'px' });
+  cluePop.hidden = false; inp.setAttribute('aria-expanded', 'true');
+}
+function closeCluePop() {
+  if (popFor) { popFor.setAttribute('aria-expanded', 'false'); popFor.removeAttribute('aria-activedescendant'); }
+  cluePop.hidden = true; popFor = null; popIdx = -1;
+}
+function moveCluePop(d) {
+  const opts = [...cluePop.children]; if (!opts.length) return;
+  popIdx = popIdx < 0 ? (d > 0 ? 0 : opts.length - 1) : (popIdx + d + opts.length) % opts.length;
+  opts.forEach((o, i) => o.setAttribute('aria-selected', i === popIdx ? 'true' : 'false'));
+  popFor.setAttribute('aria-activedescendant', opts[popIdx].id); opts[popIdx].scrollIntoView({ block: 'nearest' });
+}
+function pickClue(i) {
+  const inp = popFor, t = cluePop.children[i]; if (!inp || !t) return;
+  inp.value = t.textContent; clues[inp.dataset.key] = inp.value; closeCluePop(); inp.focus();
+  clearTimeout(clueSave); clueSave = setTimeout(() => saveSession(), 1500); updateClueTools(null);
+}
+$('puzzle').addEventListener('keydown', e => {
+  const inp = e.target; if (inp.getAttribute('role') !== 'combobox') return;
+  const open = popFor === inp && !cluePop.hidden;
+  if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) openCluePop(inp); if (!e.altKey) moveCluePop(1); }
+  else if (e.key === 'ArrowUp' && open) { e.preventDefault(); moveCluePop(-1); }
+  else if (e.key === 'Enter' && open && popIdx >= 0) { e.preventDefault(); pickClue(popIdx); }
+  else if (e.key === 'Escape' && open) { e.preventDefault(); closeCluePop(); }
+  else if (e.key === 'Tab' && open) closeCluePop();
+});
+$('puzzle').addEventListener('click', e => {
+  const b = e.target.closest('.cbtn'); if (!b) return;
+  const inp = $(b.dataset.for); if (popFor === inp && !cluePop.hidden) { closeCluePop(); inp.focus(); return; }
+  inp.focus(); openCluePop(inp);
+});
+cluePop.addEventListener('mousedown', e => e.preventDefault());   // keep focus in the clue box
+cluePop.addEventListener('click', e => { const li = e.target.closest('li'); if (li) pickClue([...cluePop.children].indexOf(li)); });
+document.addEventListener('focusin', e => { if (popFor && e.target !== popFor && !cluePop.contains(e.target)) closeCluePop(); });
+document.addEventListener('mousedown', e => { if (popFor && e.target !== popFor && !cluePop.contains(e.target) && !e.target.closest('.cbtn')) closeCluePop(); });
+addEventListener('resize', () => closeCluePop());
 let clueSave = null;
 $('puzzle').addEventListener('input', e => {
-  if (e.target.dataset.key) clues[e.target.dataset.key] = e.target.value;
+  if (e.target.dataset.key) { clues[e.target.dataset.key] = e.target.value; if (popFor === e.target) closeCluePop(); }
   if (e.target.id === 'pz-title') pzMeta.title = e.target.value;
   if (e.target.id === 'pz-author') pzMeta.author = e.target.value;
   clearTimeout(clueSave); clueSave = setTimeout(() => saveSession(), 1500);
@@ -969,16 +1066,16 @@ $('pz-unpaste').addEventListener('click', async () => {
   pasted = null; shadeSig = ''; $('pz-pasteinfo').textContent = 'Back to the generator’s fill.'; render(); renderPuzzle(true); await saveSession('pasted grid removed');
 });
 // ---------------------------------------------------------------- finished puzzle: shading squares with textures
-const SHADE_DEFAULTS = [['Blue', '#47bfff'], ['Green', '#a1d58e'], ['Red', '#e3332d'], ['Orange', '#f59901'], ['Purple', '#8e5691'], ['Grey', '#9d9d9d']];   // see js/puzzle.js OLD_PRESETS
-const TEX_NAME = { stripes: 'stripes', hexes: 'hexes', squiggles: 'squiggles', solid: 'solid' };
+const SHADE_DEFAULTS = [['Blue', '#689ef6'], ['Green', '#a4fecf'], ['Red', '#c3504c'], ['Orange', '#fdc470'], ['Purple', '#a3679f'], ['Grey', '#959897']];   // see js/puzzle.js OLD_PRESETS
+const TEX_NAME = { stripes: 'stripes', hexes: 'hexes', squiggles: 'squiggles', topthird: 'top third', solid: 'solid' };
 let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1;
 const shadeKey = F => F.kind === 'pasted' ? 'P' : F.L ? 'L' + F.L.id : 'fb';
 function curShade(F) { return (F && shading[shadeKey(F)]) || {}; }
-// the six preset colours can each be changed (kept in this browser); a changed preset is called "Colour N"
+// the six preset colours can each be changed (kept in this browser); they keep their names
 const PRESETS_KEY = 'xwgen-shade-presets';
-let shadePresets = (() => { try { const a = JSON.parse(localStorage.getItem(PRESETS_KEY) || 'null'); if (Array.isArray(a) && a.length === SHADE_DEFAULTS.length && a.every(h => /^#[0-9a-f]{6}$/i.test(h))) return a.map(h => h.toLowerCase()); } catch (e) {} return SHADE_DEFAULTS.map(x => x[1]); })();
+let shadePresets = (() => { try { const a = JSON.parse(localStorage.getItem(PRESETS_KEY) || 'null'); if (Array.isArray(a) && a.length === SHADE_DEFAULTS.length && a.every(h => /^#[0-9a-f]{6}$/i.test(h))) return a.map(h => OLD_PRESETS[h.toLowerCase()] || h.toLowerCase()); /* old default colours move to the new defaults */ } catch (e) {} return SHADE_DEFAULTS.map(x => x[1]); })();
 const savePresets = () => { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(shadePresets)); } catch (e) {} };
-const presetName = i => shadePresets[i] === SHADE_DEFAULTS[i][1] ? SHADE_DEFAULTS[i][0] : `Colour ${i + 1}`;
+const presetName = i => SHADE_DEFAULTS[i][0];   // presets keep their names even when changed (user request)
 const shadeTex = () => (document.querySelector('input[name=shtex]:checked') || {}).value || 'stripes';
 const shadeCol = () => { const r = document.querySelector('input[name=shcol]:checked'), v = r ? r.value : 'p0'; return v === 'custom' ? $('shade-custom').value : shadePresets[+v.slice(1)] || shadePresets[0]; };
 const colourName = hex => { const i = shadePresets.indexOf(String(hex).toLowerCase()); return i >= 0 ? presetName(i).toLowerCase() : `colour ${hex}`; };
@@ -1023,7 +1120,7 @@ function setPreset(i, hex) {
       if (setPreset(i, t.value)) {
         renderColourBar(); document.querySelector(`input[name=shcol][value=p${i}]`).checked = true; updateTexSwatches();
         endAction(before, `changing the ${was.toLowerCase()} colour`); if (shadeF) shadeChanged();
-        $('shadeinfo').textContent = `${was} is now ${t.value}${presetName(i) !== was ? `, shown as ${presetName(i)}` : ''}; squares painted with it changed too.`;
+        $('shadeinfo').textContent = `${was} is now ${t.value}; squares painted with it changed too.`;
       }
       return;
     }

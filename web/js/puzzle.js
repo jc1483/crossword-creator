@@ -68,7 +68,7 @@ function buildIpuz(grid, meta, clueOf, shade) {
 // ---------------------------------------------------------------- square shading (textures)
 // shade: { "r,c": [texture, colour] }, texture one of stripes / hexes / squiggles / solid, colour "#rrggbb".
 // Textures are small repeating SVG tiles drawn in the colour over white; solid is a light tint so letters stay readable.
-const TEXTURES = ['stripes', 'hexes', 'squiggles', 'solid'];
+const TEXTURES = ['stripes', 'hexes', 'squiggles', 'topthird', 'solid'];
 function textureSVG(t, color) {
   const st = `stroke="${lineHex(color)}" stroke-opacity="${LINE_A}" fill="none" stroke-linecap="round"`;
   if (t === 'stripes') return `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path d="M-2 2l4-4M0 8L8 0M6 10l4-4" ${st} stroke-width="1.6"/></svg>`;
@@ -79,10 +79,11 @@ function textureSVG(t, color) {
 // A shaded square is { b: background colour, t: texture, c: texture colour } (either layer may be missing); the older one-layer
 // form [texture, colour] still loads. Colours are "#rrggbb"; the background is drawn as an opaque light tint (35% colour on white),
 // so it looks the same on screen and on paper, and the texture lines are drawn on top of it.
-// Preset colours (2026-12-24): chosen so black text keeps 4.5:1 or better on every form (solid tint, texture lines, lines over any preset
-// tint) and every pair stays clearly different (CIEDE2000 >= 15) for normal vision and deuteranopia, protanopia and tritanopia
-// (bench/palette). Shading saved with the earlier presets is mapped to the new ones.
-const OLD_PRESETS = { '#2f6fb3': '#47bfff', '#2e8b57': '#a1d58e', '#c0392b': '#e3332d', '#d4840a': '#f59901', '#7b4fa0': '#8e5691', '#666666': '#9d9d9d' };
+// Preset colours (2026-12-24, second version): black text keeps 4.5:1 or better on every form (solid, texture lines, lines over any
+// preset solid); Blue / Red / Orange are as far apart in WCAG contrast as that allows (1.70 / 1.71 / 2.91); solids stay clearly different
+// for normal vision and deuteranopia, protanopia, tritanopia (CIEDE2000 >= 15.5) (bench/palette). Earlier presets map to the new ones.
+const OLD_PRESETS = { '#2f6fb3': '#689ef6', '#47bfff': '#689ef6', '#2e8b57': '#a4fecf', '#a1d58e': '#a4fecf', '#c0392b': '#c3504c', '#e3332d': '#c3504c',
+  '#d4840a': '#fdc470', '#f59901': '#fdc470', '#7b4fa0': '#a3679f', '#8e5691': '#a3679f', '#666666': '#959897', '#9d9d9d': '#959897' };
 const presetFix = c => c && OLD_PRESETS[String(c).toLowerCase()] || c;
 function shadeNorm(v) {
   if (!v) return null;
@@ -90,7 +91,7 @@ function shadeNorm(v) {
   if (!(v.t || v.b)) return null;
   return Object.assign({}, v, v.b ? { b: presetFix(v.b) } : {}, v.c ? { c: presetFix(v.c) } : {});
 }
-const TINT_A = 0.72, LINE_A = 0.7;
+const TINT_A = 1.0, LINE_A = 0.7;   // solid = the colour itself (lightened only if black text would fall below 4.5:1)
 const hexRGB = h => { const n = parseInt(String(h).replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const rgbHex = a => '#' + a.map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
 const relLum = a => { const f = c => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; return 0.2126 * f(a[0]) + 0.7152 * f(a[1]) + 0.0722 * f(a[2]); };
@@ -111,6 +112,9 @@ function shadeCSS(v) {
   v = shadeNorm(v); if (!v) return '';
   const bg = v.b ? tintHex(v.b) : '#fff';
   if (!v.t) return `background:${bg};`;
+  // top third: a solid band of the colour's tint across the top third of the square (the clue number sits on it, so it uses the
+  // same black-text-safe tint as a solid background)
+  if (v.t === 'topthird') return `background:linear-gradient(to bottom,${tintHex(v.c)} 0,${tintHex(v.c)} 33.333%,transparent 33.333%),${bg};`;
   return `background:url("data:image/svg+xml,${encodeURIComponent(textureSVG(v.t, v.c))}") repeat,${bg};`;
 }
 function textureCSS(t, color) { return t && color ? shadeCSS(t === 'solid' ? { b: color } : { t, c: color }) : ''; }

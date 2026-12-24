@@ -16,14 +16,6 @@ Open `index.html` directly (works from `file://`), or serve the folder (`python3
    temperature) plus exact local repair (`lnsrepair` around a failing slot). Stops when a grid fills; the fill is verified
    (all words in the list, every letter crossed, 3+ letters, fill target met).
 
-**Finished puzzle**: clues, title/author, exports (.puz, ipuz, printable puzzle, answer key) and **shading**: paint squares with a
-solid background colour and/or a texture (stripes, hexes, squiggles) drawn on top of it, each in its own colour (the six preset colours can each be changed with their swatch, kept in this browser; Reset colours restores
-them; Undo / Ctrl+Z takes back paint strokes, clear-all and colour changes), by mouse (click/drag) or keyboard (arrows, Space, Delete). Shading is saved
-per layout in the session (`shading`), drawn in the printable puzzle and answer key (SVG tiles, `textureCSS` in `js/puzzle.js`), kept
-as a cell colour in ipuz (no textures there) and left out of .puz (the format has none).
-**Paste a filled grid** (in the same panel): rows of letters with # or . for black squares (notes lines are skipped); it replaces the
-generator's fill there for clues, shading and downloads, is saved with the session (`pasted`), and "Stop using the pasted grid" goes back.
-
 Each stage has its own toggle and time budget. Sessions save in the browser (localStorage) and can be copied/pasted as JSON.
 
 ## Files
@@ -43,6 +35,11 @@ Each stage has its own toggle and time budget. Sessions save in the browser (loc
   Zipf frequency of 2.5+). Chosen automatically, so a few are partial phrases. Not applied to a word list loaded from a file. Rebuild:
   `python3 ../bench/promote/promo.py LIST.txt` (needs the three lists and `pip install wordfreq`), then `python3 build_data.py --promoted LIST.txt`.
   CC BY-NC-SA 4.0 (uses Spread the Word(list) ratings).
+- `js/clues_wn.js` - clue suggestions for the Finished puzzle panel (loaded the first time the clue list shows): up to 4 per answer
+  (synonyms and shortened definitions) for about 99,000 answers, made automatically from Open English WordNet
+  (https://github.com/globalwordnet/english-wordnet, CC BY 4.0; based on Princeton WordNet 3.0). Names, abbreviations and most
+  phrases have none. Rebuild: `python3 ../bench/clues/load.py WORDNET_REPO` and `python3 ../bench/clues/gen.py WORDS.tsv clues.tsv 40`
+  (WORDS.tsv = answer<TAB>score from the main + extra lists), then `python3 build_data.py --clues clues.tsv`.
 - Layout score: v4 has its own scale for each word-list setting (`LAY_SCALE` in `js/engine.js`), so 0 is an average layout either
   way; switching the extra lists rescores every layout. Sessions store each layout's features with the word list they were made with.
 - `src/` - C sources (`layout.c` is the generator with runtime grid size, groups file and parameters via env; `patac6.c` has a

@@ -1,0 +1,20 @@
+solid colour and black text (needs 4.5):
+  Blue    #689ef6 solid #689ef6  7.81 | lines #689ef6 on white 10.75 | lines over any solid min  6.22
+  Green   #a4fecf solid #a4fecf 17.66 | lines #a4fecf on white 18.44 | lines over any solid min 11.79
+  Red     #c3504c solid #c3504c  4.57 | lines #c3504c on white  7.45 | lines over any solid min  4.57
+  Orange  #fdc470 solid #fdc470 13.31 | lines #fdc470 on white 15.31 | lines over any solid min  9.85
+  Purple  #a3679f solid #a3679f  5.00 | lines #a3679f on white  8.24 | lines over any solid min  4.79
+  Grey    #959897 solid #959897  7.22 | lines #959897 on white 10.41 | lines over any solid min  6.06
+WCAG contrast between Blue / Red / Orange solids:
+  Blue/Red: 1.71
+  Blue/Orange: 1.70
+  Red/Orange: 2.91
+closest pairs (CIEDE2000):
+  normal       solid   min  23.0 (Purple/Grey)
+  normal       texture min  17.9 (Red/Purple)
+  deuteranopia solid   min  15.7 (Purple/Grey)
+  deuteranopia texture min  11.3 (Purple/Grey)
+  protanopia   solid   min  15.5 (Green/Orange)
+  protanopia   texture min  11.5 (Blue/Purple)
+  tritanopia   solid   min  15.5 (Red/Purple)
+  tritanopia   texture min  12.6 (Red/Purple)

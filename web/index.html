@@ -269,6 +269,9 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 .cluecols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}@media(max-width:800px){.cluecols{grid-template-columns:1fr}}
 .cluecols h3{margin:0 0 6px}.clue{display:grid;grid-template-columns:3.2em minmax(0,9em) minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}
 .clue b{text-align:right}.clue code{font:600 14px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}.clue input{width:100%}
+.cb{display:flex;min-width:0}.cb input{flex:1;min-width:0}.cb .cbtn{min-height:0;width:36px;padding:0;margin-left:4px;border-radius:8px;border-width:2px;font-size:16px}
+#clue-pop{position:absolute;z-index:50;margin:0;padding:4px 0;list-style:none;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:8px;max-width:min(520px,92vw);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+#clue-pop li{padding:6px 12px;cursor:pointer}#clue-pop li:hover{background:var(--panel)}#clue-pop li[aria-selected="true"]{background:var(--ink);color:var(--bg)}
 .clue.weak code{text-decoration:underline wavy var(--ambert)}
 #layoutin{width:100%;min-height:180px;font:14px/1.4 ui-monospace,Menlo,monospace}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}}
@@ -296,12 +299,13 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
   <div id="pz-work">
   <div class="form" style="max-width:640px"><label for="pz-title">Title</label><input type="text" id="pz-title" style="max-width:100%"><label for="pz-author">Author</label><input type="text" id="pz-author" style="max-width:100%"></div>
   <h3 id="shade-h" style="margin:14px 0 4px">Shade squares</h3>
-  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture is drawn on top of it, so you can paint a square solid first and then add stripes, hexes or squiggles in another colour (the eraser clears both). Click a colour's swatch to change that colour to your own; squares already painted with it change too (Undo or Reset colours brings the old ones back). Colours too dark for black text are lightened on the grid so letters stay readable. Undo (or Ctrl+Z / Cmd+Z in the grid) takes back the last change. With the keyboard: focus the grid, move with the arrow keys, press Space to shade and Delete to clear. Shading is saved with the session and printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
+  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture (stripes, hexes, squiggles or a solid top third) is drawn on top of it, so you can paint a square solid first and then add stripes, hexes or squiggles in another colour (the eraser clears both). Click a colour's swatch to change that colour to your own; squares already painted with it change too (Undo or Reset colours brings the old ones back). Colours too dark for black text are lightened on the grid so letters stay readable. Undo (or Ctrl+Z / Cmd+Z in the grid) takes back the last change. With the keyboard: focus the grid, move with the arrow keys, press Space to shade and Delete to clear. Shading is saved with the session and printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
   <div class="shadebar">
     <fieldset><legend>Texture</legend><div class="opts" id="shade-tex">
       <label><input type="radio" name="shtex" value="stripes" checked><i class="sw" data-t="stripes"></i>Stripes</label>
       <label><input type="radio" name="shtex" value="hexes"><i class="sw" data-t="hexes"></i>Hexes</label>
       <label><input type="radio" name="shtex" value="squiggles"><i class="sw" data-t="squiggles"></i>Squiggles</label>
+      <label><input type="radio" name="shtex" value="topthird"><i class="sw" data-t="topthird"></i>Top third</label>
       <label><input type="radio" name="shtex" value="solid"><i class="sw" data-t="solid"></i>Solid background</label>
       <label><input type="radio" name="shtex" value="clear"><i class="sw"></i>Eraser</label>
     </div></fieldset>
@@ -310,6 +314,9 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
   </div>
   <div id="shadegrid" tabindex="0" aria-labelledby="shade-h" aria-describedby="shade-help"></div>
   <p class="help" id="shadeinfo" aria-live="polite"></p>
+  <div class="addrow" style="margin-top:12px"><button class="sm" id="pz-autoclue" disabled>Fill empty clues with suggestions</button><button class="sm" id="pz-autoundo" hidden>Undo suggested clues</button><span class="help" id="pz-autoinfo" style="margin:0"></span></div>
+  <p class="help">Each clue box with suggestions has up to four, made from Open English WordNet (synonyms and short definitions; check them, some are dry or obscure). Type your own clue, or open the list with the Down arrow or the ▾ button and pick one. “Fill empty clues” puts the first suggestion in every empty clue and leaves the ones you wrote alone.</p>
+  <div id="pz-live" class="vh" aria-live="polite"></div>
   <div class="cluecols"><div><h3>Across</h3><div id="clues-a"></div></div><div><h3>Down</h3><div id="clues-d"></div></div></div>
   <div class="addrow" style="margin-top:12px"><button class="sm" id="ex-puz">Download .puz</button><button class="sm" id="ex-ipuz">Download ipuz</button><button class="sm" id="ex-print">Download printable puzzle</button><button class="sm" id="ex-key">Download answer key</button><span class="help" style="margin:0">Clues save with the session. .puz opens in Across Lite and most crossword apps; the printable pages are HTML files to print or save as PDF.</span></div>
   </div>

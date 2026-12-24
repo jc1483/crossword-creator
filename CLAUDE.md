@@ -1067,6 +1067,26 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    starts. Clear-all says "Undo brings it back". Test `web/test/browser13.py` (preset change recolours + "Colour 1", undo restores both,
    drag = one step, Ctrl+Z, clear all + undo, presets survive reload, reset, axe clean); browser10/12 updated for the new radio values, pass.
 
+88. **Palette for Blue/Red/Orange, top-third texture, clue suggestions (2026-12-24, user request).**
+   - Preset labels stay Blue, Green, … after a colour change (no "Colour N").
+   - New presets (`bench/palette/search2.py`: maximise the smallest WCAG contrast among the Blue / Red / Orange solids, with black text
+     ≥ 4.5:1 on every form and every pair CIEDE2000 ≥ 12 for normal vision and the three colour-blindness types): Blue #689ef6, Green
+     #a4fecf, Red #c3504c, Orange #fdc470, Purple #a3679f, Grey #959897; solids use the colour itself (`TINT_A` 1.0). B/R/O contrast
+     1.70 / 1.71 / 2.91 (the practical ceiling with black text at 4.5:1 is ~1.75; 3:1 between all three is impossible); black text worst
+     4.57; closest solids ΔE 23.0 normal, ≥ 15.5 colour-blind (`check2_output.txt`). Both older palettes map to these (`OLD_PRESETS`,
+     also applied to presets saved in localStorage).
+   - Texture "Top third": the top third of the square filled with the texture colour, over any solid background (`shadeCSS`
+     linear-gradient; printable page and grid; ipuz keeps the colour).
+   - Clue suggestions: `bench/clues/load.py` (Open English WordNet YAML → wn.pkl) + `gen.py` (up to 4 per answer: synonyms and shortened
+     definitions alternating over senses, broader term as a fallback; inflected answers only get inflected forms in the word list; a
+     suggestion never contains the answer; answers scored 40+ in main + extra lists) → 98,709 answers; `build_data.py --clues` →
+     `js/clues_wn.js` (2.7 MB, loaded on first use, CC BY 4.0 attribution in the file, README and help text). Clue boxes with suggestions
+     are ARIA 1.2 comboboxes (shared listbox `#clue-pop`; Down / Alt+Down / ▾ button opens, arrows + Enter or click pick, Escape closes,
+     typing keeps your own clue). "Fill empty clues with suggestions" fills only empty clues with the first suggestion; "Undo suggested
+     clues" clears only those still unchanged. #5305 grid: 81 of 140 answers have suggestions (theme words such as BOOKNOOK, GEMART,
+     SCENEBOOK and names/abbreviations have none). Test `web/test/browser14.py` (keyboard, mouse, Escape, fill/undo, preset name,
+     top third in grid + printable, axe clean with the list open and in both themes); browser10–13 and palette.js pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
