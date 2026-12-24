@@ -202,7 +202,7 @@ async function saveSession(reason) {
   if (!engine || !session.id) return;
   // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
   const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
-  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted, letters,
+  const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted, letters, presets: { bg: shadePresets, tx: texPresets },
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
   try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
@@ -220,7 +220,7 @@ async function loadSession(rec) {
     if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
     groupInfo(); autoLabels(); saveSettings();
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; shading = rec.shading || {}; migrateShading(); pasted = rec.pasted || null; letters = rec.letters || {}; shadeSig = ''; resetUndo(); render();
+  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; if (rec.presets) restorePresets(rec.presets); shading = rec.shading || {}; migrateShading(); pasted = rec.pasted || null; letters = rec.letters || {}; shadeSig = ''; resetUndo(); render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
@@ -1093,14 +1093,16 @@ let shadeCur = [0, 0], shadeF = null, painting = false, paintLast = -1, clickMod
 const shadeKey = F => F.kind === 'pasted' ? 'P' : F.L ? 'L' + F.L.id : 'fb';
 function curShade(F) { return (F && shading[shadeKey(F)]) || {}; }
 // Two groups of six preset colours, each changeable (kept in this browser) and keeping their names: light background colours (black
-// text 4.5:1 or better) and dark texture colours (3:1 or better against white and every background preset; js/puzzle.js darkHex).
+// text 4.5:1 or better) and darker texture colours (2:1 or better against white and every background preset; js/puzzle.js darkHex).
 // The colour bar shows the texture group for stripes / hexes / squiggles / top third and the background group for Solid background.
-const TEX_DEFAULTS = [['Blue', '#07019d'], ['Green', '#0f3225'], ['Red', '#350405'], ['Orange', '#3c2703'], ['Purple', '#2a0334'], ['Grey', '#1a1b20']];
+const TEX_DEFAULTS = [['Blue', '#283f91'], ['Green', '#024c2f'], ['Red', '#791b27'], ['Orange', '#673d01'], ['Purple', '#73126a'], ['Grey', '#424141']];
+// the first texture set (3:1, near-black) moves to these
+const OLD_TEX = { '#07019d': '#283f91', '#0f3225': '#024c2f', '#350405': '#791b27', '#3c2703': '#673d01', '#2a0334': '#73126a', '#1a1b20': '#424141' };
 const PRESETS_KEY = 'xwgen-shade-presets', TPRESETS_KEY = 'xwgen-texture-presets';
 const loadPresets = (key, defs, fix) => { try { const a = JSON.parse(localStorage.getItem(key) || 'null'); if (Array.isArray(a) && a.length === defs.length && a.every(h => /^#[0-9a-f]{6}$/i.test(h))) return a.map(h => fix(h.toLowerCase())); } catch (e) {} return defs.map(x => x[1]); };
 let shadePresets = loadPresets(PRESETS_KEY, SHADE_DEFAULTS, h => OLD_PRESETS[h] || h);   // old default colours move to the new defaults
 setShadeBackgrounds(shadePresets);
-let texPresets = loadPresets(TPRESETS_KEY, TEX_DEFAULTS, h => darkHex(h));
+let texPresets = loadPresets(TPRESETS_KEY, TEX_DEFAULTS, h => darkHex(OLD_TEX[h] || h));
 const savePresets = () => { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(shadePresets)); localStorage.setItem(TPRESETS_KEY, JSON.stringify(texPresets)); } catch (e) {} };
 const presetName = i => SHADE_DEFAULTS[i][0];   // presets keep their names even when changed (user request)
 const shadeTex = () => (document.querySelector('input[name=shtex]:checked') || {}).value || 'stripes';
@@ -1124,6 +1126,13 @@ function renderColourBar() {
     + `<button class="sm" id="shade-resetcol"${shadePresets.every((h, i) => h === SHADE_DEFAULTS[i][1]) && texPresets.every((h, i) => h === TEX_DEFAULTS[i][1]) ? ' disabled' : ''}>Reset colours</button>`;
   updateTexSwatches();
 }
+// colours saved with a session (the session is kept in IndexedDB, so they survive even where this browser's localStorage does not)
+function restorePresets(p) {
+  const ok = a => Array.isArray(a) && a.length === 6 && a.every(h => /^#[0-9a-f]{6}$/i.test(h));
+  if (ok(p.bg)) { shadePresets = p.bg.map(h => OLD_PRESETS[h.toLowerCase()] || h.toLowerCase()); setShadeBackgrounds(shadePresets); }
+  if (ok(p.tx)) texPresets = p.tx.map(h => darkHex(OLD_TEX[h.toLowerCase()] || h.toLowerCase()));
+  savePresets(); if ($('shade-col')) renderColourBar();
+}
 // texture colours saved before there were two groups were light (a background preset): they move to the texture preset of the same
 // name; any other texture colour is darkened when drawn
 function migrateShading() {
@@ -1132,6 +1141,7 @@ function migrateShading() {
   for (const k of Object.keys(shading)) for (const id of Object.keys(shading[k])) {
     const v = shadeNorm(shading[k][id]); if (!v) continue;
     if (v.c && light.has(v.c.toLowerCase())) v.c = texPresets[light.get(v.c.toLowerCase())];
+    else if (v.c && OLD_TEX[v.c.toLowerCase()]) v.c = OLD_TEX[v.c.toLowerCase()];
     shading[k][id] = v;
   }
 }
@@ -1172,15 +1182,15 @@ function setPreset(g, i, hex) {
       if (setPreset(g, i, t.value)) {
         const now = presetsOf(g)[i];
         renderColourBar(); document.querySelector(`input[name=shcol][value=p${i}]`).checked = true; updateTexSwatches();
-        endAction(before, `changing the ${was.toLowerCase()} ${what} colour`); if (shadeF) shadeChanged();
-        $('shadeinfo').textContent = `${was} ${what} colour is now ${now}${now !== t.value.toLowerCase() ? ` (${g === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 3:1 contrast with every background colour'})` : ''}; squares painted with it changed too.`;
-      } else t.value = presetsOf(g)[i];
+        endAction(before, `changing the ${was.toLowerCase()} ${what} colour`); if (shadeF) shadeChanged(); else saveSoon();
+        $('shadeinfo').textContent = `${was} ${what} colour is now ${now}${now !== t.value.toLowerCase() ? ` (${g === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 2:1 contrast with every background colour'})` : ''}; squares painted with it changed too.`;
+      } else { t.value = presetsOf(g)[i]; $('shadeinfo').textContent = `${was} ${what} colour: ${t.value} is what that choice comes out as after ${g === 'bg' ? 'lightening' : 'darkening'}, so nothing changed.`; }
       return;
     }
     if (t.id === 'shade-custom') {
       const fit = fitColour(colGroup, t.value.toLowerCase()); customCol[colGroup] = fit; t.value = fit;
       document.querySelector('input[name=shcol][value=custom]').checked = true;
-      if (fit !== t.value.toLowerCase()) $('shadeinfo').textContent = `Custom colour ${colGroup === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 3:1 contrast with every background colour'}: ${fit}.`;
+      if (fit !== t.value.toLowerCase()) $('shadeinfo').textContent = `Custom colour ${colGroup === 'bg' ? 'lightened so black letters stay readable' : 'darkened to keep 2:1 contrast with every background colour'}: ${fit}.`;
     }
     updateTexSwatches();
   });
@@ -1190,7 +1200,7 @@ function setPreset(g, i, hex) {
   $('shade-col').addEventListener('click', e => {
     if (e.target.id !== 'shade-resetcol') return;
     const before = shadeSnap(); SHADE_DEFAULTS.forEach(([, h], i) => setPreset('bg', i, h)); TEX_DEFAULTS.forEach(([, h], i) => setPreset('tx', i, h)); renderColourBar();
-    endAction(before, 'resetting the colours'); if (shadeF) shadeChanged(); $('shadeinfo').textContent = 'Colours reset to the defaults; squares painted with them changed too.';
+    endAction(before, 'resetting the colours'); if (shadeF) shadeChanged(); else saveSoon(); $('shadeinfo').textContent = 'Colours reset to the defaults; squares painted with them changed too.';
   });
   $('shade-undo').addEventListener('click', undoShade);
   updateUndo();

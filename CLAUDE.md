@@ -1126,6 +1126,20 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    - Tests: `web/test/palette.js` (new checks), `browser15.py` (set switching, fitting, saved/restored presets, typing, reload, answer key,
      undo, axe clean); browser10/12/13/14 pass.
 
+91. **Texture colours at 2:1, darkening in OKLCH, colours saved with the session (2026-12-24, user report + request).**
+   - User: texture colours "don't save" and are too dark. Locally they did save, but darkening by scaling RGB toward black sent different
+     picks to the same or nearly the same near-black colour (#3366ff and #2040a0 both → #142863, so the second change was a no-op and the
+     swatch snapped back), and a page where localStorage is not kept would lose them. Changes:
+   - Contrast target 2:1 (`TX_CONTRAST` in `js/puzzle.js`) against white and every background preset. New texture defaults
+     (`bench/palette/search4.py`: as search3 plus a push toward the lightest allowed, luminance ≥ 0.048): Blue #283f91, Green #024c2f,
+     Red #791b27, Orange #673d01, Purple #73126a, Grey #424141 (contrast 2.04–2.29; min ΔE 21.8 normal, 7.6 colour-blind); the 3:1 set maps
+     to these (`OLD_TEX`, presets and squares). Sample `bench/palette/texture_sample.png`.
+   - `darkHex` now lowers OKLCH lightness keeping hue and as much chroma as the gamut allows (`toOklch` / `fromOklch`), so a pick stays
+     recognisable (#3366ff → #0f2fc9, #ff0000 → #940402, #80ff80 → #01540a). A change that comes out the same as before says so.
+   - Both colour sets are also stored in the session record (`presets: {bg, tx}`, IndexedDB) and restored when a session loads
+     (`restorePresets`); a colour change saves the session. Test `web/test/browser16.py` (colours come back after wiping localStorage);
+     palette.js, browser13/14/15 pass.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
