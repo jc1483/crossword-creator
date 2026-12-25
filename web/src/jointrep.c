@@ -99,7 +99,7 @@ int main(int argc,char**argv){
  if(argc<8){ fprintf(stderr,"usage: jointrep layout theme dict pattern TB seed secs\n"); return 1; }
  TB=atoi(argv[5]); srand(atoi(argv[6])); double secs=atof(argv[7]); double T0=now_s(); double T_all=T0+secs;
  int DROPALL=(int)envd("DROPALL",1); int CHECKEDGE=(int)envd("CHECKEDGE",1); RING=(int)envd("RING",1); AFFIX=(int)envd("AFFIX",1); int WR0=(int)envd("WR",2), WMAX=(int)envd("WMAX",44); solvesecs=envd("SOLVESECS",0.3);
- FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1) tok[nt++]=b[0]; fclose(f); N=(int)(sqrt(nt)+0.5);
+ FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1){ if(nt>=MAXN*MAXN){ printf("RESULT error grid larger than %dx%d\n",MAXN,MAXN); return 3; } tok[nt++]=b[0]; } fclose(f); N=(int)(sqrt(nt)+0.5); if(N<3||N*N!=nt){ printf("RESULT error the grid file is not square (%d squares)\n",nt); return 3; }
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){ char ch=tok[r*N+c]; fixedc[r][c]=(ch>='A'&&ch<='Z')?ch+32:((ch>='a'&&ch<='z')?ch:0); }
  f=fopen(argv[2],"r"); char w[64]; int R,C,D; while(fscanf(f,"%63s %d %d %d",w,&R,&C,&D)==4){ int L=strlen(w),dr=D,dc=1-D; int a=R-dr,bb=C-dc; if(a>=0&&bb>=0) capm[a][bb]=1; a=R+dr*L; bb=C+dc*L; if(a<N&&bb<N) capm[a][bb]=1; } fclose(f);
  load_dict(argv[3]); build_affix_tables();

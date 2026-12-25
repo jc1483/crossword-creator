@@ -93,7 +93,8 @@ static inline int forced_weak(int s){ if(sl[s].kind||sdrop[s]||!cnt[s]) return 0
 // over-long fill slots: a slot longer than LONGMAX with at least one open cell counts as failing (env LONGMAX; 0 = off).
 // Data from the user's runs: patterns whose longest fill slot is 16+ letters almost never get close to a fill.
 int LONGMAX=0;
-int is_long(int s){ if(!LONGMAX||sl[s].L<=LONGMAX) return 0; for(int i=0;i<sl[s].L;i++) if(grid[sl[s].cr[i]][sl[s].cc[i]]=='.') return 1; return 0; }
+static unsigned char ta_opened[MAXN][MAXN];   // theme squares opened for alternates in the current grid (see ta_open_squares)
+int is_long(int s){ if(!LONGMAX||sl[s].L<=LONGMAX) return 0; for(int i=0;i<sl[s].L;i++){ int r=sl[s].cr[i], c=sl[s].cc[i]; if(grid[r][c]=='.'&&!ta_opened[r][c]) return 1; } return 0; }
 int long_excess(){ if(!LONGMAX) return 0; int n=0; for(int s=0;s<ns;s++) n+=cnt[s]>0&&is_long(s); return n; }   // a slot already wiped out counts once
 int budget_excess(){ if(!WEAKMAX) return 0; int fw=0; for(int s=0;s<ns;s++) fw+=forced_weak(s); return fw>WEAKMAX? fw-WEAKMAX : 0; }
 // after propagation: more forced-weak slots than the budget fails; exactly the budget leaves only strong words elsewhere
@@ -176,10 +177,14 @@ int search(){
  }
  return 0; }
 
-void load_dict(const char*fn){ W=malloc(sizeof(char*)*600000); wkW=calloc(600000,1); { const char*e=getenv("WEAKMAX"); WEAKMAX=e?atoi(e):0; e=getenv("LONGMAX"); LONGMAX=e?atoi(e):0; }
- FILE*f=fopen(fn,"r"); char b[64]; while(fscanf(f,"%63s",b)==1){int L=strlen(b); int weak=0; if(L&&b[L-1]=='*'){ if(!WEAKMAX) continue; b[--L]=0; weak=1; }
-   if(L<2||L>MAXL||L>N) continue; if(nw>=600000) break; wkW[nw]=weak; W[nw++]=strdup(b);} fclose(f);
+void xw_fail(const char*why){ printf("RESULT error %s\n",why); fflush(stdout); exit(3); }
+void load_dict(const char*fn){ long cap=1<<16; W=malloc(sizeof(char*)*cap); wkW=calloc(cap,1); { const char*e=getenv("WEAKMAX"); WEAKMAX=e?atoi(e):0; e=getenv("LONGMAX"); LONGMAX=e?atoi(e):0; }
+ FILE*f=fopen(fn,"r"); if(!f) xw_fail("word list missing"); char b[64]; while(fscanf(f,"%63s",b)==1){int L=strlen(b); int weak=0; if(L&&b[L-1]=='*'){ if(!WEAKMAX) continue; b[--L]=0; weak=1; }
+   if(L<2||L>MAXL||L>N) continue; int okw=1; for(int i=0;i<L;i++) if(b[i]<'a'||b[i]>'z') okw=0; if(!okw) continue;
+   if(nw>=cap){ if(cap>=(1L<<23)) xw_fail("word list too large (more than 8 million words)"); cap*=2; W=realloc(W,sizeof(char*)*cap); wkW=realloc(wkW,cap); if(!W||!wkW) xw_fail("out of memory for the word list"); }
+   wkW[nw]=weak; W[nw++]=strdup(b);} fclose(f);
  for(int i=0;i<nw;i++) lwn[strlen(W[i])]++;
+ for(int L=2;L<=MAXL;L++) if(lwn[L]>64*4096){ char m[120]; snprintf(m,sizeof m,"too many %d-letter words (%d; at most %d)",L,lwn[L],64*4096); xw_fail(m); }
  for(int L=2;L<=MAXL;L++){ lw[L]=malloc(sizeof(int)*(lwn[L]+1)); nbk[L]=(lwn[L]+63)/64; if(!nbk[L]) nbk[L]=1; for(int i=0;i<L;i++)for(int c=0;c<26;c++) bits[L][i][c]=calloc(nbk[L],8); lwn[L]=0; }
  for(int L=2;L<=MAXL;L++) strongb[L]=calloc(nbk[L],8);
  for(int i=0;i<nw;i++){int L=strlen(W[i]); int k=lwn[L]++; lw[L][k]=i; for(int j=0;j<L;j++) bits[L][j][W[i][j]-'a'][k/64]|=1ULL<<(k%64); if(!wkW[i]) strongb[L][k/64]|=1ULL<<(k%64);}
@@ -197,20 +202,20 @@ typedef struct{ int r,c,d,L,n; int k[48]; } TAslot; static TAslot ta_s[64];
 static void ta_load(){ ta_loaded=1; const char*fn=getenv("THEMEALT"); if(!fn) return; FILE*f=fopen(fn,"r"); if(!f) return; char line[4096];
  while(fgets(line,sizeof line,f)){ char*p=line; while(*p==' ') p++;
   if(p[0]=='O'){ int r,c; if(sscanf(p+1,"%d %d",&r,&c)==2&&r>=0&&c>=0&&r<MAXN&&c<MAXN) ta_open[r][c]=1; }
-  else if(p[0]=='S'&&ta_ns<64){ TAslot*T=&ta_s[ta_ns]; int nch=0; if(sscanf(p+1,"%d %d %d%n",&T->r,&T->c,&T->d,&nch)<3) continue; p+=1+nch; T->n=0; T->L=0;
+  else if(p[0]=='S'&&ta_ns<64){ TAslot*T=&ta_s[ta_ns]; int nch=0; if(sscanf(p+1,"%d %d %d%n",&T->r,&T->c,&T->d,&nch)<3) continue; if(T->r<0||T->c<0||T->r>=MAXN||T->c>=MAXN||(T->d!=0&&T->d!=1)) continue; p+=1+nch; T->n=0; T->L=0;
     char w[64]; int m; while(sscanf(p," %63[a-z]%n",w,&m)==1){ p+=m; int L=strlen(w); if(L>MAXL||T->n>=48) continue; if(!T->L) T->L=L; if(L!=T->L) continue;
       for(int k=0;k<lwn[L];k++) if(!strcmp(W[lw[L][k]],w)){ T->k[T->n++]=k; break; } }
     if(T->n) ta_ns++; } }
  fclose(f); }
 // open the theme squares, but only those whose alternates slot is a whole run in this pattern (black square or edge at both ends):
 // in a longer run the slot would not be restricted to family words, so the theme letters there stay fixed (code review 2026-12-23)
-static void ta_open_squares(void){ static char ok[64];
+static void ta_open_squares(void){ static char ok[64]; memset(ta_opened,0,sizeof ta_opened);
  for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int dr=T->d, dc=1-T->d, r0=T->r-dr, c0=T->c-dc, r1=T->r+dr*T->L, c1=T->c+dc*T->L; ok[t]=1;
    if(r0>=0&&c0>=0&&grid[r0][c0]!='#') ok[t]=0; if(r1<N&&c1<N&&grid[r1][c1]!='#') ok[t]=0;
    for(int i=0;i<T->L;i++){ int r=T->r+dr*i, c=T->c+dc*i; if(r>=N||c>=N||grid[r][c]=='#') ok[t]=0; } }
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){ if(!ta_open[r][c]||grid[r][c]=='#') continue; int cov=0, bad=0;
    for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int dr=T->d, i=dr?r-T->r:c-T->c; if((dr?c!=T->c:r!=T->r)||i<0||i>=T->L) continue; if(ok[t]) cov=1; else bad=1; }
-   if(cov&&!bad) grid[r][c]='.'; } }
+   if(cov&&!bad){ grid[r][c]='.'; ta_opened[r][c]=1; } } }
 static int ta_apply(){ static uint64_t m[4096]; int ok=1;
  for(int t=0;t<ta_ns;t++){ TAslot*T=&ta_s[t]; int s=slotAt[T->r][T->c][T->d]; if(s<0||sl[s].r!=T->r||sl[s].c!=T->c||sl[s].L!=T->L||sl[s].kind) continue;
    int nb=sl[s].nb; memset(m,0,8*nb); for(int i=0;i<T->n;i++) m[T->k[i]/64]|=1ULL<<(T->k[i]%64);

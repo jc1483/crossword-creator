@@ -527,7 +527,7 @@ async function run() {
   engine.genWeights = { GPW: 0, RMW: 0 }; engine.ab = false; engine.fallbackScores = [];
   // a run started when the session already has a fill searches for more fills (it used to stop at once); only the first fill of a
   // session ends a run by itself
-  engine.moreFills = !!engine.solution; engine.fillsAtStart = engine.fillCount();
+  engine.beginRun(); engine.moreFills = !!engine.solution; engine.fillsAtStart = engine.fillCount();
   if (engine.moreFills) log(`This session already has ${engine.fillsAtStart} complete fill${engine.fillsAtStart === 1 ? '' : 's'}; this run looks for more (new fills are added to Best layouts) until its time is up or you press Stop.`);
   engine.pool = pool; engine.stopFlag = false; running = true; ui(); renderSessions();
   if (pendingImport) {

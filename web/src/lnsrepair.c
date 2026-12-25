@@ -38,6 +38,9 @@ void csor(CS*a,CS*b){ for(int i=0;i<MAXLV/64;i++) a->b[i]|=b->b[i]; } void csdel
 // cells along line through (r,c) in dir d between hard boundaries (caps/edge) -> add their levels
 void conflict_line(CS*cs,int r,int c,int d){ int dr=d,dc=1-d; int rr=r,cc=c; while(rr>=0&&cc>=0&&!capm[rr][cc]){ csadd(cs,lvl[rr][cc]); csadd(cs,rlvl[rr][cc][1-d]); rr-=dr;cc-=dc;} rr=r+dr;cc=c+dc; while(rr<N&&cc<N&&!capm[rr][cc]){ csadd(cs,lvl[rr][cc]); csadd(cs,rlvl[rr][cc][1-d]); rr+=dr;cc+=dc;} }
 unsigned char okR[2][MAXN][MAXN][MAXN]; // okR[d][line][s][e]
+// a black-budget failure depends on every decision that made a square black: all of them join the conflict set
+// (adding fewer lets the search jump back past choices that would have used fewer black squares)
+void cs_blacks(CS*cs){ for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(st[r][c]==1) csadd(cs,lvl[r][c]); }
 int cellat(int d,int line,int i,int*r,int*c){ if(d==0){*r=line;*c=i;} else {*r=i;*c=line;} return 0; }
 // assign run [s,e] on line in dir d at level L. returns 1 ok, 0 conflict (fills cs)
 int assign_run(int d,int line,int s,int e,int L,CS*cs){
@@ -50,7 +53,7 @@ int assign_run(int d,int line,int s,int e,int L,CS*cs){
    if(rs[r][c][d]!=-1){ if(rs[r][c][d]!=s||re[r][c][d]!=e){ csadd(cs,rlvl[r][c][d]); return 0;} continue; }
    T t={r,c,d,rs[r][c][d],re[r][c][d],msk[r][c][d],rlvl[r][c][d]}; push(t); rs[r][c][d]=s; re[r][c][d]=e; msk[r][c][d]=m[i-s]; rlvl[r][c][d]=L;
    if(rs[r][c][1-d]!=-1 && !(msk[r][c][0]&msk[r][c][1])){ csadd(cs,rlvl[r][c][1-d]); return 0; } }
- if(nblack>TB){ return 0; }
+ if(nblack>TB){ cs_blacks(cs); return 0; }
  return 1; }
 // enumerate options for (r,c,d)
 int options(int r,int c,int d,int*os,int*oe,int maxo){
@@ -84,8 +87,10 @@ int bestwipe=1000;
 // WP per failing slot (as in patac6), so among patterns with the same failing slots the one within the target wins.
 // BESTXB = extra blacks of the pattern to beat (its cost is bestwipe*WP + BESTXB*XBW).
 int TBSOFT=1<<30; double XBW=4.0, WPC=15.0, bestcost=1e18;
+static int anyleaf=0, nobj=0;   // test hooks (env LNS_ANYLEAF, LNS_NOBJ), see tests/c/c_tests.py
 int leaf(){ leaves++;
  if(!connected()) return 0;
+ if(anyleaf){ printf("FOUND nblack %d\n",nblack); for(int r=0;r<N;r++){for(int c=0;c<N;c++) printf("%c ",st[r][c]==1?'#':'_'); printf("\n");} return 1; }
  for(int r=0;r<N;r++)for(int c=0;c<N;c++) grid[r][c]=(st[r][c]!=0)?'#':(fixedc[r][c]?fixedc[r][c]:'.');
  if(!setup_grid()) return 0; int w=ac_deadcount();
  double cost=w*WPC+(nblack>TBSOFT?(nblack-TBSOFT)*XBW:0);
@@ -112,9 +117,10 @@ int search3(int L,CS*cs){
    int cand[MAXN*MAXN][2],nc=0; for(int r=0;r<N;r++)for(int c=0;c<N;c++) if(st[r][c]==-1){ cand[nc][0]=r;cand[nc][1]=c;nc++; }
    int k=rand()%nc; int r=cand[k][0],c=cand[k][1];
    CS my; csclr(&my); int mark=ntr3;
-   if(setst(r,c,0,L)){ CS ch; int res=search3(L+1,&ch); if(res!=0) return res; undo3(mark); if(!cshas(&ch,L)){ *cs=ch; return 0; } csor(&my,&ch); }
+   if(setst(r,c,0,L)){ CS ch; int res=search3(L+1,&ch); if(res!=0) return res; undo3(mark); if(!nobj&&!cshas(&ch,L)){ *cs=ch; return 0; } csor(&my,&ch); }
    undo3(mark);
-   if(setst(r,c,1,L)&&nblack<=TB){ CS ch; int res=search3(L+1,&ch); if(res!=0) return res; undo3(mark); if(!cshas(&ch,L)){ *cs=ch; return 0; } csor(&my,&ch); }
+   if(setst(r,c,1,L)&&nblack>TB) cs_blacks(&my);
+   else if(nblack<=TB&&st[r][c]==1){ CS ch; int res=search3(L+1,&ch); if(res!=0) return res; undo3(mark); if(!nobj&&!cshas(&ch,L)){ *cs=ch; return 0; } csor(&my,&ch); }
    undo3(mark); csdel(&my,L); *cs=my; return 0; }
  int n=options(br,bc,bd,os[L],oe[L],512); if(n>512) n=512;
  int ord[512]; for(int i=0;i<n;i++) ord[i]=i; for(int i=n-1;i>0;i--){int j=rand()%(i+1);int t=ord[i];ord[i]=ord[j];ord[j]=t;}
@@ -124,15 +130,16 @@ int search3(int L,CS*cs){
  int line=bd?bc:br;
  for(int oi=0;oi<n;oi++){ int s=os[L][ord[oi]], e=oe[L][ord[oi]]; int mark=ntr3; CS loc; csclr(&loc);
    if(assign_run(bd,line,s,e,L,&loc)){ CS ch; int res=search3(L+1,&ch); if(res!=0) return res; undo3(mark);
-     if(!cshas(&ch,L)){ *cs=ch; return 0; } csdel(&ch,L); csor(&my,&ch); }
+     if(!nobj&&!cshas(&ch,L)){ *cs=ch; return 0; } csdel(&ch,L); csor(&my,&ch); }
    else { undo3(mark); csor(&my,&loc); } }
  csdel(&my,L); *cs=my; return 0; }
 int main(int argc,char**argv){
  // layout theme dict totalBlacks fillsecs nodelimit restarts seed
+ anyleaf=!!getenv("LNS_ANYLEAF"); nobj=!!getenv("LNS_NOBJ");
  TB=atoi(argv[4]); fsec=atof(argv[5]); nlimit=atol(argv[6]); int restarts=atoi(argv[7]); srand(atoi(argv[8])); if(argc>10) bestwipe=atoi(argv[10]);
  if(getenv("TBSOFT")) TBSOFT=atoi(getenv("TBSOFT")); if(getenv("XBW")) XBW=atof(getenv("XBW"));
  bestcost=bestwipe*WPC+(getenv("BESTXB")?atoi(getenv("BESTXB")):0)*XBW;
- FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1) tok[nt++]=b[0]; fclose(f); N=(int)(sqrt(nt)+0.5);
+ FILE*f=fopen(argv[1],"r"); char b[64]; char tok[MAXN*MAXN]; int nt=0; while(fscanf(f,"%63s",b)==1){ if(nt>=MAXN*MAXN){ printf("RESULT error grid larger than %dx%d\n",MAXN,MAXN); return 3; } tok[nt++]=b[0]; } fclose(f); N=(int)(sqrt(nt)+0.5); if(N<3||N*N!=nt){ printf("RESULT error the grid file is not square (%d squares)\n",nt); return 3; }
  for(int r=0;r<N;r++)for(int c=0;c<N;c++){char ch=tok[r*N+c]; fixedc[r][c]=(ch=='.'||ch=='_')?0:(ch>='A'&&ch<='Z'?ch+32:ch);}
  load_dict(argv[3]);
  // precompute okR (fill runs over LONGMAX are not allowed: a run with an open square is fill)

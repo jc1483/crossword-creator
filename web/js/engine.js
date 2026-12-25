@@ -338,7 +338,8 @@ class Engine {
     this.themeSet = new Set(this.groups.flatMap(g => g.words));
     this.layouts = []; this.lastId = 0; this.rejected = []; this.events = []; this.focus = null; this.t0 = Date.now();            // evaluated layouts {id, family, src, g, ents, score, m0, struct, probe, patterns:[], best:{wipe,dead,pattern}}
     this.tag = 'stage'; this.abort = false; this.genWeights = this.genWeights || { GPW: 30, RMW: 38 }; this.pickByScore = !!this.pickByScore; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
-    this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0, fillChecks: 0, cleanUnsat: 0, swapRuns: 0, freshRuns: 0 };
+    this.runId = 1;   // patterns found in this engine's current run carry it (see beginRun, hasClean)
+    this.stats = { jobErrors: 0, toolErrors: 0, layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0, fillChecks: 0, cleanUnsat: 0, swapRuns: 0, freshRuns: 0 };
     // opts may also give: minScore, dictFor(score) -> Uint8Array word list, wordScore Map, fallbackScores [45, 40], fillCheckSecs, ab (A/B generator test)
     this.fillChecked = new Map(); this.fallbacks = []; this.famStats = Object.create(null); this.timeline = []; this.swapTried = new Map(); this.relocTried = new Map();
     // weak-word budget only in the last two stages: in the layout stages it made layouts look better than they were (user, 2026-12-23)
@@ -360,8 +361,28 @@ class Engine {
     const j = Object.assign({ tag: this.tag }, job);
     if (this.longMax > 0) j.env = Object.assign({ LONGMAX: this.longMax }, j.env || {});
     if (this.weakMax > 0 && this.budgetOn && j.dictExtra !== undefined && !j.noBudget) { j.budget = true; j.env = Object.assign({ WEAKMAX: this.weakMax }, j.env || {}); }
-    return this.pool.run(j);
+    return this.pool.run(j).then(res => {
+      const m = /^(?:RESULT error|ERROR) (.+)$/m.exec((res && res.stdout) || '');
+      if (m) this.noteToolError(j.tool, m[1].trim());
+      return res;
+    });
   }
+  // a search tool refused its input (a limit, a damaged file): say so once per message; the layout stage stops on one
+  noteToolError(tool, msg) {
+    this.stats.toolErrors = (this.stats.toolErrors || 0) + 1;
+    const k = tool + ': ' + msg; this._toolErrs = this._toolErrs || new Set();
+    if (!this._toolErrs.has(k)) { this._toolErrs.add(k); this.log(`Search tool problem (${tool}): ${msg}.`); }
+    if (tool === 'layout') this.layoutError = msg;
+  }
+  // M5: every stage job goes through here, so one that throws is logged and counted and the others carry on
+  trackJob(pending, p, w = 1) {
+    const q = Promise.resolve(p).catch(e => { this.stats.jobErrors = (this.stats.jobErrors || 0) + 1; this.log(`A search job failed: ${e && e.message || e}. The run carries on.`); });
+    if (pending instanceof Map) pending.set(q, w); else pending.add(q);
+    q.finally(() => pending.delete(q));
+    return q;
+  }
+  // a run starts: results found from now on count for "stop early" (patterns carry the run id they were found in)
+  beginRun() { this.runId = (this.runId || 1) + 1; this.layoutError = null; }
   // entries of a filled grid that score below the chosen minimum (theme words excepted)
   weakEntries(g) { return runsOf(g, this.N).filter(e => !this.themeSet.has(e.w) && !this.wordSet.has(e.w)).map(e => ({ w: e.w, r: e.r, c: e.c, d: e.d, score: this.wordScore ? this.wordScore.get(e.w) || 0 : 0 })); }
   halted() { return this.stopFlag || this.abort; }
@@ -369,7 +390,7 @@ class Engine {
   // (in a run started when fills already exist, "a complete fill" means a new one found in this run)
   hasClean(maxDead = 0, maxWipe = 0) {
     if (maxDead <= 0 && maxWipe <= 0) return this.fillCount() > (this.moreFills ? this.fillsAtStart || 0 : 0);
-    return this.layouts.some(L => L.patterns.some(p => p.fill !== 'unsat' && p.dead <= maxDead && p.wipe <= maxWipe));
+    return this.layouts.some(L => L.patterns.some(p => p.run === this.runId && p.fill !== 'unsat' && p.dead <= maxDead && p.wipe <= maxWipe));
   }
   fillCount() { return (this.solution ? 1 : 0) + (this.moreSolutions || []).length; }
   update() { if (this.onUpdate) this.onUpdate(this); }
@@ -604,14 +625,14 @@ class Engine {
 
   async registerPattern(L, pat, source = 'anneal') {
     const ev = await this.evalPattern(L, pat); if (!ev) return null;
-    const rec = Object.assign({ pattern: pat }, ev);
+    const rec = Object.assign({ pattern: pat, run: this.runId }, ev);
     if (ev.struct === 0 && ev.conn === 1 && ev.white >= this.mw) {
       const known = this.fillChecked.get(L.id + '|' + pat); if (known && known !== 'checking') rec.fill = known;
       L.patterns.push(rec); if (L.patterns.length > 12) { L.patterns.sort((a, b) => costOf(a) - costOf(b)); L.patterns.length = 12; }
       const cost = costOf(rec), prev = L.best ? costOf(L.best) : null;
       if (this.events.length < 20000) this.events.push({ t: Date.now() - this.t0, layout: L.id, source, dead: ev.dead, wipe: ev.wipe, white: ev.white, prev, improved: prev === null || cost < prev });
       if (!L.best || cost < costOf(L.best)) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white${this.extraBlacks(ev.white) ? `, ${this.extraBlacks(ev.white)} extra black square${this.extraBlacks(ev.white) === 1 ? '' : 's'}` : ''})`); this.noteBest(); this.update(); }
-      if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && (!this.solution || this.abTesting() || this.moreFills)) this.checkFill(L, rec);
+      if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && (!this.solution || this.abTesting() || this.moreFills)) this.checkFill(L, rec).catch(e => this.log(`A fill check failed: ${e && e.message || e}.`));
     }
     return rec;
   }
@@ -624,13 +645,14 @@ class Engine {
   }
 
   // ---- complete fill (acsolve) of a black-square pattern at a word score; {status: solved|unsat|timeout, grid}
-  async solveFill(L, pattern, score, secs, priority = 3) {
+  async solveFill(L, pattern, score, secs, priority = 3, tag) {
     const files = Object.assign(this.layoutFiles(L), { 'a.txt': patToSolver(pattern) });
     let dict = 'd.txt', extra = this.dictExtra(L);
     if (score !== this.minScore && this.dictFor) { files['f.txt'] = concatBytes(this.dictFor(score), new TextEncoder().encode('\n' + L.ents.map(e => e.w).join('\n') + '\n')); dict = 'f.txt'; extra = undefined; }
-    const res = await this.run({ tool: 'acsolve', args: ['a.txt', dict, secs, this.nextSeed() % 100000], files, dictExtra: extra, noBudget: score !== this.minScore, timeoutMs: (secs + 20) * 1000, priority });
+    const res = await this.run(Object.assign({ tool: 'acsolve', args: ['a.txt', dict, secs, this.nextSeed() % 100000], files, dictExtra: extra, noBudget: score !== this.minScore, timeoutMs: (secs + 20) * 1000, priority }, tag ? { tag } : {}));
     const lines = res.stdout.split('\n'), r = lines.find(l => l.startsWith('RESULT'));
-    if (!r) return { status: 'timeout' };
+    if (!r) return { status: 'aborted' };                   // stopped, cancelled, killed by its time limit or crashed: no verdict
+    if (/^RESULT error/.test(r)) return { status: 'error', why: r.slice(13).trim() };
     if (/solved/.test(r)) { const i = lines.indexOf(r); return { status: 'solved', grid: lines.slice(i + 1, i + 1 + this.N).join('\n') + '\n' }; }
     return { status: /timeout/.test(r) ? 'timeout' : 'unsat' };
   }
@@ -641,13 +663,19 @@ class Engine {
     if (this.fillChecked.has(key)) { const k = this.fillChecked.get(key); if (k !== 'checking') rec.fill = k; return; }
     this.fillChecked.set(key, 'checking'); rec.fill = 'checking'; this.stats.fillChecks++;
     this.log(`Layout #${L.id}: clean pattern found, trying a full fill with words scored ${this.minScore}+…`);
-    const r = await this.solveFill(L, rec.pattern, this.minScore, this.fillCheckSecs);
-    rec.fill = r.status === 'solved' ? 'solved' : r.status === 'unsat' ? 'unsat' : 'unknown'; this.fillChecked.set(key, rec.fill);
+    const r = await this.solveFill(L, rec.pattern, this.minScore, this.fillCheckSecs, 3, 'fill-check');
+    if (r.status === 'aborted') {     // no answer: forget it, so the pattern is checked again next time it comes up (never saved as "unknown")
+      this.fillChecked.delete(key); for (const q of L.patterns) if (q.pattern === rec.pattern) q.fill = undefined; rec.fill = undefined;
+      if (!this.halted()) this.log(`Layout #${L.id}: the fill check of a clean pattern stopped before an answer; it will be checked again.`);
+      return;
+    }
+    rec.fill = r.status === 'solved' ? 'solved' : r.status === 'unsat' ? 'unsat' : r.status === 'error' ? 'error' : 'unknown'; this.fillChecked.set(key, rec.fill);
+    if (r.status === 'error') { for (const q of L.patterns) if (q.pattern === rec.pattern) q.fill = rec.fill; return; }
     for (const q of L.patterns) if (q.pattern === rec.pattern) q.fill = rec.fill;
     if (r.status === 'solved' && this.verifySolution(L, r.grid)) this.foundSolution(L, r.grid);
     else {
       this.log(rec.fill === 'unsat' ? `Layout #${L.id}: that clean pattern has no fill at ${this.minScore}+ (proven); the search will move past it.` : `Layout #${L.id}: no fill found for that clean pattern within ${this.fillCheckSecs} s.`);
-      if (rec.fill === 'unsat') { L.best = [...L.patterns].sort((a, b) => costOf(a) - costOf(b))[0]; this.noteBest(); this.diagnose(L, rec).then(() => this.fallbackFill(L, rec)); }
+      if (rec.fill === 'unsat') { L.best = [...L.patterns].sort((a, b) => costOf(a) - costOf(b))[0]; this.noteBest(); this.diagnose(L, rec).then(() => this.fallbackFill(L, rec)).catch(e => this.log(`Diagnosing a clean pattern failed: ${e && e.message || e}.`)); }
     }
     this.update();
   }
@@ -1013,7 +1041,7 @@ class Engine {
           if (L) found.push(L);
           if (L && L.probe && L.probe.cost < 999 && !good) { good = true; setTimeout(() => this.pool.cancel(key), graceSecs * 1000); }
           busy = null; if (latest && !good) check();
-        });
+        }).catch(e => { busy = null; this.stats.jobErrors = (this.stats.jobErrors || 0) + 1; this.log(`Checking a layout failed: ${e && e.message || e}.`); });
       };
       const famBest = E ? Math.min(1000, ...this.layouts.filter(x => x.family === family).map(x => x.best ? costOf(x.best) : (x.probe ? x.probe.cost : 1000))) : null;
       const p = this.run({ tool: 'layout', key, args: [this.nextSeed(), 1000000000], env, files, onLine: this.snapshotParser(s => { s.gen = gen; latest = s; nSnaps++; if (!good) check(); }),
@@ -1024,7 +1052,7 @@ class Engine {
           if (E && elite.reward) elite.reward(family, found, famBest);
           this.update();
         });
-      pending.add(p); p.then(() => pending.delete(p));
+      this.trackJob(pending, p);
     };
     this.log(`${label}: ${minutes} min, ${gens} generator(s) at a time${elite ? `, refining ${elite.label || 'the best families'}` : ''}${this.ab ? ', A/B test of the generator setting on' : ''}`);
     this.abort = false;
@@ -1034,6 +1062,7 @@ class Engine {
         this.log(`${label}: found ${what}, ending this stage early.`);
         this.abort = true; this.pool.cancel(this.tag); break;
       }
+      if (this.layoutError) { this.log(`${label}: stopped, the layout generator cannot run (${this.layoutError}).`); break; }
       while (pending.size < gens && Date.now() < until - 4000 && !this.stopFlag) startRun();
       await Promise.race([...pending, new Promise(r => setTimeout(r, 1000))]);
     }
@@ -1185,7 +1214,7 @@ class Engine {
     if (!this.polishOn || !f) return;
     this._polishChain = (this._polishChain || Promise.resolve()).then(async () => {
       const L = this.layouts.find(x => x.id === f.layout); if (!L) return;
-      const q0 = this.fillQuality(f), r = await this.polishFill(f, { seconds: this.polishSecs || 120, secs: 3, levels: [0, 1, 2, 3], tag: 'polish', priority: 2 });
+      const q0 = this.fillQuality(f), r = await this.polishFill(f, { seconds: this.polishSecs || 120, secs: 3, levels: [0, 1, 2, 3], tag: 'polish', priority: 2 }).catch(e => this.log(`Improving a fill stopped with an error: ${e && e.message || e}.`));
       if (!r || !r.steps) { this.log(`Layout #${f.layout}: no better words found for that fill's weakest entries (10 weakest average ${q0.worst10.toFixed(1)}).`); return; }
       const all = [this.solution, ...(this.moreSolutions || [])].filter(x => x && x !== f);
       if (all.some(x => x.grid === r.fill.grid)) return;   // same grid as another fill already: keep this one as it was
@@ -1335,7 +1364,7 @@ class Engine {
           : kind === 'related' ? this.repair(L, 4, 20, 'related')
           : hotOnly ? this.repair(L) : kind === 'flip' ? this.flipRepair(L, Math.min(60, secs)) : kind === 'swap' ? this.swapRepair(L) : this.repair(L);
       }
-      p = Promise.resolve(p).then(r => { if (kind !== 'fresh') this.noteKind(kind, L, before, r); this.update(); }); pending.set(p, w); p.then(() => pending.delete(p));
+      this.trackJob(pending, Promise.resolve(p).then(r => { if (kind !== 'fresh') this.noteKind(kind, L, before, r); this.update(); }), w);
     };
     const load = () => { let n = 0; for (const v of pending.values()) n += v; return n; };
     let nextLog = Date.now() + 10 * 60000;
@@ -1463,8 +1492,8 @@ class Engine {
         parent: Number.isInteger(s.parent) ? s.parent : null, swap: isObj(s.swap) ? s.swap : null, hotPat: isObj(s.hotPat) && typeof s.hotPat.pattern === 'string' && /^[A-Za-z#._? \n]*$/.test(s.hotPat.pattern) && Array.isArray(s.hotPat.hot) ? s.hotPat : null, patterns: [], best: null };
       if (opts.defer && !(isObj(s.feat) && s.featKey === this.layscore.key)) { L.feat = isObj(s.feat) ? Object.assign({}, s.feat) : {}; L.featKey = 'stale'; }
       else this.scoreLayout(L, isObj(s.feat) ? s : {});   // saved features are reused when they were made with the same word list and score version
-      L.patterns = (Array.isArray(s.patterns) ? s.patterns : []).filter(patOk).map(p => Object.assign({}, p, { wipes: Array.isArray(p.wipes) ? p.wipes : [] }));   // exported runs keep only the best pattern's text
-      if (patOk(s.best) && !L.patterns.some(p => p.pattern === s.best.pattern)) L.patterns.push(Object.assign({}, s.best, { wipes: Array.isArray(s.best.wipes) ? s.best.wipes : [] }));
+      L.patterns = (Array.isArray(s.patterns) ? s.patterns : []).filter(patOk).map(p => Object.assign({}, p, { wipes: Array.isArray(p.wipes) ? p.wipes : [], run: undefined }));   // exported runs keep only the best pattern's text
+      if (patOk(s.best) && !L.patterns.some(p => p.pattern === s.best.pattern)) L.patterns.push(Object.assign({}, s.best, { wipes: Array.isArray(s.best.wipes) ? s.best.wipes : [], run: undefined }));
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
       L.best = [...L.patterns].sort((a, b) => costOf(a) - costOf(b))[0] || null;
       built.push([L, s.rows.join('').toUpperCase()]);

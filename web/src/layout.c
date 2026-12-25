@@ -11,7 +11,9 @@ int N=21, XSW=20, XMIN=0, XW=0, CONNREQ=0, EM=1, EDGEL=5, LONGL=10, DVW=20, CRW=
 const char** M[MAXG]; const char** LOW[MAXG]; int NG=0, NL=0;
 static void load_groups(const char*fn){ FILE*f=fopen(fn,"r"); if(!f){printf("ERROR no groups file\n");exit(1);} static char line[1<<17];
  while(fgets(line,sizeof line,f)){ char*tok[2000]; int n=0; char*t=strtok(line," \t\r\n"); while(t&&n<1999){tok[n++]=t;t=strtok(0," \t\r\n");}
-  if(n<2) continue; const char**arr=calloc(n,sizeof(char*)); for(int i=1;i<n;i++) arr[i-1]=strdup(tok[i]); arr[n-1]=0;
+  if(n<2) continue; const char**arr=calloc(n,sizeof(char*)); int k=0; for(int i=1;i<n;i++) if((int)strlen(tok[i])<=N) arr[k++]=strdup(tok[i]); arr[k]=0;
+  if(!k){ printf("ERROR theme family \"%s\" has no word that fits a %dx%d grid\n",tok[1],N,N); exit(1); }
+  if(NG+NL>=MAXG){ printf("ERROR too many theme families (at most %d)\n",MAXG); exit(1); }
   if(!strcmp(tok[0],"low")) LOW[NL++]=arr; else M[NG++]=arr; } fclose(f); }
 static double wall_end=0; static double now_s(){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec+ts.tv_nsec*1e-9; }
 static int envi(const char*k,int d){ char*v=getenv(k); return v?atoi(v):d; }
@@ -19,7 +21,7 @@ static int envi(const char*k,int d){ char*v=getenv(k); return v?atoi(v):d; }
 int NT;
 const char** G[MAXG];
 char g[MAXN][MAXN]; unsigned char occ[MAXN][MAXN]; // bit0 across word, bit1 down word
-char *dict[1500000]; int nd=0;
+char **dict; int nd=0;
 int cmpstr(const void*a,const void*b){return strcmp(*(char**)a,*(char**)b);}
 int iscommon(const char*s){const char*k=s;return bsearch(&k,dict,nd,sizeof(char*),cmpstr)!=NULL;}
 int U[MAXG],W[MAXG],R[MAXG],C[MAXG],D[MAXG];
@@ -165,7 +167,7 @@ void dump(const char*tag,int it,int sc){printf("%s it %d count %d score %d\n",ta
  for(int i=0;i<NT;i++) if(U[i]) printf("  %s %d %d %c\n",G[i][W[i]],R[i],C[i],"AD"[D[i]]); else printf("  MISSING %s\n",G[i][0]);
  for(int r=0;r<N;r++){for(int c=0;c<N;c++)printf("%c ",g[r][c]?g[r][c]-32:'.');printf("\n");}fflush(stdout);}
 int main(int argc,char**argv){
- FILE*f=fopen(getenv("DICT")?getenv("DICT"):"xw6.txt","r"); char bb[64]; while(fscanf(f,"%63s",bb)==1) dict[nd++]=strdup(bb); fclose(f); qsort(dict,nd,sizeof(char*),cmpstr); build_cnt();
+ FILE*f=fopen(getenv("DICT")?getenv("DICT"):"xw6.txt","r"); if(!f){ printf("ERROR no word list\n"); return 1; } char bb[64]; long dcap=1<<16; dict=malloc(sizeof(char*)*dcap); while(fscanf(f,"%63s",bb)==1){ if(nd>=dcap){ dcap*=2; dict=realloc(dict,sizeof(char*)*dcap); if(!dict){ printf("ERROR out of memory for the word list\n"); return 1; } } dict[nd++]=strdup(bb); } fclose(f); qsort(dict,nd,sizeof(char*),cmpstr); build_cnt();
  N=envi("N",21); XSW=envi("XSW",XSW); XMIN=envi("XMIN",XMIN); XW=envi("XW",XW); CONNREQ=envi("CONNREQ",CONNREQ); EM=envi("EM",EM);
  EDGEL=envi("EDGEL",EDGEL); LONGL=envi("LONGL",LONGL); DVW=envi("DVW",DVW); CRW=envi("CRW",CRW); UXW=envi("UXW",UXW); SWW=envi("SWW",SWW); CAPW=envi("CAPW",CAPW); EDW=envi("EDW",EDW); GPW=envi("GPW",GPW); RMW=envi("RMW",RMW);
  { char*wv=getenv("WALL"); if(wv) wall_end=now_s()+atof(wv); }
