@@ -17,7 +17,7 @@ jobs:
           python-version: '3.12'
       - name: Test tools
         run: |
-          pip install playwright==1.66.1
+          pip install playwright==1.66.1 pypdf==6.17.0
           npm install --no-save axe-core@4.10.2
       - name: Word lists (Crossword Nexus list for the native fill test)
         run: python3 scripts/build_wordlists.py
