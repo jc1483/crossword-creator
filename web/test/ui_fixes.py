@@ -13,10 +13,11 @@ async def main():
         await pg.wait_for_timeout(1500)
         check('Run started' not in await pg.evaluate(LOGTXT), 'fill 150 % does not start a run')
         check(await pg.evaluate("(() => { const m = document.getElementById('fill-msg'); return !!m && m.textContent.length > 5 && m.offsetParent !== null; })()"), 'a message shows next to the fill field')
+        await pg.keyboard.press('Escape'); await pg.wait_for_timeout(200)
         await pg.evaluate("() => { const f = document.getElementById('fill'); f.value = 76; f.dispatchEvent(new Event('change')); }")
         # M7: a double click on Run starts one run
         await pg.evaluate("""() => { for (const s of ['st-elite','st-full','st-fill']) document.getElementById(s).checked = false;
-            document.getElementById('min-layout').value = 0.4; document.getElementById('workers').value = 1;
+            document.getElementById('min-layout').value = 0.5; document.getElementById('workers').value = 1;
             const b = document.getElementById('run'); b.click(); b.click(); }""")
         await pg.wait_for_timeout(4000)
         n = (await pg.evaluate(LOGTXT)).count('Run started')
@@ -27,6 +28,7 @@ async def main():
         await pg.wait_for_timeout(800)
         check(await pg.evaluate("[...document.querySelectorAll('#notices .notice, p.msg')].some(e => e.offsetParent !== null && /clipboard/i.test(e.textContent))"), 'a blocked clipboard shows a visible message')
         n0 = await pg.evaluate("document.querySelectorAll('#fams .fam').length")
+        await pg.evaluate("location.hash = '#theme'"); await pg.wait_for_timeout(300)
         await pg.evaluate("() => { document.getElementById('bulkbox').open = true; document.getElementById('bulk').value = '+foo bar'; document.getElementById('bulkload').click(); }")
         await pg.wait_for_timeout(300)
         n1 = await pg.evaluate("document.querySelectorAll('#fams .fam').length")
@@ -35,7 +37,7 @@ async def main():
         n2 = await pg.evaluate("document.querySelectorAll('#fams .fam').length")
         check(n1 == 1 and undo is not None and n2 == n0, f'Replace families can be undone ({n0} -> {n1} -> {n2})')
         # M14: a 3x5 pasted grid shows 15 squares and a click lands on the square clicked
-        await pg.evaluate("for (const b of document.querySelectorAll('.ptog')) if (b.dataset.panel === 'puzzle' && b.getAttribute('aria-expanded') !== 'true') b.click()")
+        await pg.evaluate("location.hash = '#puzzle'"); await pg.wait_for_timeout(300); await pg.click('#pz-paste-d > summary')
         await pg.fill('#pz-pastebox', 'ABCDE\nF#GHI\nJKLMN'); await pg.click('#pz-usepaste'); await pg.wait_for_timeout(600)
         sq = await pg.evaluate("document.querySelectorAll('#shadegrid [data-k]').length")
         await pg.locator('#shadegrid [data-k="3"]').click(); await pg.wait_for_timeout(300)
@@ -59,7 +61,7 @@ async def main():
         t = await pg.evaluate("async () => { const t0 = performance.now(); await window.__xw.renderSessions(); return performance.now() - t0; }")
         check(t < 60, f'the session list reads only small records ({t:.0f} ms)')
         check(await pg.evaluate("(() => { const s = document.getElementById('status'); return !s.hasAttribute('aria-live') && s.getAttribute('role') !== 'status'; })()"), 'the ticking status line is not a live region')
-        await pg.evaluate("for (const b of document.querySelectorAll('.ptog')) if (b.dataset.panel === 'best' && b.getAttribute('aria-expanded') !== 'true') b.click()")
+        await pg.evaluate("location.hash = '#results'"); await pg.wait_for_timeout(300)
         rid = await pg.evaluate("(() => { const r = document.querySelector('#rows tr[data-id]'); r.focus(); return r.dataset.id; })()")
         await pg.evaluate("window.__xw.engine.update()"); await pg.wait_for_timeout(900)
         now = await pg.evaluate("(() => { const a = document.activeElement; return a && a.dataset ? a.dataset.id || a.tagName : null; })()")

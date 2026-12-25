@@ -755,7 +755,7 @@ class Engine {
       if (sol !== this.solution.grid && sol !== this.solution.orig && !this.moreSolutions.some(x => x.grid === sol || x.orig === sol) && this.moreSolutions.length < 200) {
         const g2 = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
         const f = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2), ws: this.entryScores(g2) }; this.moreSolutions.push(f); this.queuePolish(f);
-        this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; each is listed in Best layouts).`);
+        this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; each is listed in Results).`);
         if (this.onMoreFill) this.onMoreFill(f);
         this.update();
       }

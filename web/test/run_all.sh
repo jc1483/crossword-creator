@@ -17,6 +17,9 @@ step fill families;        node web/test/fillfamilies.js
 if [ -f wordlists/xw6.txt ]; then step native fill;  sh tests/run_tests.sh; else echo "(skipped native fill test: run python3 scripts/build_wordlists.py)"; fi
 if [ -x "${CHROME:-/usr/bin/google-chrome}" ]; then
   step session safety;     python3 web/test/session_safety.py
+  step UI fixes;           python3 web/test/ui_fixes.py
+  step features;           python3 web/test/features.py
+  step redesign checks;    python3 web/test/redesign.py
   step printable page;     python3 web/test/printpage.py
 else echo "(skipped browser tests: no Chrome)"; fi
 if [ "$MODE" = full ]; then
@@ -25,6 +28,5 @@ if [ "$MODE" = full ]; then
   step weak budget;        WK=2 node web/test/budget.js
   step hot-slot repair;    node web/test/hotrepair.js
   step rescore;            SMALL=1 node web/test/rescore.js
-  for t in web/test/browser*.py; do step "$t"; python3 "$t"; done
 fi
 echo; echo "ALL PASSED ($MODE)"

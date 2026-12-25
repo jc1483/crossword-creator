@@ -65,7 +65,7 @@ function famGroups() {           // -> [{words, required}] for the engine
 }
 const formsNote = f => { if (!f.forms) return ''; if (!ENGLISH) return 'Word forms: loading dictionary…'; const a = famForms(f); return a.length ? `Adds: ${a.join(', ')}` : 'No common forms found that are English words.'; };
 function renderFams(focusLast) {
-  $('fams').innerHTML = families.map((f, i) => `<div class="fam" data-i="${i}">
+  $('fams').innerHTML = !families.length ? '<p class="empty">No families yet. Add one, or paste a list of families.</p>' : families.map((f, i) => `<div class="fam" data-i="${i}">
     <input type="text" class="pref" value="${esc(f.p)}" aria-label="Family ${i + 1}: preferred word" placeholder="Preferred word" autocomplete="off" spellcheck="false">
     <input type="text" class="alts" value="${esc(f.alts)}" aria-label="Family ${i + 1}: alternates" placeholder="Alternates, separated by commas or spaces" autocomplete="off" spellcheck="false">
     <label class="ck"><input type="checkbox" class="frm"${f.forms ? ' checked' : ''}> Forms</label>
@@ -149,21 +149,11 @@ if (hot) { hot.snapshot(() => ({ settings: getSettings() })); hot.ready(d => { i
 for (const id of FIELDS) $(id).addEventListener('change', () => { saveSettings(); groupInfo(); drawTrack(); autoLabels(); });
 
 // ---------------------------------------------------------------- metro track
-function drawTrack() {
-  const metro = $('metro'), svg = metro.querySelector('svg'), st = [...metro.querySelectorAll('.stn')];
-  svg.innerHTML = '';
-  const ys = st.map(s => s.offsetTop + 16);
-  for (let i = 0; i < st.length; i++) {
-    const on = st[i].querySelector('h3 input').checked;
-    const y0 = ys[i], y1 = i + 1 < st.length ? ys[i + 1] : st[i].offsetTop + st[i].offsetHeight - 8, x = 19, j = i % 2 ? -10 : 10, m = (y0 + y1) / 2;
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    p.setAttribute('d', i + 1 < st.length ? `M${x} ${y0}V${m - 10}l${j} 10l${-j} 10V${y1}` : `M${x} ${y0}V${y1}`);
-    p.setAttribute('fill', 'none'); p.setAttribute('stroke-width', '10'); p.setAttribute('stroke-linecap', 'round');
-    p.setAttribute('stroke', getComputedStyle(st[i]).getPropertyValue('--c').trim() || '#767d89');
-    if (!on) p.setAttribute('stroke-dasharray', '2 14');
-    svg.appendChild(p);
-    st[i].classList.toggle('on', on);
-  }
+function drawTrack() {   // stage rows: on/off state in words (the old metro track drawing is gone)
+  for (const st of ['layout', 'elite', 'full', 'fill']) { const stn = $('stn-' + st); if (!stn || stn.dataset.state === 'running') continue;   // runs before STAGES is defined (settings restore)
+    const on = $('st-' + st).checked, t = $('s-' + st).textContent;
+    if (!on) { stn.dataset.state = 'off'; $('s-' + st).textContent = 'Off'; }
+    else if (stn.dataset.state === 'off' || !t || t === 'Off') { stn.dataset.state = 'idle'; $('s-' + st).textContent = 'Waiting'; } }
 }
 new ResizeObserver(drawTrack).observe($('metro'));
 
@@ -301,7 +291,8 @@ async function renderSessions() {
     <td>${esc(r.name)}${r.id === session.id ? ' (current)' : ''}</td><td>${esc(new Date(r.savedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
     <td>${r.summary ? esc(`${r.summary.N} × ${r.summary.N}, ${r.summary.layouts} layouts`) : ''}</td><td>${esc(r.summary ? r.summary.best : '')}</td>
     <td><div class="acts"><button class="sm" data-act="load"${r.id === session.id || isBusy() ? ' disabled' : ''}>Load</button><button class="sm" data-act="copy">Copy</button><button class="sm" data-act="del"${r.id === session.id && isBusy() ? ' disabled' : ''}>Delete</button></div></td></tr>`).join('')
-    : '<tr><td colspan="5">No saved sessions yet. One is saved automatically when you start a run.</td></tr>';
+    : '<tr><td class="empty" colspan="5">No saved sessions yet. One is saved automatically when you start a run.</td></tr>';
+  labelCells($('sessions'));
 }
 $('sessions').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -344,7 +335,7 @@ $('importsess').addEventListener('click', async () => {
 });
 function resetView() {
   selected = null; for (const s of STAGES) stationState(s, '', false);
-  $('rows').innerHTML = ''; editing = null; view = 'best'; clues = {}; shading = {}; letters = {}; pasted = null; shadeSig = ''; resetUndo(); drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
+  $('rows').innerHTML = ROWS_EMPTY; editing = null; view = 'best'; clues = {}; shading = {}; letters = {}; pasted = null; shadeSig = ''; resetUndo(); drawGrid(null); $('gridcap').innerHTML = 'No layout yet<small>Run the layout search to see the best grid here.</small>';
   $('status').textContent = 'Ready'; ui();
 }
 
@@ -528,15 +519,20 @@ function newEngine(c, id, name) {
 }
 const STAGES = ['layout', 'elite', 'full', 'fill'];
 const STAGE_NAMES = { layout: 'Layout search', elite: 'Refine best families', full: 'Full fill attempt', fill: 'Black-square search' };
-function stationState(name, text, active) { $('s-' + name).textContent = text || ''; $('stn-' + name).classList.toggle('run', !!active); }
+function stationState(name, text, active) {
+  const stn = $('stn-' + name), on = $('st-' + name).checked;
+  stn.dataset.state = active ? 'running' : !on ? 'off' : !text ? 'idle' : /^Skipped/.test(text) ? 'skipped' : /^Done/.test(text) ? 'done' : 'idle';
+  $('s-' + name).textContent = text || (on ? 'Waiting' : 'Off');
+}
 let currentStage = null, stageEnd = 0;
 // m3: number settings are checked before a run; a bad one is named next to its field
 function checkSettings() {
   document.querySelectorAll('p.msg[data-kind=error]').forEach(m => { if (m.id.endsWith('-msg') && $(m.id.slice(0, -4)) && $(m.id.slice(0, -4)).type === 'number') m.remove(); });
   for (const el of document.querySelectorAll('input[type=number]')) {
-    if (el.disabled || el.closest('[hidden]') && !el.closest('details')) continue;
+    if (el.disabled) continue;
     const name = (el.labels && el.labels[0] ? el.labels[0].textContent : el.id).replace(/\s+/g, ' ').trim().replace(/:$/, '');
     if (el.value === '' || !el.checkValidity()) {
+      const d = el.closest('dialog'); if (d && !d.open) { showScreen('generate', { focus: false }); openDialog(d.id, document.querySelector(`[data-dialog="${d.id}"]`)); }   // show the field where it lives
       notify(`${name}: ${el.value === '' ? 'enter a number' : el.validationMessage}`, 'error', el.id);
       el.setAttribute('aria-invalid', 'true'); el.focus(); return false;
     }
@@ -586,7 +582,7 @@ async function run0() {
   // a run started when the session already has a fill searches for more fills (it used to stop at once); only the first fill of a
   // session ends a run by itself
   engine.beginRun(); engine.moreFills = !!engine.solution; engine.fillsAtStart = engine.fillCount();
-  if (engine.moreFills) log(`This session already has ${engine.fillsAtStart} complete fill${engine.fillsAtStart === 1 ? '' : 's'}; this run looks for more (new fills are added to Best layouts) until its time is up or you press Stop.`);
+  if (engine.moreFills) log(`This session already has ${engine.fillsAtStart} complete fill${engine.fillsAtStart === 1 ? '' : 's'}; this run looks for more (new fills are added to Results) until its time is up or you press Stop.`);
   engine.pool = pool; engine.stopFlag = false; running = true; starting = false; ui(); renderSessions(); announce('Run started.');
   if (pendingImport) {
     if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');
@@ -668,6 +664,8 @@ function statusText() {
   return `${running ? `Running <b>${currentStage || ''}</b> · ${busy}/${n} workers busy${left} · ` : ''}${engine.layouts.length} layouts · ${b}`;
 }
 function ui() {
+  if ($('sessname-show')) $('sessname-show').textContent = session.name || '–';
+  if ($('sum-own')) $('sum-own').textContent = pendingImport ? 'Your pasted grid, used at the next run' : engine && engine.focus ? `Your layout #${engine.focus}, tried first` : 'Theme words placed from scratch';
   $('run').disabled = isBusy() || !MODULES; $('stop').disabled = !running; $('xwextra').disabled = isBusy(); $('wlfile').disabled = isBusy(); $('newsess').disabled = isBusy();
   $('copysol').disabled = !(engine && engine.solution);
 }
@@ -677,7 +675,7 @@ let renderTimer = null;
 function scheduleRender() { if (!renderTimer) renderTimer = setTimeout(() => { renderTimer = null; render(); }, 400); }
 function render() {
   $('status').innerHTML = statusText(); ui();
-  if (!engine) { renderPuzzle(); return; }
+  if (!engine) { $('rows').innerHTML = ROWS_EMPTY; $('rows-note').textContent = ''; renderPuzzle(); return; }
   const ranked = engine.ranked();
   if (running && currentStage) $('s-' + currentStage).textContent = 'Running… ' + stageSummary(currentStage);
   // complete fills first, one row per fill, best ranking score first; then layouts without a fill
@@ -694,9 +692,16 @@ function render() {
     const sol = (engine.focus === L.id ? ' (your layout, run first)' : '');
     return `<tr data-id="${esc(L.id)}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${esc(L.id)}</td><td>${esc(L.family)}</td><td>${best}${sol}</td>` + tail(L);
   }).join('');
+  { const nf = engine.rankedFills().length, rest = ranked.filter(L => !engine.fillsOf(L.id).length).length;
+    $('rows-note').textContent = !engine.layouts.length ? '' : `${nf ? `${nf} complete fill${nf === 1 ? '' : 's'}, then ` : ''}${rest > 20 ? `the 20 best of ${rest.toLocaleString()} layouts without a fill` : `${rest} layout${rest === 1 ? '' : 's'} without a fill`}.`;
+    if (!engine.layouts.length) $('rows').innerHTML = ROWS_EMPTY; }
+  labelCells($('rows'));
   if (focusRow) { const t = [...$('rows').querySelectorAll('tr[data-id]')].find(tr => tr.dataset.id === focusRow[0] && (tr.dataset.fill || '') === (focusRow[1] || '')); if (t) t.focus({ preventScroll: true }); }
   drawGrid(currentLayout()); renderFallback(); renderPuzzle(); drawChart();
 }
+// stacked tables on phones show each cell's column name (data-l)
+function labelCells(tbody) { const th = [...tbody.closest('table').querySelectorAll('thead th')].map(t => t.textContent.trim()); for (const tr of tbody.rows) [...tr.cells].forEach((td, i) => { if (th[i] && td.colSpan === 1) td.dataset.l = th[i]; }); }
+const ROWS_EMPTY = '<tr><td class="empty" colspan="6">No layouts yet. Start a run on Generate: layouts appear here as they are found.</td></tr>';
 const currentLayout = () => { if (!engine) return null; const top = engine.rankedFills()[0];
   return (selected && engine.layouts.find(x => x.id === selected)) || (top && top.L) || engine.ranked()[0]; };
 // the complete fill shown for layout L: the one picked in the table, else its best-ranked fill (null if L has none)
@@ -762,7 +767,7 @@ function viewCells(L) {   // build what the grid shows for layout L
 function isThemeCell(L, r, c) { return L.ents.some(e => engine.themeSet.has(e.w) && (e.d ? (c === e.c && r >= e.r && r < e.r + e.w.length) : (r === e.r && c >= e.c && c < e.c + e.w.length))); }
 function drawGrid(L) {
   const N = engine ? engine.N : +val('size'), el = $('grid');
-  el.style.gridTemplateColumns = `repeat(${N},minmax(0,1fr))`;
+  el.style.gridTemplateColumns = `repeat(${N},minmax(0,1fr))`; el.style.setProperty('--w', N);
   if (editing) { drawEdit(); return; }
   if (!L) { shown = null; el.innerHTML = Array(N * N).fill('<div></div>').join(''); el.setAttribute('aria-label', 'Empty grid'); return; }
   shown = viewCells(L);
@@ -800,14 +805,14 @@ function cellInfo() {
   const dead = S.dead && S.dead.has(r * S.N + c) ? ' Dead square: no across word and down word agree on a letter here.' : '';
   box.innerHTML = `<b>${where}</b>: ${parts.join(' · ')}.${dead}`;
 }
-$('grid').addEventListener('mousemove', e => { const d = e.target.closest('[data-k]'); if (!d) return; const k = +d.dataset.k, N = engine ? engine.N : 0; if (!N) return; const nc = [Math.floor(k / N), k % N]; if (nc[0] !== cursor[0] || nc[1] !== cursor[1]) { cursor = nc; cellInfo(); } });
+$('grid').addEventListener('mousemove', e => { const d = e.target.closest('[data-k]'); if (!d) return; $('cellinfo').setAttribute('aria-live', 'off'); const k = +d.dataset.k, N = engine ? engine.N : 0; if (!N) return; const nc = [Math.floor(k / N), k % N]; if (nc[0] !== cursor[0] || nc[1] !== cursor[1]) { cursor = nc; cellInfo(); } });
 $('grid').addEventListener('focus', () => { drawGrid(currentLayout()); cellInfo(); });
 $('grid').addEventListener('blur', () => { if (!editing) drawGrid(currentLayout()); });
 $('grid').addEventListener('click', e => {
   const d = e.target.closest('[data-k]'); if (!d || !engine) return; const k = +d.dataset.k; cursor = [Math.floor(k / engine.N), k % engine.N];
   if (editing) editClick(); else { $('grid').focus(); drawGrid(currentLayout()); } cellInfo();
 });
-$('grid').addEventListener('keydown', e => {
+$('grid').addEventListener('keydown', e => { $('cellinfo').setAttribute('aria-live', 'polite');
   if (!engine) return; const N = engine.N, mv = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
   if (editing && editKey(e)) { e.preventDefault(); return; }
   if (mv) { e.preventDefault(); cursor = [Math.max(0, Math.min(N - 1, cursor[0] + mv[0])), Math.max(0, Math.min(N - 1, cursor[1] + mv[1]))]; editing ? drawEdit() : drawGrid(currentLayout()); cellInfo(); }
@@ -1019,10 +1024,10 @@ const clueKey = e => e.w;
 function renderPuzzle(force) {
   const F = finishedGrid(), sec = $('puzzle');
   sec.hidden = false; $('pz-work').hidden = !F; $('pz-unpaste').hidden = !pasted;
-  if (!F) { $('puzzleinfo').textContent = 'No complete fill yet. Run the search, or paste a grid you filled yourself.'; $('pz-paste-d').open = true; return; }
+  if (!F) { $('puzzleinfo').textContent = 'No complete fill yet. Run the search on Generate, or import a grid you filled yourself (below).'; return; }
   const { across, down } = numberGrid(F.g), weak = new Set((F.fb ? F.fb.weak : (F.fill && F.fill.weak) || []).map(w => w.w.toUpperCase()));
   const nf = F.L ? engine.fillsOf(F.L.id).length : 0, k = F.L ? engine.fillsOf(F.L.id).indexOf(F.fill) : -1;
-  const which = F.kind === 'fill' && F.L ? `Layout #${F.L.id}${nf > 1 ? `, fill ${k + 1} of ${nf}` : ''} (select another fill under Best layouts to use it here). ` : '';
+  const which = F.kind === 'fill' && F.L ? `Layout #${F.L.id}${nf > 1 ? `, fill ${k + 1} of ${nf}` : ''} (pick another fill in Results to use it here). ` : '';
   if (F.kind === 'pasted') {
     const all = [...across, ...down], unknown = all.filter(e => e.w.length > 2 && !WORDS.has(e.w.toLowerCase())).length, short = all.filter(e => e.w.length < 3).length;
     $('puzzleinfo').textContent = `Your pasted grid: ${F.g.length}×${F.g[0].length}, ${across.length} across and ${down.length} down entries${unknown ? `, ${unknown} not in the word list (fine for theme words or words you chose)` : ''}${short ? `, ${short} of 2 letters` : ''}. Write a clue for each; they are saved with the session.`;
@@ -1343,7 +1348,7 @@ function renderShade(F, force) {
   const sh = curShade(F), R = F.g.length, W = F.g[0].length, lm = letters[shadeKey(F)] || {};
   const sig = clickMode + '|' + shadeKey(F) + '|' + F.g.map(r => r.map(x => x || '#').join('')).join('') + '|' + JSON.stringify(sh) + '|' + shadeCur + '|' + (document.activeElement === el);
   if (!force && sig === shadeSig) return; shadeSig = sig;
-  const { nums } = numberGrid(F.g); el.style.gridTemplateColumns = `repeat(${W},minmax(0,1fr))`;
+  const { nums } = numberGrid(F.g); el.style.gridTemplateColumns = `repeat(${W},minmax(0,1fr))`; el.style.setProperty('--w', W);
   let h = '';
   for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) {
     const cur = document.activeElement === el && shadeCur[0] === r && shadeCur[1] === c ? ' cur' : '';
@@ -1486,7 +1491,7 @@ loadAssets().then(async () => {
   if (!loaded) startNewSession();
   if (!(await DB.persistent())) log('This browser blocks storage here: sessions last until the page closes. Use Copy to keep one.');
   renderSessions(); render(); ui();
-}).catch(e => { $('status').textContent = 'Could not start the engine: ' + e.message; log('Startup error: ' + e.message); });
+}).catch(e => { $('status').textContent = 'Could not start the search engine'; notify('The search engine could not start: ' + e.message + '. Reload the page to try again.', 'error'); log('Startup error: ' + e.message); });
 // ---------------------------------------------------------------- light / dark theme (follows the system until chosen)
 function currentTheme() { const t = document.documentElement.dataset.theme; return t === 'light' || t === 'dark' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
 function showTheme() { const dark = currentTheme() === 'dark'; $('themebtn').setAttribute('aria-pressed', dark ? 'true' : 'false'); $('themebtn').textContent = dark ? 'Dark mode: on' : 'Dark mode: off'; }
@@ -1509,20 +1514,82 @@ for (const btn of document.querySelectorAll('[data-panel]')) {
   btn.addEventListener('click', () => setPanel(btn, btn.getAttribute('aria-expanded') !== 'true'));
 }
 // open a panel when something inside it needs attention (e.g. a finished puzzle, an imported layout)
-function openPanel(key) { const b = document.querySelector(`[data-panel="${key}"]`); if (b && b.getAttribute('aria-expanded') !== 'true') setPanel(b, true); }
+const PANEL_SCREEN = { sessions: 'sessions', puzzle: 'puzzle', layouts: 'results', fams: 'theme', grid: 'generate', progress: 'generate' };
+function openPanel(key) {
+  if (key === 'log') { openDialog('activity'); return; }
+  if (key === 'own') { showScreen('generate', { focus: false }); openDialog('dlg-own'); return; }
+  const sc = PANEL_SCREEN[key]; if (sc && sc !== currentScreen) showScreen(sc, { focus: false });
+}
+// ---------------------------------------------------------------- screens (hash routes #theme, #generate, #results, #puzzle, #sessions)
+const SCREENS = ['theme', 'generate', 'results', 'puzzle', 'sessions'];
+const SCREEN_NAMES = { theme: 'Theme', generate: 'Generate', results: 'Results', puzzle: 'Puzzle', sessions: 'Sessions' };
+let currentScreen = null;
+function showScreen(name, opts = {}) {
+  if (!SCREENS.includes(name)) return;
+  for (const sc of SCREENS) $('screen-' + sc).hidden = sc !== name;
+  for (const a of document.querySelectorAll('a[data-screen]')) { if (a.dataset.screen === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  $('screen-name').textContent = SCREEN_NAMES[name]; document.title = `${SCREEN_NAMES[name]} · Crossword generator`;
+  currentScreen = name; buildRail();
+  try { localStorage.setItem('xwgen-screen', name); } catch (e) {}
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if (opts.focus !== false) { const h = $('h-' + name); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  if (name === 'generate') drawTrack();
+  if (engine && (name === 'results' || name === 'puzzle')) render();
+}
+function buildRail() {
+  const box = $('railnav'); if (!box) return;
+  const hs = [...$('screen-' + currentScreen).querySelectorAll('h2[id], h3[id]')].filter(h => h.offsetParent !== null || h.closest('details'));
+  box.innerHTML = hs.map(h => `<li><a href="#${esc(h.id)}">${esc(h.textContent)}</a></li>`).join('');
+}
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (SCREENS.includes(h)) showScreen(h); });
+document.addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if (!a) return; const h = a.getAttribute('href').slice(1);
+  if (SCREENS.includes(h)) { e.preventDefault(); if ($('navdlg').open) $('navdlg').close(); showScreen(h); }
+  else if (h && $(h) && !SCREENS.includes(h) && $('railnav').contains(a)) { e.preventDefault(); $(h).scrollIntoView({ block: 'start' }); } });
+// ---------------------------------------------------------------- drawers: settings open on demand; Cancel (or Escape) puts the values back
+let dlgSnap = null;
+function openDialog(id, opener) {
+  const d = $(id); if (!d || d.open) return;
+  dlgSnap = { id, settings: getSettings(), opener: opener || document.activeElement };
+  d.showModal(); const f = d.querySelector('.dbody input, .dbody select, .dbody textarea, .dbody button'); if (f) f.focus();
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-dialog]'); if (b) openDialog(b.dataset.dialog, b); });
+for (const d of document.querySelectorAll('dialog.drawer[id^="dlg-"]')) {
+  d.querySelector('[data-done]').addEventListener('click', () => d.close('done'));
+  d.querySelector('[data-cancel]').addEventListener('click', () => d.close('cancel'));
+  d.addEventListener('close', () => {
+    if (dlgSnap && dlgSnap.id === d.id) {
+      if (d.returnValue !== 'done') { applySettings(dlgSnap.settings); saveSettings(); groupInfo(); autoLabels && autoLabels(); }
+      stationSummaries(); settingsSummaries(); drawTrack();
+      const o = dlgSnap.opener; dlgSnap = null; if (o && o.focus) o.focus();
+    }
+  });
+}
+for (const id of ['activity', 'navdlg']) $(id).addEventListener('close', () => { const b = id === 'activity' ? $('activitybtn') : $('menubtn'); b.setAttribute('aria-expanded', 'false'); b.focus(); });
+$('activitybtn').addEventListener('click', () => { $('activity').showModal(); $('activitybtn').setAttribute('aria-expanded', 'true'); });
+$('menubtn').addEventListener('click', () => { $('navdlg').showModal(); $('menubtn').setAttribute('aria-expanded', 'true'); const a = $('navdlg').querySelector('a[aria-current]') || $('navdlg').querySelector('a'); if (a) a.focus(); });
+$('openpuzzle').addEventListener('click', () => showScreen('puzzle'));
+$('dlmenu').addEventListener('click', e => { if (e.target.closest('.menulist button')) $('dlmenu').open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('dlmenu').open) { $('dlmenu').open = false; $('dlmenu').querySelector('summary').focus(); } });
+showScreen((() => { const h = location.hash.slice(1); if (SCREENS.includes(h)) return h; try { const s = localStorage.getItem('xwgen-screen'); if (SCREENS.includes(s)) return s; } catch (e) {} return 'generate'; })(), { focus: false });
 // one-line summaries next to each station's Settings button
 function stationSummaries() {
   const restart = id => val(id) === 'auto' ? 'auto restarts' : `${val(id)} s restarts`;
   const stop = st => val('stop-' + st) ? (+val('stopw-' + st) ? `stop at ≤ ${val('stopw-' + st)} failing` : 'stop at a fill') : 'no early stop';
-  const set = (id, t) => { const e = $(id); if (e) e.textContent = '· ' + t; };
+  const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
   set('sum-layout', `${val('min-layout')} min · ${restart('layout-run')} · ${stop('layout')}`);
   set('sum-elite', `${val('min-elite')} min · top ${val('elite-k')} families · ${stop('elite')}`);
   set('sum-full', `${+val('workers') || 1} layouts (one per worker)`);
   const rp = [val('st-repair') && 'window', val('st-flip') && 'flipping', val('st-swap') && 'swaps', val('st-relocate') && 'moves'].filter(Boolean).join(', ') || 'no repair';
   set('sum-fill', `${val('min-fill')} min · ${restart('fill-run')} · ${val('fill-k')} layouts · ${+val('fill-xb') ? `up to ${val('fill-xb')} extra black` : 'hard black limit'}${val('fill-ta') === 'on' ? ' · theme alternates' : val('fill-ta') === 'ab' ? ' · theme alternates A/B test' : ''} · ${rp}`);
 }
-document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
-stationSummaries();
+function settingsSummaries() {
+  const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
+  set('sum-grid', `${val('size')} × ${val('size')} · at least ${val('fill')} % white · ${+val('longmax') ? `fill words up to ${val('longmax')} letters` : 'no fill-word length limit'}`);
+  set('sum-words', `score ${val('minscore')}+ · ${+val('weakmax') ? `up to ${val('weakmax')} weaker entries at ${val('weakfloor')}+` : 'no weaker entries'} · extra lists ${val('xwextra') ? 'on' : 'off'}`);
+  set('sum-speed', `${val('workers')} parallel worker${+val('workers') === 1 ? '' : 's'} · ${[val('al-notify') && 'notification', val('al-sound') && 'sound'].filter(Boolean).join(' and ') || 'no alerts'}`);
+}
+document.addEventListener('input', () => { stationSummaries(); settingsSummaries(); }); document.addEventListener('change', () => { stationSummaries(); settingsSummaries(); drawTrack(); });
+stationSummaries(); settingsSummaries();
 // test hook (browser tests): the current engine and session helpers
 window.__xw = { get engine() { return engine; }, saveSession, loadSession, renderSessions, DB, shading: () => shading };
 }

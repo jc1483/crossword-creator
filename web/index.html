@@ -3,155 +3,103 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crossword generator</title>
-<meta name="claude:search" content="A freeform crossword construction tool that places theme word families with approved alternates, then searches for black-square patterns and a full fill with every letter crossed. Searches run in parallel browser workers using WebAssembly. The pipeline is shown as a metro line of stages with toggles and time budgets, beside a live grid of the best result, with saved sessions.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
-<style>
-/* Colours checked against WCAG 2.2: text ≥ 4.5:1, input borders and meaningful graphics ≥ 3:1, in both themes. */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#eef0f3);--mute:light-dark(#4b5260,#a3acba);--panel:light-dark(#f3f4f6,#161b23);
---field:light-dark(#fff,#1b212b);--edge:light-dark(#767d89,#7d8796);--rule:light-dark(#d5d9df,#2a313c);--focus:light-dark(#0a5cff,#80a8ff);
---red:light-dark(#e6261f,#e6261f);--blue:light-dark(#0a5cff,#3d7dff);--amber:light-dark(#b07800,#ffb400);--green:light-dark(#00a05a,#00a05a);
---redt:light-dark(#c4170f,#ff7a73);--bluet:light-dark(#0047d6,#80a8ff);--ambert:light-dark(#8a5a00,#ffc233);--greent:light-dark(#00703f,#3fd88f)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
-h1,h2{font-weight:800;line-height:1.05;margin:0}h2{font-size:22px;margin-bottom:12px}
-input,select,textarea,button{font:inherit;font-size:16px;color:inherit}
-input,select,textarea{background:var(--field);border:2px solid var(--edge);border-radius:8px;padding:8px 10px}
-::placeholder{color:var(--mute);opacity:1}
-:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-button{min-height:44px;padding:0 18px;border-radius:22px;border:2px solid var(--ink);background:transparent;font-weight:600;cursor:pointer}
-button.go{background:var(--ink);color:var(--bg)}button:disabled{opacity:.45;cursor:default}
-button.sm{min-height:44px;padding:0 14px;font-size:15px}
-.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
-.scroll{overflow-x:auto}
-.help{color:var(--mute);font-size:15px;margin:4px 0 10px}
-.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#notices{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(440px,calc(100vw - 32px))}
-#notices .notice{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--edge);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.2)}
-#notices .notice[data-kind=error]{border-color:var(--red-ink,#b42318)} #notices .notice .x{margin-left:auto;min-height:32px}
-p.msg{margin:6px 0 0;font-size:.9rem} p.msg[data-kind=error]{color:var(--red-ink,#b42318);font-weight:600}
-</style>
+<title>Generate · Crossword generator</title>
+<script>try{const t=localStorage.getItem("xwgen-theme");document.documentElement.dataset.theme=(t==="light"||t==="dark")?t:"dark";}catch(e){document.documentElement.dataset.theme="dark";}</script>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-
-<style>
-header{border-bottom:6px solid var(--ink);padding:22px 0 16px}
-header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline;justify-content:space-between}
-header h1{font-size:clamp(32px,5vw,48px)}
-#status{color:var(--mute);font-weight:600}
-#status b{color:var(--ink)}
-.hright{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}
-</style>
-<script>try{const t=localStorage.getItem("xwgen-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-<header><div class="wrap"><h1>Crossword generator</h1><div class="hright"><div id="announce" class="vh" role="status" aria-live="polite"></div><span id="savestate" class="savestate"></span><div id="status">Loading engine…</div><button id="themebtn" type="button" class="sm" aria-pressed="false">Dark mode</button></div></div></header>
-
-<style>
-.top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:32px;padding:28px 0}
-@media(max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
-.metro{position:relative;padding-left:46px}
-.metro svg.track{position:absolute;left:0;top:0;width:46px;height:100%;overflow:visible}
-.stn{position:relative;padding:0 0 22px}
-.stn::before{content:"";position:absolute;left:-37px;top:6px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:6px solid var(--c)}
-.stn.on::before{background:var(--c)}
-.stn.run::before{animation:pulse 1s infinite alternate}@keyframes pulse{to{transform:scale(1.25)}}
-.stn h3{margin:0;font-size:19px;font-weight:800}
-.stn h3 label{display:inline-flex;gap:10px;align-items:center;cursor:pointer;min-height:44px}
-.stn input[type=checkbox]{width:22px;height:22px;accent-color:var(--c)}
-.stn p{margin:0 0 8px;color:var(--mute);font-size:15px}
-.opts{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:15px}
-.opts input[type=number]{width:84px}
-.opts select{max-width:100%}
-.stopat{display:inline-flex;flex-wrap:wrap;gap:4px 12px;align-items:center}.stopat input[type=number]{width:70px}
-.opts label.ck{display:inline-flex;gap:8px;align-items:center;min-height:44px}
-.opts input[type=checkbox]{width:20px;height:20px;accent-color:var(--c)}
-.stn .st{font-size:14px;font-weight:600;color:var(--t);margin-top:4px}
-.runbar{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 0}
-.board{display:flex;flex-direction:column;gap:12px}
-/* the grid is a printed puzzle: white squares and black squares in both themes */
-#grid{display:grid;gap:1px;background:#111;border:3px solid #111;outline:2px solid var(--edge);width:100%;max-width:640px;aspect-ratio:1;align-self:center}
-#grid div{background:#fff;color:#111;display:grid;place-items:center;font-weight:800;font-size:clamp(7px,1.9vw,15px);line-height:1}
-#grid div.b{background:#111}
-#grid div.t{color:#0047d6}
-#grid div.x{box-shadow:inset 0 0 0 2px #c4170f}
-#gridcap{font-weight:600;text-align:center}
-#grid:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-#grid div.x{box-shadow:inset 0 0 0 3px #c4170f}
-#grid div.dead{background:#c4170f;color:#fff}
-#grid div.weak{box-shadow:inset 0 -4px 0 #8a5a00}
-#grid div.lk{color:#00703f;text-decoration:underline}
-#grid div.cur{outline:3px solid var(--focus);outline-offset:-3px;position:relative;z-index:1}
-#grid div.sw{background:#dbe6ff}
-#grid.editing{outline-color:#00703f;outline-width:3px}
-#cellinfo{min-height:3em;font-size:14px;text-align:center;color:var(--mute)}
-#cellinfo b{color:var(--ink)}
-.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}
-.chartbox{border-top:1px solid var(--rule);padding-top:10px}
-#chart{width:100%;height:160px;display:block}
-#fallbackbox,#editbox{background:var(--panel);border-radius:10px;padding:12px 14px}
-#gridcap small{display:block;color:var(--mute);font-weight:400;font-size:14px}
-.legend{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:center;font-size:14px;color:var(--mute)}
-.legend i{display:inline-block;width:16px;height:16px;vertical-align:-3px;margin-right:6px;border:1px solid var(--edge);background:#fff}
-</style>
-<main class="wrap">
-<section class="top">
-  <div>
-    <div class="presets" role="group" aria-labelledby="presets-l"><span id="presets-l">Presets</span>
-      <button class="sm" data-preset="quick">Quick check · 5 min</button><button class="sm" data-preset="balanced">Balanced · 30 min</button><button class="sm" data-preset="long">Long · 2 h</button><button class="sm" data-preset="overnight">Overnight · 8 h</button></div>
-    <p class="help" id="presetinfo" aria-live="polite">A preset sets every stage's minutes and turns all stages on. About two thirds or more of the time goes to the black-square search, where every complete fill so far was found. You can still change anything afterwards.</p>
-    <div class="metro" id="metro">
-      <svg class="track" aria-hidden="true"></svg>
-      <div class="stn" style="--c:var(--red);--t:var(--redt)" id="stn-layout">
-        <h3><label><input type="checkbox" id="st-layout" checked> Layout search</label></h3>
-        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-layout" data-panel="stn-layout"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-layout"></span></button>
-        <div class="sbody" id="sb-layout" hidden>
-        <p>Places the theme words from scratch, many restarts at once. Layouts are checked while each restart runs, and each good one gets a 10-second fill probe; a restart ends a few seconds after its first layout with a starting pattern.</p>
-        <div class="opts"><label>Minutes <input type="number" id="min-layout" value="5" min="0.5" step="0.5"></label><label>Seconds per restart <select id="layout-run"><option value="auto" selected>Auto (recommended)</option><option value="10">10 s: most restarts</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="40">40 s</option><option value="60">60 s: fewer, deeper restarts</option></select></label>
-          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-layout" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div>
-        </div>
-        <div class="st" id="s-layout" aria-live="off"></div>
-      </div>
-      <div class="stn" style="--c:var(--blue);--t:var(--bluet)" id="stn-elite">
-        <h3><label><input type="checkbox" id="st-elite" checked> Refine best families</label></h3>
-        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-elite" data-panel="stn-elite"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-elite"></span></button>
-        <div class="sbody" id="sb-elite" hidden>
-        <p>Restarts the generator from the best layouts so far, letting words shift, swap alternates and move. More time goes to the families whose variants keep getting starting patterns or new bests.</p>
-        <div class="opts"><label>Minutes <input type="number" id="min-elite" value="5" min="0.5" step="0.5"></label><label>Top families <input type="number" id="elite-k" value="2" min="1" max="8"></label>
-          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-elite" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div>
-        </div>
-        <div class="st" id="s-elite" aria-live="off"></div>
-      </div>
-      <div class="stn" style="--c:var(--amber);--t:var(--ambert)" id="stn-full">
-        <h3><label><input type="checkbox" id="st-full" checked> Full fill attempt</label></h3>
-        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-full" data-panel="stn-full"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-full"></span></button>
-        <div class="sbody" id="sb-full" hidden>
-        <p>A longer start-pattern search (10 s) and black-square search (30 s) on the top layouts, one per parallel worker.</p>
-        </div>
-        <div class="st" id="s-full" aria-live="off"></div>
-      </div>
-      <div class="stn" style="--c:var(--green);--t:var(--greent)" id="stn-fill">
-        <h3><label><input type="checkbox" id="st-fill" checked> Black-square search + fill</label></h3>
-        <button class="tog" type="button" aria-expanded="false" aria-controls="sb-fill" data-panel="stn-fill"><span class="chev" aria-hidden="true"></span>Settings <span class="sum" id="sum-fill"></span></button>
-        <div class="sbody" id="sb-fill" hidden>
-        <p>Fresh starting patterns on the top layouts, short restarts from the best patterns, and repair of failing slots. Every pattern with 0 dead squares and 0 failing slots gets a real fill attempt; ones that can't be filled are marked and the search moves past them. Stops when a grid fills.</p>
-        <div class="opts"><label>Minutes <input type="number" id="min-fill" value="10" min="0.5" step="0.5"></label><label>Seconds per restart <select id="fill-run"><option value="auto" selected>Auto (recommended)</option><option value="30">30 s: many quick restarts</option><option value="60">60 s</option><option value="90">90 s</option><option value="120">120 s</option><option value="180">180 s</option><option value="300">300 s: few long restarts</option></select></label><label>Layouts <input type="number" id="fill-k" value="2" min="1" max="8"></label><label>Extra black squares allowed <input type="number" id="fill-xb" value="2" min="0" max="10" aria-describedby="xbhelp"></label><label>Theme alternates in the fill <select id="fill-ta" aria-describedby="tahelp abhelp"><option value="off" selected>Off</option><option value="on">On</option><option value="ab">A/B test</option></select></label></div>
-        <p class="help" id="xbhelp">This stage only: patterns may use up to this many black squares beyond the white-square minimum, so a fill that needs one or two more is not missed. Each extra black square counts against a pattern, so ones within the target are preferred, and a finished grid says how many it used. 0 keeps the hard limit.</p>
-        <p class="help" id="tahelp">Theme alternates in the fill: a theme entry that has a same-length word in its own family (WAFER and COOKY, SHELF and CUBBY, EXIT and GAME) may change to that word while the grid is filled, so every family is still covered. A finished grid lists any theme entries that changed. "A/B test" compares runs with and without it (see "How A/B tests run" below). Experimental: off by default.</p>
-        <p class="help" id="abhelp">How A/B tests run: every setting set to "A/B test" is tested at once, in all combinations. Each search becomes a small group of runs started together from the same starting grid with the same random seed, one run per combination, so the runs differ only in the settings being tested. The search keeps going after a fill to collect more results; every 10 minutes and at the end of the stage the log shows, for each setting, how often it did better than without it, the chance that it is better and a p-value that stays valid however often you look. The export records every run.</p>
-        <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label><label class="ck"><input type="checkbox" id="st-swap" checked> theme-word swaps</label><label class="ck"><input type="checkbox" id="st-relocate" checked> moving theme words into open slots</label></div>
-        <div class="opts"><label class="ck"><input type="checkbox" id="st-polish" checked> Improve each complete fill: keep its black squares and refill around its weakest words with better-scored ones (up to 2 minutes per fill; the run waits for it before it ends)</label></div>
-        </div>
-        <div class="st" id="s-fill" aria-live="off"></div>
-      </div>
-    </div>
-    <div class="runbar"><button class="go" id="run" disabled>Run selected stages</button><button id="stop" disabled>Stop</button></div>
-    <div class="opts" style="margin-top:6px"><span>Tell me when a run ends or finds a filled grid:</span><label class="ck"><input type="checkbox" id="al-notify"> browser notification</label><label class="ck"><input type="checkbox" id="al-sound"> sound</label><button class="sm" id="al-test" type="button">Test</button></div>
-    <p class="help">Auto restart lengths: layout restarts 15 s up to 23×23 and 20 s above (the first layouts of a restart are the most promising); fill restarts 60 s (fresh, varied attempts beat long runs from the same pattern). Every run saves the session first, then every 15 seconds and when it ends.</p>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<aside class="side" aria-label="Screens">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Crossword generator</div>
+  <nav aria-label="Screens"><ul class="nav"><li><a href="#theme" data-screen="theme"><span class="nl">Theme</span><span class="nd">Which words the puzzle must contain</span></a></li><li><a href="#generate" data-screen="generate"><span class="nl">Generate</span><span class="nd">Run the search and watch it</span></a></li><li><a href="#results" data-screen="results"><span class="nl">Results</span><span class="nd">Pick a layout or fill</span></a></li><li><a href="#puzzle" data-screen="puzzle"><span class="nl">Puzzle</span><span class="nd">Clues, shading and downloads</span></a></li><li><a href="#sessions" data-screen="sessions"><span class="nl">Sessions</span><span class="nd">Saved work in this browser</span></a></li></ul></nav>
+  <div class="side-foot"><button id="themebtn" type="button" class="btn quiet" aria-pressed="true">Dark mode: on</button></div>
+</aside>
+<div class="mainwrap">
+<header class="bar">
+  <button id="menubtn" type="button" class="btn quiet menu" aria-controls="navdlg" aria-expanded="false"><span class="burger" aria-hidden="true"></span>Menu</button>
+  <span class="screen-name" id="screen-name">Generate</span>
+  <div class="barinfo">
+    <span class="sessinfo"><span class="label">Session</span> <span id="sessname-show">–</span></span>
+    <span id="savestate" class="savestate" data-state=""></span>
+    <span id="status" class="runstate">Loading engine…</span>
   </div>
-  <div class="board">
-    <div id="grid" role="application" tabindex="0" aria-roledescription="crossword grid" aria-label="Best grid so far" aria-describedby="cellinfo"></div>
+  <button id="activitybtn" type="button" class="btn quiet" aria-haspopup="dialog" aria-controls="activity">Activity</button>
+  <div id="announce" class="vh" role="status" aria-live="polite"></div>
+</header>
+<main id="main" tabindex="-1">
+
+<section class="screen" id="screen-theme" data-screen="theme" aria-labelledby="h-theme" hidden>
+  <div class="shead"><div><h1 id="h-theme">Theme</h1><p class="lead">The words the puzzle must contain: one family per row, the preferred word first, then approved alternates. A word can fill only one family.</p></div>
+    <div class="actions"><button id="addfam" type="button" class="btn primary" aria-label="Add a theme family">Add family</button><button id="pastefams" type="button" class="btn">Paste families…</button><button id="copyfams" type="button" class="btn">Copy all families</button></div></div>
+  <p class="summary" id="groupinfo" aria-live="polite"></p>
+  <div class="card">
+    <div class="famhead"><span>Preferred word</span><span>Alternates (commas or spaces)</span><div class="fh" style="gap:6px;align-items:center"><button id="formsall" type="button" aria-label="Toggle word forms for every family">Forms: toggle all</button></div><span>Optional</span><span></span></div>
+    <div id="fams"></div>
+  </div>
+  <details id="bulkbox"><summary>Edit all families as text</summary>
+      <p class="help">One family per line, preferred word first. Start a line with ? to mark it optional and + to turn on word forms (for example “?+hedgehog hedge”).</p>
+      <textarea id="bulk" spellcheck="false" aria-label="All families as text"></textarea>
+      <div class="addrow"><button id="bulkload" class="btn">Replace families with this text</button><button id="bulkshow" class="btn">Show current families</button></div>
+    </details>
+  <details class="how"><summary>How families work</summary><p class="help">One family per row: the preferred word, then its approved alternates (the search may use any one). A word can fill only one family. Tick Forms to also allow common forms of every word in the family (plural or singular, past tense, -ing, adding -y), kept only when the form is a real English word; the forms it adds are listed under the row. Tick Optional for families that may be left out.</p></details>
+</section>
+
+<section class="screen" id="screen-generate" data-screen="generate" aria-labelledby="h-generate" hidden>
+  <div class="shead"><div><h1 id="h-generate">Generate</h1><p class="lead">Places the theme words, searches black squares and fills the grid. The best results appear in Results as they are found.</p></div>
+    <div class="actions"><button class="btn primary go" id="run" disabled>Start run</button><button class="btn" id="stop" disabled>Stop</button></div></div>
+  <h2 class="sec" id="g-time">Time</h2>
+  <div class="presets" role="group" aria-labelledby="presets-l"><span id="presets-l" class="label">Preset</span>
+      <button class="btn" data-preset="quick">Quick check · 5 min</button><button class="btn" data-preset="balanced">Balanced · 30 min</button><button class="btn" data-preset="long">Long · 2 h</button><button class="btn" data-preset="overnight">Overnight · 8 h</button></div>
+  <p class="help" id="presetinfo" aria-live="polite">A preset sets every stage's minutes and turns all stages on. About two thirds or more of the time goes to the black-square search, where every complete fill so far was found. You can still change anything afterwards.</p>
+  <h2 class="sec" id="g-settings">Settings</h2>
+  <div class="rows" role="list">
+    <div class="srow" role="listitem"><span class="k">Grid</span><span class="v" id="sum-grid"></span><button type="button" class="btn quiet" data-dialog="dlg-grid" aria-label="Change grid settings">Change</button></div>
+    <div class="srow" role="listitem"><span class="k">Words</span><span class="v" id="sum-words"></span><button type="button" class="btn quiet" data-dialog="dlg-words" aria-label="Change word settings">Change</button></div>
+    <div class="srow" role="listitem"><span class="k">Speed and alerts</span><span class="v" id="sum-speed"></span><button type="button" class="btn quiet" data-dialog="dlg-speed" aria-label="Change speed and alert settings">Change</button></div>
+    <div class="srow" role="listitem"><span class="k">Start from</span><span class="v" id="sum-own">Theme words placed from scratch</span><button type="button" class="btn quiet" data-dialog="dlg-own" aria-label="Start from your own grid">Use my own grid</button></div>
+  </div>
+  <h2 class="sec" id="g-stages">Stages</h2>
+  <div class="rows stages" id="metro">
+    <div class="stn" id="stn-layout" style="--c:var(--c1)" data-state="idle">
+          <label class="sw-toggle"><input type="checkbox" id="st-layout" checked><span class="track" aria-hidden="true"></span><span class="nm">Layout search</span></label>
+          <span class="sum" id="sum-layout"></span>
+          <span class="st" id="s-layout" aria-live="off"></span>
+          <button type="button" class="btn quiet" data-dialog="dlg-layout" aria-label="Change Layout search settings">Change</button>
+        </div>
+    <div class="stn" id="stn-elite" style="--c:var(--c2)" data-state="idle">
+          <label class="sw-toggle"><input type="checkbox" id="st-elite" checked><span class="track" aria-hidden="true"></span><span class="nm">Refine best families</span></label>
+          <span class="sum" id="sum-elite"></span>
+          <span class="st" id="s-elite" aria-live="off"></span>
+          <button type="button" class="btn quiet" data-dialog="dlg-elite" aria-label="Change Refine best families settings">Change</button>
+        </div>
+    <div class="stn" id="stn-full" style="--c:var(--c3)" data-state="idle">
+          <label class="sw-toggle"><input type="checkbox" id="st-full" checked><span class="track" aria-hidden="true"></span><span class="nm">Full fill attempt</span></label>
+          <span class="sum" id="sum-full"></span>
+          <span class="st" id="s-full" aria-live="off"></span>
+          <button type="button" class="btn quiet" data-dialog="dlg-full" aria-label="Change Full fill attempt settings">Change</button>
+        </div>
+    <div class="stn" id="stn-fill" style="--c:var(--c4)" data-state="idle">
+          <label class="sw-toggle"><input type="checkbox" id="st-fill" checked><span class="track" aria-hidden="true"></span><span class="nm">Black-square search + fill</span></label>
+          <span class="sum" id="sum-fill"></span>
+          <span class="st" id="s-fill" aria-live="off"></span>
+          <button type="button" class="btn quiet" data-dialog="dlg-fill" aria-label="Change Black-square search + fill settings">Change</button>
+        </div>
+  </div>
+  <h2 class="sec" id="g-progress">Progress</h2>
+  <div class="card chartbox"><svg id="chart" role="img" aria-label="Best result over time" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><div id="chartinfo" class="help"></div>
+    <p class="help"><a href="#results">See the best grid so far in Results</a></p></div>
+  <details class="how"><summary>How the search works</summary><p class="help">Auto restart lengths: layout restarts 15 s up to 23×23 and 20 s above (the first layouts of a restart are the most promising); fill restarts 60 s (fresh, varied attempts beat long runs from the same pattern). Every run saves the session first, then every 15 seconds and when it ends.</p></details>
+</section>
+
+<section class="screen" id="screen-results" data-screen="results" aria-labelledby="h-results" hidden>
+  <div class="shead"><div><h1 id="h-results">Results</h1><p class="lead">Complete fills first, then the layouts that came closest. Pick one to see its grid; open a fill in Puzzle to write clues.</p></div>
+    <div class="actions"><button id="openpuzzle" type="button" class="btn primary">Open in Puzzle</button><button id="export" type="button" class="btn">Export run results (.json)</button></div></div>
+  <div class="split">
+    <div class="tablecol"><div class="scroll" tabindex="0" role="region" aria-label="Results table"><table class="stack"><thead><tr><th>#</th><th>Family</th><th>Best result</th><th>Probe cost</th><th>Layout score</th><th>Theme letters</th></tr></thead><tbody id="rows"></tbody></table></div><p class="help" id="rows-note"></p></div>
+    <div class="board">
+    <div class="gridscroll"><div id="grid" role="application" tabindex="0" aria-roledescription="crossword grid" aria-label="Best grid so far" aria-describedby="cellinfo"></div></div>
     <div id="cellinfo" aria-live="polite">Point at a square, or focus the grid and use the arrow keys, to see its words.</div>
     <div id="gridcap">No layout yet<small>Run the layout search to see the best grid here.</small></div>
     <div class="legend"><span><i style="color:#0047d6;font-weight:800;text-align:center;line-height:14px;font-size:12px;font-style:normal">A</i>theme letter</span><span><i style="background:#111"></i>black square</span><span><i style="box-shadow:inset 0 0 0 3px #c4170f"></i>failing slot</span><span><i style="background:#c4170f"></i>dead square</span><span><i style="box-shadow:inset 0 -4px 0 #8a5a00"></i>weaker entry</span><span><i style="color:#00703f;font-weight:800;text-align:center;line-height:14px;font-size:12px;font-style:normal">A</i>locked letter</span></div>
@@ -160,152 +108,28 @@ header h1{font-size:clamp(32px,5vw,48px)}
     <div id="editbox" hidden>
       <p class="help" style="margin:0 0 6px">Editing a copy of the grid shown. Click a square or use the arrow keys: <b>Space</b> or <b>.</b> toggles a black square, a letter key locks that letter, <b>Backspace</b> clears. Click a theme letter to select its word, then move it with the buttons or <b>Alt + arrow keys</b>, or swap it for an alternate.</p>
       <div class="opts"><span id="selword">No theme word selected.</span>
-        <button class="sm" data-mv="0,-1" type="button" aria-label="Move word left">←</button><button class="sm" data-mv="0,1" type="button" aria-label="Move word right">→</button><button class="sm" data-mv="-1,0" type="button" aria-label="Move word up">↑</button><button class="sm" data-mv="1,0" type="button" aria-label="Move word down">↓</button><button class="sm" id="rotword" type="button">Turn</button>
+        <button class="btn" data-mv="0,-1" type="button" aria-label="Move word left">←</button><button class="btn" data-mv="0,1" type="button" aria-label="Move word right">→</button><button class="btn" data-mv="-1,0" type="button" aria-label="Move word up">↑</button><button class="btn" data-mv="1,0" type="button" aria-label="Move word down">↓</button><button class="btn" id="rotword" type="button">Turn</button>
         <label>Swap for <select id="swapsel"><option value="">–</option></select></label></div>
       <div class="opts"><span id="editmsg" aria-live="polite"></span></div>
       <div class="runbar"><button class="go" id="editrun" type="button">Use edited grid for the next run</button><button id="editcancel" type="button">Cancel</button></div>
-    </div>
-    <div class="panel chartbox" data-key="progress">
-    <h3 class="ph" style="font-size:16px"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-progress" data-panel="progress" data-default="1"><span class="chev" aria-hidden="true"></span>Progress</button></h3>
-    <div class="pbody" id="pb-progress"><svg id="chart" role="img" aria-label="Best result over time" viewBox="0 0 600 160" preserveAspectRatio="none"></svg><div id="chartinfo" class="help" style="margin:0"></div></div>
-    </div>
+    </div></div>
   </div>
+  <details class="how"><summary>How results are ranked</summary><p class="help">Complete fills come first, one row per fill, ranked by (average word-list score of the fill's 10 weakest fill words + white-square %) ÷ 2, so one point of that average counts the same as one point of white space (about 4 squares on 21 × 21); theme entries are left out. Then layouts without a fill, ranked by the best fill result: failing slots + 5 × dead squares (lower is better). Probe cost comes from the 10-second fill attempt. Layout score is a quick prediction from the layout alone (higher is better: more crossing words available for each theme letter, and a shorter longest fill word forced by the theme words; 0 is an average layout); it explains only part of the outcome, so the fill results decide the ranking. Select a row to show it; a filled layout shows its best-ranked fill unless you pick another fill row.</p><p class="help">Everything this session learned: every layout checked (with its scoring features), why rejected ones failed, probe and fill results, and a timeline of which method improved what. Upload the file in a chat for analysis.</p></details>
 </section>
-</main>
 
-<style>
-.band{background:var(--panel);border-top:6px solid var(--ink);padding:28px 0}
-.cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:32px}
-@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
-.famhead,.fam{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,5fr) auto auto auto;gap:8px;align-items:center}
-.famhead button{min-height:36px;padding:0 10px;font-size:14px}
-.fam .fx{grid-column:1/-1;font-size:14px;color:var(--mute);margin:-2px 0 2px 4px}
-.famhead{font-size:14px;font-weight:600;color:var(--mute);padding:0 2px 4px}
-.fam{margin-bottom:8px}
-.fam input[type=text]{width:100%}
-.fam label.ck{display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:44px;color:var(--mute)}
-.fam input[type=checkbox]{width:20px;height:20px;accent-color:var(--focus)}
-.fam button{width:44px;padding:0;font-size:22px;line-height:1}
-@media(max-width:600px){.famhead{grid-template-columns:minmax(0,1fr) auto}.famhead span{display:none}.famhead .fh{display:flex}.fam{grid-template-columns:minmax(0,1fr) auto auto auto;padding:10px 0;border-bottom:1px solid var(--rule)}.fam .alts{grid-column:1/-1;grid-row:2}}
-.addrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:6px}
-#groupinfo{font-size:14px;color:var(--mute)}
-details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
-#bulk{width:100%;min-height:200px;font:14px/1.45 ui-monospace,Menlo,monospace}
-.form{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 14px;align-items:center}
-.form input,.form select{width:100%;max-width:220px}
-.form .pair{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.form .pair input{width:5.5em}
-</style>
-<section class="band"><div class="wrap cols">
-  <div>
-<div class="panel" data-key="fams">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-fams" data-panel="fams" data-default="1"><span class="chev" aria-hidden="true"></span>Theme word families</button></h2>
-    <div class="pbody" id="pb-fams">
-    <p class="help">One family per row: the preferred word, then its approved alternates (the search may use any one). A word can fill only one family. Tick Forms to also allow common forms of every word in the family (plural or singular, past tense, -ing, adding -y), kept only when the form is a real English word; the forms it adds are listed under the row. Tick Optional for families that may be left out.</p>
-    <div class="famhead"><span>Preferred word</span><span>Alternates (commas or spaces)</span><div class="fh" style="gap:6px;align-items:center"><button id="formsall" type="button" aria-label="Toggle word forms for every family">Forms: toggle all</button></div><span>Optional</span><span></span></div>
-    <div id="fams"></div>
-    <div class="addrow"><button id="addfam" class="sm" aria-label="Add a theme family">+ Add family</button><button id="copyfams" class="sm">Copy all families</button><button id="pastefams" class="sm">Paste families…</button><span id="groupinfo" aria-live="polite"></span></div>
-    <details id="bulkbox"><summary>Copy or paste all families as text</summary>
-      <p class="help">One family per line, preferred word first. Start a line with ? to mark it optional and + to turn on word forms (for example “?+hedgehog hedge”).</p>
-      <textarea id="bulk" spellcheck="false" aria-label="All families as text"></textarea>
-      <div class="addrow"><button id="bulkload" class="sm">Replace families with this text</button><button id="bulkshow" class="sm">Show current families</button></div>
-    </details>
-    </div></div>
-  </div>
-  <div>
-<div class="panel" data-key="grid">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-grid" data-panel="grid" data-default="1"><span class="chev" aria-hidden="true"></span>Grid and words</button></h2>
-    <div class="pbody" id="pb-grid">
-    <div class="form">
-      <label for="size">Grid size</label><select id="size"></select>
-      <label for="fill">Minimum white squares (%)</label><input type="number" id="fill" value="78" min="60" max="90" step="1">
-      <label for="minscore">Fill-word quality (min score)</label><input type="number" id="minscore" value="50" min="30" max="80" step="5">
-      <label for="weakmax">Weaker entries allowed</label><span class="pair"><input type="number" id="weakmax" value="3" min="0" max="20" step="1" aria-describedby="weakhelp"> scoring at least <input type="number" id="weakfloor" value="40" min="20" max="80" step="5" aria-label="Lowest score allowed for weaker entries"></span>
-      <label for="longmax">Longest fill word (letters)</label><input type="number" id="longmax" value="12" min="0" max="31" step="1" aria-describedby="longhelp">
-      <label for="xwextra">Use extra word lists</label><span class="pair"><input type="checkbox" id="xwextra" checked aria-describedby="xwhelp"></span>
-      <label for="workers">Parallel workers</label><input type="number" id="workers" min="1" max="64">
-      <label for="wlfile">Own word list (optional)</label><input type="file" id="wlfile" accept=".txt,.dict,.csv">
-    </div>
-    <p class="help" id="weakhelp">Weaker entries: a fill may use up to this many words scoring below the quality score (but at least the second number). The search prefers strong words, so a fill with fewer weak entries comes first when one exists. 0 turns this off. Weak entries are allowed only in the last two stages (full fill attempt and black-square search): the layout stages judge layouts with strong words only, so a layout can't look closer than it is. Weak entries are underlined on the grid and listed in the log.</p>
-    <p class="help" id="longhelp">Longest fill word: layouts whose theme words force a longer fill word anywhere are skipped (checked in a few milliseconds), and in black-square patterns a fill slot longer than this counts as failing. Theme words may be longer. In your runs, layouts forcing 13+ letter fill words almost never came close to filling. 0 turns this off.</p>
-    <p class="help" id="xwhelp">Extra word lists: adds about 129,000 words the main list doesn't have (from Spread the Word(list), Will Nediger, John Kugelman and Peter Broda), rescored onto the same scale with Grawlix's standard rules. In tests it let a near-miss grid fill; some of the added short words are obscure (YPSI, TDOT). Takes effect at the next run.</p>
-    <p class="help" id="wlinfo">Word list: Crossword Nexus collaborative list (MIT licence), loading…</p>
-    <p class="help">Rules always enforced: every letter crossed, no 2-letter words, all required families placed, theme words longer than 5 letters kept off the outer edge, longest words pulled toward the quarter lines.</p>
-    </div></div>
-  </div>
-</div></section>
-
-<style>
-.res{padding:28px 0}
-.panel{margin-top:24px}.panel:first-child{margin-top:0}
-.ph{margin:0}.ptog,.tog{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:4px 0;background:none;border:0;color:var(--ink);font:inherit;font-weight:800;text-align:left;cursor:pointer}
-.tog{width:auto;font-size:15px;font-weight:600;color:var(--ink);padding:0 4px}
-.ptog:focus-visible,.tog:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.chev{display:inline-block;width:0;height:0;border-left:7px solid currentColor;border-top:6px solid transparent;border-bottom:6px solid transparent;transition:transform .15s}
-[aria-expanded=true]>.chev{transform:rotate(90deg)}
-.tog .sum{font-weight:400;color:var(--mute)}
-.pbody{padding-top:4px}
-@media(prefers-reduced-motion:reduce){.chev{transition:none}}
-table{border-collapse:collapse;width:100%;font-size:15px}
-th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
-th{font-weight:800;border-bottom:3px solid var(--ink)}
-#rows tr{cursor:pointer}#rows tr:hover,#rows tr.sel{background:var(--panel)}
-#rows tr:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
-td .acts{display:flex;gap:6px;flex-wrap:wrap}
-.cur td:first-child{font-weight:800}
-#log:focus-visible,.scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-#log{background:var(--panel);border-radius:10px;padding:12px 14px;font:13px/1.5 ui-monospace,Menlo,monospace;max-height:320px;overflow:auto;white-space:pre-wrap}
-.sessbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}
-.sessbar input{width:min(100%,280px)}
-#sessbox{width:100%;min-height:90px;font:13px ui-monospace,Menlo,monospace;margin-top:10px}
-.shadebar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;margin-bottom:10px}
-.shadebar fieldset{border:2px solid var(--rule);border-radius:8px;padding:6px 10px 8px;margin:0}.shadebar legend{font-weight:600;padding:0 4px}
-.shadebar .opts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.shadebar label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
-.shadebar input[type=radio]{width:18px;height:18px;accent-color:var(--focus);margin:0}
-.sw{display:inline-block;width:22px;height:22px;border:1px solid var(--edge);border-radius:3px;background:#fff}
-#shade-custom{width:40px;height:32px;padding:2px}
-.shadebar .pre{display:inline-flex;align-items:center;gap:4px}.swin{width:30px;height:28px;padding:1px;border:1px solid var(--edge);border-radius:4px;cursor:pointer;background:var(--field)}
-#shadegrid{display:grid;gap:1px;background:#111;border:3px solid #111;outline:2px solid var(--edge);width:100%;max-width:560px;aspect-ratio:1;touch-action:none;user-select:none;cursor:crosshair}
-#shadegrid div{background:#fff;color:#111;position:relative;display:grid;place-items:center;font-weight:800;font-size:clamp(7px,1.7vw,14px);line-height:1}
-#shadegrid div.b{background:#111}#shadegrid div small{position:absolute;top:1px;left:2px;font-size:clamp(5px,0.9vw,8px);font-weight:600}
-#shadegrid:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
-#shadegrid div.cur{outline:3px solid var(--focus);outline-offset:-3px;z-index:1}
-#shadegrid div.tx{text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff}
-#shadegrid div.ed{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:2px}
-#pz-paste-d{margin:4px 0 14px}#pz-paste-d summary{cursor:pointer;font-weight:600}#pz-pastebox{width:100%;min-height:9em;font-family:ui-monospace,Menlo,Consolas,monospace}
-.cluecols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}@media(max-width:800px){.cluecols{grid-template-columns:1fr}}
-.cluecols h3{margin:0 0 6px}.clue{display:grid;grid-template-columns:3.2em minmax(0,9em) minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}
-.clue b{text-align:right}.clue code{font:600 14px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}.clue input{width:100%}
-.cb{display:flex;min-width:0}.cb input{flex:1;min-width:0}.cb .cbtn{min-height:0;width:36px;padding:0;margin-left:4px;border-radius:8px;border-width:2px;font-size:16px}
-#clue-pop{position:absolute;z-index:50;margin:0;padding:4px 0;list-style:none;background:var(--bg);color:var(--ink);border:2px solid var(--ink);border-radius:8px;max-width:min(520px,92vw);box-shadow:0 4px 14px rgba(0,0,0,.25)}
-#clue-pop li{padding:6px 12px;cursor:pointer}#clue-pop li:hover{background:var(--panel)}#clue-pop li[aria-selected="true"]{background:var(--ink);color:var(--bg)}
-.clue.weak code{text-decoration:underline wavy var(--ambert)}
-#layoutin{width:100%;min-height:180px;font:14px/1.4 ui-monospace,Menlo,monospace}
-@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}}
-</style>
-<section class="res wrap">
-<div class="panel" data-key="layouts">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-layouts" data-panel="layouts" data-default="1"><span class="chev" aria-hidden="true"></span>Best layouts</button></h2>
-    <div class="pbody" id="pb-layouts">
-    <p class="help">Complete fills come first, one row per fill, ranked by (average word-list score of the fill's 10 weakest fill words + white-square %) ÷ 2, so one point of that average counts the same as one point of white space (about 4 squares on 21 × 21); theme entries are left out. Then layouts without a fill, ranked by the best fill result: failing slots + 5 × dead squares (lower is better). Probe cost comes from the 10-second fill attempt. Layout score is a quick prediction from the layout alone (higher is better: more crossing words available for each theme letter, and a shorter longest fill word forced by the theme words; 0 is an average layout); it explains only part of the outcome, so the fill results decide the ranking. Select a row to show it; a filled layout shows its best-ranked fill unless you pick another fill row.</p>
-  <div class="scroll" tabindex="0" role="region" aria-label="Best layouts table"><table class="stack"><thead><tr><th>#</th><th>Family</th><th>Best result</th><th>Probe cost</th><th>Layout score</th><th>Theme letters</th></tr></thead><tbody id="rows"></tbody></table></div>
-
-  <div class="addrow" style="margin-top:12px"><button id="export" class="sm">Export run results (.json)</button><span class="help" style="margin:0">Everything this session learned: every layout checked (with its scoring features), why rejected ones failed, probe and fill results, and a timeline of which method improved what. Upload the file in a chat for analysis.</span></div>
-    </div></div>
+<section class="screen" id="screen-puzzle" data-screen="puzzle" aria-labelledby="h-puzzle" hidden>
   <section id="puzzle">
-<div class="panel" data-key="puzzle">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="true" aria-controls="pb-puzzle" data-panel="puzzle" data-default="1"><span class="chev" aria-hidden="true"></span>Finished puzzle</button></h2>
-    <div class="pbody" id="pb-puzzle">
-    <p class="help" id="puzzleinfo"></p>
-  <details id="pz-paste-d"><summary>Paste a filled grid</summary>
-    <p class="help" id="pz-paste-help">Paste a finished grid, one row per line: letters, with <b>#</b> or <b>.</b> for black squares (spaces between squares are optional; lines of text such as notes are skipped). It takes the place of the generator's fill in this section, so you can write clues, shade squares and download the puzzle. Clues and shading are saved with the session.</p>
-    <textarea id="pz-pastebox" spellcheck="false" aria-label="Filled grid" aria-describedby="pz-paste-help" placeholder="B A S E D # O W L # …"></textarea>
-    <div class="addrow"><button class="sm" id="pz-usepaste">Use this grid</button></div>
-  </details>
-  <div class="addrow" style="margin:-6px 0 12px"><button class="sm" id="pz-unpaste">Stop using the pasted grid</button><span class="help" id="pz-pasteinfo" aria-live="polite" style="margin:0"></span></div>
+  <div class="shead"><div><h1 id="h-puzzle">Puzzle</h1><p class="lead" id="puzzleinfo"></p></div>
+    <div class="actions"><details class="menu" id="dlmenu"><summary class="btn primary">Download</summary><div class="menulist"><button class="btn quiet" id="ex-print">Printable puzzle (A4)</button><button class="btn quiet" id="ex-key">Answer key (A4)</button><button class="btn quiet" id="ex-puz">.puz (Across Lite)</button><button class="btn quiet" id="ex-ipuz">ipuz</button></div></details></div></div>
+  <div class="addrow"><button class="btn" id="pz-unpaste">Stop using the pasted grid</button><span class="help" id="pz-pasteinfo" aria-live="polite" style="margin:0"></span></div>
   <div id="pz-work">
-  <div class="form" style="max-width:640px"><label for="pz-title">Title</label><input type="text" id="pz-title" style="max-width:100%"><label for="pz-author">Author</label><input type="text" id="pz-author" style="max-width:100%"></div>
-  <h3 id="shade-h" style="margin:14px 0 4px">Shade squares</h3>
-  <p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture (stripes, hexes, squiggles or a solid top third) is drawn on top of it, so you can paint a square solid first and then add a texture (the eraser clears both). There are two sets of colours: light background colours that keep black letters readable (4.5:1 or better), and stronger texture colours whose defaults keep at least 1.25:1 contrast against white and every background colour, so a texture shows on any of them; the colour bar switches between them when you pick Solid background or a texture. Click a swatch to change that colour to your own (a background colour is lightened if black letters would be hard to read; a texture colour is used exactly as you pick it; squares painted with it change too); both sets are kept in this browser. Letters on textured squares get a thin white outline so they stay readable. To change letters, focus the grid (or choose "Selects it for typing" and click a square) and type: the letter replaces the square's letter and the cursor moves on across, or down after you use the Up or Down arrow; Backspace steps back while typing. Changed letters are saved with the session, used in the clue list and the downloads, and the message under the grid says whether the entries through the square are in the word list. Undo (or Ctrl+Z / Cmd+Z in the grid) takes back the last change. With the keyboard: move with the arrow keys, press Space to shade and Delete to clear shading. Shading is printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p>
+  <div class="form"><label for="pz-title">Title</label><input type="text" id="pz-title"><label for="pz-author">Author</label><input type="text" id="pz-author"></div>
+  <h2 class="sec" id="pz-clues-h">Clues</h2>
+  <div class="addrow"><button class="btn" id="pz-autoclue" disabled>Fill empty clues with suggestions</button><button class="btn" id="pz-autoundo" hidden>Undo suggested clues</button><span class="help" id="pz-autoinfo" style="margin:0"></span></div>
+  <div id="pz-live" class="vh" aria-live="polite"></div>
+  <div class="cluecols"><div><h3>Across</h3><div id="clues-a"></div></div><div><h3>Down</h3><div id="clues-d"></div></div></div>
+  <details class="how"><summary>Where clue suggestions come from</summary><p class="help">Each clue box with suggestions has up to four, best first: clues from published crosswords (when this copy of the app has them; from the Berkeley CrosswordQA collection, in the papers' own wording), then Wiktionary definitions (CC BY-SA 4.0), then Open English WordNet (CC BY 4.0). Check them: a few published ones are cryptic-style or belong to another meaning of the answer, and some dictionary ones are dry. Type your own clue, or open the list with the Down arrow or the ▾ button and pick one. “Fill empty clues” puts the first suggestion in every empty clue and leaves the ones you wrote alone.</p></details>
+  <h2 class="sec" id="shade-h">Shade squares</h2>
   <div class="shadebar">
     <fieldset><legend>Texture</legend><div class="opts" id="shade-tex">
       <label><input type="radio" name="shtex" value="stripes" checked><i class="sw" data-t="stripes"></i>Stripes</label>
@@ -317,48 +141,94 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
     </div></fieldset>
     <fieldset><legend id="shade-col-legend">Texture colour</legend><div class="opts" id="shade-col"></div></fieldset>
     <fieldset><legend>Clicking a square</legend><div class="opts" id="shade-mode"><label><input type="radio" name="shmode" value="shade" checked>Shades it</label><label><input type="radio" name="shmode" value="type">Selects it for typing</label></div></fieldset>
-    <div class="addrow" style="margin:0"><button class="sm" id="shade-undo" disabled>Undo</button><button class="sm" id="shade-clear">Clear all shading</button></div>
+    <div class="addrow" style="margin:0"><button class="btn" id="shade-undo" disabled>Undo</button><button class="btn" id="shade-clear">Clear all shading</button></div>
   </div>
-  <div id="shadegrid" tabindex="0" aria-labelledby="shade-h" aria-describedby="shade-help"></div>
+  <div class="gridscroll"><div id="shadegrid" tabindex="0" aria-labelledby="shade-h" aria-describedby="shade-help"></div></div>
   <p class="help" id="shadeinfo" aria-live="polite"></p>
-  <div class="addrow" style="margin-top:12px"><button class="sm" id="pz-autoclue" disabled>Fill empty clues with suggestions</button><button class="sm" id="pz-autoundo" hidden>Undo suggested clues</button><span class="help" id="pz-autoinfo" style="margin:0"></span></div>
-  <p class="help">Each clue box with suggestions has up to four, best first: clues from published crosswords (when this copy of the app has them; from the Berkeley CrosswordQA collection, in the papers' own wording), then Wiktionary definitions (CC BY-SA 4.0), then Open English WordNet (CC BY 4.0). Check them: a few published ones are cryptic-style or belong to another meaning of the answer, and some dictionary ones are dry. Type your own clue, or open the list with the Down arrow or the ▾ button and pick one. “Fill empty clues” puts the first suggestion in every empty clue and leaves the ones you wrote alone.</p>
-  <div id="pz-live" class="vh" aria-live="polite"></div>
-  <div class="cluecols"><div><h3>Across</h3><div id="clues-a"></div></div><div><h3>Down</h3><div id="clues-d"></div></div></div>
-  <div class="addrow" style="margin-top:12px"><button class="sm" id="ex-puz">Download .puz</button><button class="sm" id="ex-ipuz">Download ipuz</button><button class="sm" id="ex-print">Download printable puzzle</button><button class="sm" id="ex-key">Download answer key</button><span class="help" style="margin:0">Clues save with the session. .puz opens in Across Lite and most crossword apps; the printable pages are HTML files to print or save as PDF; each fits on one A4 sheet (the grid and clue size adjust to fit, so leave the print scale at 100% and pick A4 paper).</span></div>
+  <details class="how"><summary>How shading and typing work</summary><p class="help" id="shade-help">Pick a texture and a colour, then click or drag over squares. Solid background colours the square; a texture (stripes, hexes, squiggles or a solid top third) is drawn on top of it, so you can paint a square solid first and then add a texture (the eraser clears both). There are two sets of colours: light background colours that keep black letters readable (4.5:1 or better), and stronger texture colours whose defaults keep at least 1.25:1 contrast against white and every background colour, so a texture shows on any of them; the colour bar switches between them when you pick Solid background or a texture. Click a swatch to change that colour to your own (a background colour is lightened if black letters would be hard to read; a texture colour is used exactly as you pick it; squares painted with it change too); both sets are kept in this browser. Letters on textured squares get a thin white outline so they stay readable. To change letters, focus the grid (or choose "Selects it for typing" and click a square) and type: the letter replaces the square's letter and the cursor moves on across, or down after you use the Up or Down arrow; Backspace steps back while typing. Changed letters are saved with the session, used in the clue list and the downloads, and the message under the grid says whether the entries through the square are in the word list. Undo (or Ctrl+Z / Cmd+Z in the grid) takes back the last change. With the keyboard: move with the arrow keys, press Space to shade and Delete to clear shading. Shading is printed on the puzzle and the answer key; the ipuz file keeps the colour only, and .puz files cannot hold shading.</p></details>
+  <p class="help">Clues save with the session. .puz opens in Across Lite and most crossword apps; the printable pages are HTML files to print or save as PDF; each fits on one A4 sheet (the grid and clue size adjust to fit, so leave the print scale at 100% and pick A4 paper).</p>
   </div>
-    </div></div>
-  </section>
-
-<div class="panel" data-key="own">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-own" data-panel="own" data-default="0"><span class="chev" aria-hidden="true"></span>Run on your own layout</button></h2>
-    <div class="pbody" id="pb-own" hidden>
-    <p class="help">Paste a grid, one row per line (letters, <b>#</b> for black squares, <b>_</b> or <b>.</b> for empty squares; spaces between squares are optional). Letters that belong to a theme word are kept as the layout; black squares, if any, are tried as the starting pattern. Then run the refine, full fill and black-square stages: they start from this layout first. Layout search is turned off for you, and you can turn it back on.</p>
-  <textarea id="layoutin" spellcheck="false" aria-label="Pasted layout" placeholder="H E D G E # S T E A M # …"></textarea>
-  <div class="addrow"><button id="uselayout" class="sm">Use this layout</button><button id="clearfocus" class="sm">Clear</button><span id="layoutinfo" class="help" style="margin:0" aria-live="polite"></span></div>
-    </div></div>
-<div class="panel" data-key="sessions">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-sessions" data-panel="sessions" data-default="0"><span class="chev" aria-hidden="true"></span>Sessions</button></h2>
-    <div class="pbody" id="pb-sessions" hidden>
-    <p class="help">Sessions are kept in this browser. The current one saves itself when a run starts, every 15 seconds while it runs, and when it ends.</p>
-  <div class="sessbar">
-    <label class="vh" for="sessname">Session name</label><input type="text" id="sessname" placeholder="Session name">
-    <button id="rename" class="sm">Rename</button><button id="saveas" class="sm">Save as copy</button><button id="newsess" class="sm">New session</button>
-  </div>
-  <div class="scroll" tabindex="0" role="region" aria-label="Saved sessions table"><table class="stack"><thead><tr><th>Session</th><th>Saved</th><th>Grid</th><th>Best</th><th>Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
-  <details><summary>Move a session to another browser</summary>
-    <p class="help">Copy a session from the list above, then paste it here in the other browser.</p>
-    <textarea id="sessbox" placeholder="Paste a copied session here" aria-label="Session text"></textarea>
-    <div class="addrow"><button id="importsess" class="sm">Import pasted session</button></div>
+  <details id="pz-paste-d" class="how"><summary>Import a filled grid</summary>
+    <p class="help" id="pz-paste-help">Paste a finished grid, one row per line: letters, with <b>#</b> or <b>.</b> for black squares (spaces between squares are optional; lines of text such as notes are skipped). It takes the place of the generator's fill in this section, so you can write clues, shade squares and download the puzzle. Clues and shading are saved with the session.</p>
+    <textarea id="pz-pastebox" spellcheck="false" aria-label="Filled grid" aria-describedby="pz-paste-help" placeholder="B A S E D # O W L # …"></textarea>
+    <div class="addrow"><button class="btn" id="pz-usepaste">Use this grid</button></div>
   </details>
-    </div></div>
-<div class="panel" data-key="log">
-    <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-log" data-panel="log" data-default="0"><span class="chev" aria-hidden="true"></span>Log</button></h2>
-    <div class="pbody" id="pb-log" hidden>
-    <div id="log" aria-live="off" tabindex="0" role="region" aria-label="Log"></div>
-    </div></div>
+  </section>
 </section>
 
+<section class="screen" id="screen-sessions" data-screen="sessions" aria-labelledby="h-sessions" hidden>
+  <div class="shead"><div><h1 id="h-sessions">Sessions</h1><p class="lead">Sessions are kept in this browser. The current one saves itself when a run starts, while it runs (when something changed) and when it ends.</p></div>
+    <div class="actions"><button id="newsess" type="button" class="btn primary">New session</button></div></div>
+  <div class="sessbar"><label for="sessname">Current session name</label><input type="text" id="sessname" placeholder="Session name"><button id="rename" class="btn">Rename</button><button id="saveas" class="btn">Save as copy</button></div>
+  <div class="scroll" tabindex="0" role="region" aria-label="Saved sessions table"><table class="stack"><thead><tr><th>Session</th><th>Saved</th><th>Grid</th><th>Best</th><th>Actions</th></tr></thead><tbody id="sessions"></tbody></table></div>
+  <details class="how"><summary>Move a session to another browser</summary>
+    <p class="help">Copy a session from the list above, then paste it here in the other browser.</p>
+    <textarea id="sessbox" placeholder="Paste a copied session here" aria-label="Session text"></textarea>
+    <div class="addrow"><button id="importsess" class="btn">Import pasted session</button></div>
+  </details>
+</section>
+
+</main>
+</div>
+<aside class="rail" aria-label="On this page"><p class="rail-h">On this page</p><ul id="railnav"></ul></aside>
+</div>
+
+<dialog class="drawer nav-drawer" id="navdlg" aria-label="Screens"><form method="dialog" class="dhead"><h2>Screens</h2><button class="btn quiet" value="close">Close</button></form><nav aria-label="Screens"><ul class="nav"><li><a href="#theme" data-screen="theme"><span class="nl">Theme</span><span class="nd">Which words the puzzle must contain</span></a></li><li><a href="#generate" data-screen="generate"><span class="nl">Generate</span><span class="nd">Run the search and watch it</span></a></li><li><a href="#results" data-screen="results"><span class="nl">Results</span><span class="nd">Pick a layout or fill</span></a></li><li><a href="#puzzle" data-screen="puzzle"><span class="nl">Puzzle</span><span class="nd">Clues, shading and downloads</span></a></li><li><a href="#sessions" data-screen="sessions"><span class="nl">Sessions</span><span class="nd">Saved work in this browser</span></a></li></ul></nav></dialog>
+<dialog class="drawer" id="activity" aria-labelledby="activity-h"><form method="dialog" class="dhead"><h2 id="activity-h">Activity</h2><button class="btn quiet" value="close">Close</button></form>
+  <div class="dbody"><p class="help">Everything the search did, newest first.</p><div id="log" aria-live="off" tabindex="0" role="region" aria-label="Activity log"></div></div></dialog>
+<dialog class="drawer" id="dlg-grid" aria-labelledby="dlg-grid-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-grid-h">Grid</h2><button class="btn quiet" value="cancel" aria-label="Close Grid">Close</button></form>
+  <div class="dbody"><div class="form"><label for="size">Grid size</label><select id="size"></select><label for="fill">Minimum white squares (%)</label><input type="number" id="fill" value="78" min="60" max="90" step="1"><label for="longmax">Longest fill word (letters)</label><input type="number" id="longmax" value="12" min="0" max="31" step="1" aria-describedby="longhelp"></div><p class="help" id="longhelp">Longest fill word: layouts whose theme words force a longer fill word anywhere are skipped (checked in a few milliseconds), and in black-square patterns a fill slot longer than this counts as failing. Theme words may be longer. In your runs, layouts forcing 13+ letter fill words almost never came close to filling. 0 turns this off.</p><p class="help">Rules always enforced: every letter crossed, no 2-letter words, all required families placed, theme words longer than 5 letters kept off the outer edge, longest words pulled toward the quarter lines.</p></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-words" aria-labelledby="dlg-words-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-words-h">Words</h2><button class="btn quiet" value="cancel" aria-label="Close Words">Close</button></form>
+  <div class="dbody"><div class="form"><label for="minscore">Fill-word quality (min score)</label><input type="number" id="minscore" value="50" min="30" max="80" step="5"><label for="weakmax">Weaker entries allowed</label><span class="pair"><input type="number" id="weakmax" value="3" min="0" max="20" step="1" aria-describedby="weakhelp"> scoring at least <input type="number" id="weakfloor" value="40" min="20" max="80" step="5" aria-label="Lowest score allowed for weaker entries"></span><label for="xwextra">Use extra word lists</label><span class="pair"><input type="checkbox" id="xwextra" checked aria-describedby="xwhelp"></span><label for="wlfile">Own word list (optional)</label><input type="file" id="wlfile" accept=".txt,.dict,.csv"></div><p class="help" id="weakhelp">Weaker entries: a fill may use up to this many words scoring below the quality score (but at least the second number). The search prefers strong words, so a fill with fewer weak entries comes first when one exists. 0 turns this off. Weak entries are allowed only in the last two stages (full fill attempt and black-square search): the layout stages judge layouts with strong words only, so a layout can't look closer than it is. Weak entries are underlined on the grid and listed in the log.</p><p class="help" id="xwhelp">Extra word lists: adds about 129,000 words the main list doesn't have (from Spread the Word(list), Will Nediger, John Kugelman and Peter Broda), rescored onto the same scale with Grawlix's standard rules. In tests it let a near-miss grid fill; some of the added short words are obscure (YPSI, TDOT). Takes effect at the next run.</p><p class="help" id="wlinfo">Word list: Crossword Nexus collaborative list (MIT licence), loading…</p></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-speed" aria-labelledby="dlg-speed-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-speed-h">Speed and alerts</h2><button class="btn quiet" value="cancel" aria-label="Close Speed and alerts">Close</button></form>
+  <div class="dbody"><div class="form"><label for="workers">Parallel workers</label><input type="number" id="workers" min="1" max="64"></div><div class="opts" style="margin-top:6px"><span>Tell me when a run ends or finds a filled grid:</span><label class="ck"><input type="checkbox" id="al-notify"> browser notification</label><label class="ck"><input type="checkbox" id="al-sound"> sound</label><button class="btn" id="al-test" type="button">Test</button></div></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-own" aria-labelledby="dlg-own-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-own-h">Start from your own grid</h2><button class="btn quiet" value="cancel" aria-label="Close Start from your own grid">Close</button></form>
+  <div class="dbody">
+    <p class="help">Paste a grid, one row per line (letters, <b>#</b> for black squares, <b>_</b> or <b>.</b> for empty squares; spaces between squares are optional). Letters that belong to a theme word are kept as the layout; black squares, if any, are tried as the starting pattern. Then run the refine, full fill and black-square stages: they start from this layout first. Layout search is turned off for you, and you can turn it back on.</p>
+  <textarea id="layoutin" spellcheck="false" aria-label="Pasted layout" placeholder="H E D G E # S T E A M # …"></textarea>
+  <div class="addrow"><button id="uselayout" class="btn">Use this layout</button><button id="clearfocus" class="btn">Clear</button><span id="layoutinfo" class="help" style="margin:0" aria-live="polite"></span></div></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-layout" aria-labelledby="dlg-layout-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-layout-h">Layout search</h2><button class="btn quiet" value="cancel" aria-label="Close Layout search">Close</button></form>
+  <div class="dbody"><p>Places the theme words from scratch, many restarts at once. Layouts are checked while each restart runs, and each good one gets a 10-second fill probe; a restart ends a few seconds after its first layout with a starting pattern.</p>
+        <div class="opts"><label>Minutes <input type="number" id="min-layout" value="5" min="0.5" step="0.5"></label><label>Seconds per restart <select id="layout-run"><option value="auto" selected>Auto (recommended)</option><option value="10">10 s: most restarts</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="40">40 s</option><option value="60">60 s: fewer, deeper restarts</option></select></label>
+          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-layout" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-elite" aria-labelledby="dlg-elite-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-elite-h">Refine best families</h2><button class="btn quiet" value="cancel" aria-label="Close Refine best families">Close</button></form>
+  <div class="dbody"><p>Restarts the generator from the best layouts so far, letting words shift, swap alternates and move. More time goes to the families whose variants keep getting starting patterns or new bests.</p>
+        <div class="opts"><label>Minutes <input type="number" id="min-elite" value="5" min="0.5" step="0.5"></label><label>Top families <input type="number" id="elite-k" value="2" min="1" max="8"></label>
+          <span class="stopat"><label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-elite" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-full" aria-labelledby="dlg-full-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-full-h">Full fill attempt</h2><button class="btn quiet" value="cancel" aria-label="Close Full fill attempt">Close</button></form>
+  <div class="dbody"><p>A longer start-pattern search (10 s) and black-square search (30 s) on the top layouts, one per parallel worker.</p></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
+<dialog class="drawer" id="dlg-fill" aria-labelledby="dlg-fill-h">
+  <form method="dialog" class="dhead"><h2 id="dlg-fill-h">Black-square search + fill</h2><button class="btn quiet" value="cancel" aria-label="Close Black-square search + fill">Close</button></form>
+  <div class="dbody"><p>Fresh starting patterns on the top layouts, short restarts from the best patterns, and repair of failing slots. Every pattern with 0 dead squares and 0 failing slots gets a real fill attempt; ones that can't be filled are marked and the search moves past them. Stops when a grid fills.</p>
+        <div class="opts"><label>Minutes <input type="number" id="min-fill" value="10" min="0.5" step="0.5"></label><label>Seconds per restart <select id="fill-run"><option value="auto" selected>Auto (recommended)</option><option value="30">30 s: many quick restarts</option><option value="60">60 s</option><option value="90">90 s</option><option value="120">120 s</option><option value="180">180 s</option><option value="300">300 s: few long restarts</option></select></label><label>Layouts <input type="number" id="fill-k" value="2" min="1" max="8"></label><label>Extra black squares allowed <input type="number" id="fill-xb" value="2" min="0" max="10" aria-describedby="xbhelp"></label><label>Theme alternates in the fill <select id="fill-ta" aria-describedby="tahelp abhelp"><option value="off" selected>Off</option><option value="on">On</option><option value="ab">A/B test</option></select></label></div>
+        <p class="help" id="xbhelp">This stage only: patterns may use up to this many black squares beyond the white-square minimum, so a fill that needs one or two more is not missed. Each extra black square counts against a pattern, so ones within the target are preferred, and a finished grid says how many it used. 0 keeps the hard limit.</p>
+        <p class="help" id="tahelp">Theme alternates in the fill: a theme entry that has a same-length word in its own family (WAFER and COOKY, SHELF and CUBBY, EXIT and GAME) may change to that word while the grid is filled, so every family is still covered. A finished grid lists any theme entries that changed. "A/B test" compares runs with and without it (see "How A/B tests run" below). Experimental: off by default.</p>
+        <p class="help" id="abhelp">How A/B tests run: every setting set to "A/B test" is tested at once, in all combinations. Each search becomes a small group of runs started together from the same starting grid with the same random seed, one run per combination, so the runs differ only in the settings being tested. The search keeps going after a fill to collect more results; every 10 minutes and at the end of the stage the log shows, for each setting, how often it did better than without it, the chance that it is better and a p-value that stays valid however often you look. The export records every run.</p>
+        <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label><label class="ck"><input type="checkbox" id="st-swap" checked> theme-word swaps</label><label class="ck"><input type="checkbox" id="st-relocate" checked> moving theme words into open slots</label></div>
+        <div class="opts"><label class="ck"><input type="checkbox" id="st-polish" checked> Improve each complete fill: keep its black squares and refill around its weakest words with better-scored ones (up to 2 minutes per fill; the run waits for it before it ends)</label></div></div>
+  <div class="dfoot"><button type="button" class="btn" data-cancel>Cancel</button><button type="button" class="btn primary" data-done>Done</button></div>
+</dialog>
 <script src="js/engine.js"></script>
 <script src="js/puzzle.js"></script>
 <script src="js/sanitize.js"></script>

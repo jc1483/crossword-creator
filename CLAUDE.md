@@ -19,9 +19,9 @@ the rest of the grid with good crossword words. The user iterates on rules; the 
 - **The longest theme words (10+) should act as dividers** between grid sections (pulled toward the 1/4, 1/2 and 3/4 lines).
 - The old "keep row 4 clear of across words" rule was **dropped**.
 
-## Theme groups (current: `groups.txt`, 22 families, updated 2026-12-22)
+## Theme groups (current: `archive/theme/groups.txt`, 22 families, updated 2026-12-22; moved to `archive/` on 2026-12-25)
 
-The user's current theme (also the web app's default families). Format in `groups.txt`: `must word alt1 alt2 ...`; the first word
+The user's current theme (also the web app's default families). Format in `archive/theme/groups.txt`: `must word alt1 alt2 ...`; the first word
 is the preferred one, the rest are user-approved alternates. In the app every family has **word forms on** (`+` prefix in the bulk
 text: plural/singular, past, -ing, +y, kept only if in ENABLE), so forms like HEDGEHOGS, STEAMY, COOKY, GAMY, CUBBY also count.
 
@@ -1177,6 +1177,67 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    to `moreSolutions` (listed in Best layouts, log line, `onMoreFill` alert in such runs); the run-end log/alert says how many new fills.
    Only the first fill of a session still ends its run. Test: `MORE=2 STAGE=2 node web/test/fillcheck.js` (#1434: first run fills and stops;
    the second run on the same engine found 10 more fills in 2 min); browser9 passes.
+
+96. **Release audit, fixes phase 1: safe sessions (2026-12-25, user request; audit C1, C2, M6).** Plan doc "Crossword generator: fixes and
+   UI redesign plan" (claude.ai artifact https://claude.ai/artifact/RS1bpT8CsWcDjcVLuykniQ) lists all 22 findings with tests and status.
+   - `web/js/sanitize.js` `cleanRecord`: a saved or pasted session keeps only well-formed shading (known textures, `#rrggbb`), letters
+     (A–Z), pasted grids (A–Z/#), clues, presets and summary numbers. `Engine.loadJSON` checks everything first and applies at the end
+     (a bad field throws and leaves the engine as it was): rows `[A-Za-z.]`, unique positive ids, patterns of the right shape,
+     null-prototype `famStats`/`kindStats`, only finite numbers into `stats`, `blockSeq` by reduce (no argument-spread limit).
+   - Output escaping: ids, cells, answers and style attributes in app.js; answer key letters/answers in puzzle.js.
+   - Import stores a session only after it loaded (on failure the previous session, settings and puzzle state are restored);
+     startup names a session that fails to load and starts a new one. `notify()` = message next to a control or a corner notice.
+   - C2: a run that resets the session (settings changed) first saves and forks it when it holds any work (`hasWork`: layouts, fill,
+     pasted grid, clues, shading, letters), not only layouts.
+   - Tests: `web/test/unit/` (node --test), `web/test/session_safety.py` (failed before the fix, pass after).
+
+97. **Fixes phase 2: search correctness (2026-12-25; M1–M5, M10).**
+   - lnsrepair: a black-budget failure now puts every level that set a black square into the conflict set (`cs_blacks`); before, the
+     search jumped back past choices that used fewer blacks and could print EXHAUSTED when a pattern existed (6×6 case 913). Test hooks
+     `LNS_ANYLEAF` (any connected pattern is a leaf) and `LNS_NOBJ` (backjumping off) for a differential test (400 windows agree).
+   - aclib: squares opened for theme alternates (`ta_opened`) never make a slot over-long (the TRAINPUZZLES/LONGMAX 11 case gave a
+     permanent failing slot in the alternates arm); THEMEALT lines bounds-checked; the word list grows by realloc (it stopped at
+     600,000 words and dropped the theme words, appended last, which read as "proven unfillable"); >262,144 words of one length,
+     grids over 25×25 or not square print `RESULT error …`; layout.c refuses >64 families, drops words longer than N, any dictionary size.
+   - Engine: a fill check with no RESULT line (stopped, cancelled, killed, crashed) is `aborted` and forgotten (was saved as
+     'unknown' forever); `RESULT error`/`ERROR` lines are logged once (`noteToolError`) and never read as unsat; fill checks use
+     tag 'fill-check' (stage cancels don't kill them); early stop at N≥1 counts only patterns of this run (`beginRun`, `runId`,
+     patterns carry `run`; loaded ones don't); `trackJob` catches per job (stats `jobErrors`), catch on fill-check/diagnose/polish chains.
+   - Tests: `tests/c/c_tests.py` (ASan/UBSan builds of web/src), `web/test/unit/engine_runs.test.js`; earlystop.js now asserts.
+
+98. **Fixes phase 3: tests, CI, notices, archive (2026-12-25; M11, M15, m5).**
+   - Native tests build `web/src/acsolve.c`; `src/ac/aclib.h` forwards to `web/src/aclib.h` (the old copy had the entry-80 restart bug);
+     dead `aclib_web.h`, `runsearch_nocbj.c` removed. Node integration tests assert (`web/test/check.js`); fixtures in `web/test/fixtures/`.
+   - `web/test/run_all.sh quick|full`; GitHub Actions `.github/workflows/tests.yml` runs the quick suite on every push (about 10 min).
+   - `build_data.py`: gzip mtime=0 (byte-identical rebuilds), `--test-wordlist` (wordlist30.txt from js/wordlist.js), `--fonts`.
+   - `THIRD_PARTY_NOTICES.md` (MIT texts, CC terms per file, fonts); `.gitignore` covers *.dict, wordlists/*/, bench/clues data.
+     No LICENSE for the project's own code yet (the user's decision).
+   - User decision: theme and exports stay public in `archive/` (`archive/theme/groups.txt`, `theme_words.txt`,
+     `archive/exports/user_run_*.json`); tests and scripts point there.
+
+99. **Fixes phase 4: UI side (2026-12-25; M7–M9, M12–M14, m1–m4).**
+   - `run()`: one run at a time (`isBusy`), number settings checked first (the field's drawer opens with the message), cleanup in
+     `finally`; sessions can't be switched while a run starts or runs.
+   - IndexedDB v2: `meta` store for the session list (no full reads); `onabort` + 20 s timeout reject; a failed save shows a notice;
+     saves skipped when nothing changed (`engine.rev` + puzzle state signature); run saves spaced by max(15 s, 40 × last save time).
+   - Focus stays on the same Results row across renders; the session list isn't rebuilt under focus; the ticking status isn't a live
+     region; one `#announce` live region for run/stage/fill events; log aria-live off; cell details live only for keyboard moves.
+   - Blocked clipboard and family edits show messages; one-step Undo for removing/replacing families; non-square pasted grids shade and
+     type correctly; `addPattern` stores a pattern once; acsolve fills normalised; Pool replaces a crashed worker (job code −1);
+     `missingFamilies()` (matching) in the UI; unused `exact_struct` removed. Test: `web/test/ui_fixes.py`, unit pool/families tests.
+
+100. **UI redesign: five screens, dark precision tool (2026-12-25, user choices).** Dark-first, Mintlify-like docs layout, Newsreader /
+   Public Sans / JetBrains Mono (self-hosted, `css/fonts.css` data URLs so file:// works), maroon accent #800000 (dark mode accent text
+   #e8a0a0), errors bright red (#d40000 light, #ff5c52 dark); tokens in `web/css/app.css`, contrast checked (plan doc table).
+   - Sidebar + screens Theme / Generate / Results / Puzzle / Sessions (hash routes; last screen remembered); header with session,
+     save state and run status in words; Activity drawer = log; "On this page" rail ≥ 1280 px; phones: menu drawer, sticky main action,
+     stacked tables with labels (`labelCells`), grids scroll sideways with ≥ 24 px squares.
+   - Generate: presets, settings rows (Grid, Words, Speed and alerts, Start from) and stage rows with on/off switch, summary and status
+     in words (`data-state` idle/running/done/skipped/off); "Change" opens a `<dialog>` drawer; Cancel/Escape restores the values
+     (`openDialog` snapshot). Results: table + grid side by side, "Open in Puzzle". Puzzle: Download menu, title, clues, shading, then
+     "Import a filled grid". All element ids kept, so engine/business logic is unchanged.
+   - Tests: `web/test/redesign.py` (5 screens × 390/1440 × light/dark: no sideways scroll, main action visible, axe clean; keyboard:
+     skip link, drawers, phone menu, Download menu, rows; reduced motion), `features.py` (replaces browser*.py), quick suite all green.
 
 ## Where to pick up (suggested next steps)
 

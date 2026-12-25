@@ -39,13 +39,14 @@ async def main():
     grid = (ROOT / 'examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt').read_text()
     async with browser() as ctx:
         errs = []; pg = await open_app(ctx, errs)
+        await pg.evaluate("location.hash = '#puzzle'"); await pg.wait_for_timeout(300); await pg.click('#pz-paste-d > summary')
         await pg.fill('#pz-pastebox', grid); await pg.click('#pz-usepaste'); await pg.wait_for_timeout(800)
         await pg.fill('#clues-a .clue input', 'My clue')
         await pg.locator('#shadegrid [data-k="0"]').click()
         await pg.wait_for_timeout(2500)
         await pg.evaluate("""() => { for (const s of ['st-elite','st-full','st-fill']) document.getElementById(s).checked = false;
             const f = document.getElementById('fill'); f.value = 76; f.dispatchEvent(new Event('change'));
-            document.getElementById('min-layout').value = 0.5; document.getElementById('workers').value = 1; document.getElementById('run').click(); }""")
+            document.getElementById('min-layout').value = 0.5; document.getElementById('workers').value = 1; location.hash = '#generate'; document.getElementById('run').click(); }""")
         await pg.wait_for_timeout(3000); await pg.click('#stop'); await pg.wait_for_timeout(4000)
         recs = await records(pg)
         keep = [r for r in recs if r['pasted'] and r['clues'] >= 1 and r['shading'] >= 1]
