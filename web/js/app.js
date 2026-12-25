@@ -448,6 +448,7 @@ function newEngine(c, id, name) {
   engine = new Engine({ pool: null, N: c.N, TB: c.TB, minWhite: c.minWhite, groups: c.groups, wordSet: W.set, layscore: W.layscore, log, onUpdate: scheduleRender,
     minScore: c.minScore, dictFor: s => wordsFor(s).bytes, wordScore: WORDS, fillCheckSecs: 60,
     onSolved: () => alertUser('Crossword filled!', 'A complete fill was found.'),
+    onMoreFill: () => { if (engine && engine.moreFills) alertUser('Another fill found', `${engine.fillCount()} complete fills so far.`); },
     onFallback: fb => alertUser('Fallback fill found', `A fill with words scored ${fb.score}+ (${fb.weak.length} weak entries).`) });
   clues = {}; pzMeta = { title: '', author: '' }; shading = {}; letters = {}; pasted = null; shadeSig = ''; resetUndo();
   sessKey = keyOf(c); selected = null; sessSettings = getSettings();
@@ -484,7 +485,11 @@ async function run() {
   // the "room for crossing words / avoid one-square gaps" generator setting did not raise fill chances (user A/B export), so it is off;
   // the 45+/40+ fallback fill is replaced by the weaker-entries budget
   engine.genWeights = { GPW: 0, RMW: 0 }; engine.ab = false; engine.fallbackScores = [];
-  engine.pool = pool; engine.stopFlag = !!engine.solution && !engine.abTesting(); running = true; ui(); renderSessions();
+  // a run started when the session already has a fill searches for more fills (it used to stop at once); only the first fill of a
+  // session ends a run by itself
+  engine.moreFills = !!engine.solution; engine.fillsAtStart = engine.fillCount();
+  if (engine.moreFills) log(`This session already has ${engine.fillsAtStart} complete fill${engine.fillsAtStart === 1 ? '' : 's'}; this run looks for more (new fills are added to Best layouts) until its time is up or you press Stop.`);
+  engine.pool = pool; engine.stopFlag = false; running = true; ui(); renderSessions();
   if (pendingImport) {
     if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');
     else { const L = await engine.importLayout(pendingImport.g, pendingImport.pattern, pendingImport.label || 'pasted', pendingImport.ents); selected = L.id; render(); }
@@ -514,8 +519,11 @@ async function run() {
     $('status').textContent = 'Improving the complete fills…'; try { await engine.polishPending(); } catch (e) { }
   }
   clearInterval(saver); clearInterval(ticker); if (pool) pool.stop(); pool = null; running = false; currentStage = null;
-  log(engine.solution ? 'Finished: the crossword is filled.' : `Run finished after ${fmt((Date.now() - t0) / 1000)}.`);
+  const newFills = engine.fillCount() - (engine.moreFills ? engine.fillsAtStart : 0);
+  log(engine.moreFills ? `Run finished after ${fmt((Date.now() - t0) / 1000)}: ${newFills} new complete fill${newFills === 1 ? '' : 's'} (${engine.fillCount()} in all).` : engine.solution ? 'Finished: the crossword is filled.' : `Run finished after ${fmt((Date.now() - t0) / 1000)}.`);
+  const wasMore = engine.moreFills; engine.moreFills = false;
   if (!engine.solution) alertUser('Crossword run finished', `Best: ${bestSummary(engine)}.`);
+  else if (wasMore) alertUser('Crossword run finished', `${newFills} new complete fill${newFills === 1 ? '' : 's'} (${engine.fillCount()} in all).`);
   await saveSession('run ended'); render();
 }
 function resultText(b) {
@@ -544,7 +552,8 @@ function stageSummary(s) {
 }
 function stageSummary0(s) {
   const st = engine.stats, best = engine.ranked()[0];
-  const clean = engine.solution ? ' Found a complete fill.' : '';
+  const filledNow = engine.moreFills ? engine.fillCount() > engine.fillsAtStart : !!engine.solution;
+  const clean = filledNow ? (engine.moreFills ? ' Found another complete fill.' : ' Found a complete fill.') : '';
   const extra = [st.freshRuns && `${st.freshRuns} fresh starts`, st.flipRuns && `${st.flipRuns} flipping repairs`, st.repairRuns && `${st.repairRuns} window repairs`, st.swapRuns && `${st.swapRuns} theme-word swaps`, st.relocRuns && `${st.relocRuns} theme-word moves (${st.relocKept || 0} kept)`, st.fillChecks && `${st.fillChecks} full fill checks`].filter(Boolean).join(', ');
   const skipped = [st.forcedLong && `${st.forcedLong} skipped for forcing a fill word over ${engine.longMax} letters`, st.forcedImpossible && `${st.forcedImpossible} with no valid black squares`, st.lineWords && `${st.lineWords} where no words fit the possible runs`].filter(Boolean).join(', ');
   if (s === 'layout' || s === 'elite') return `${st.layoutRuns} generator runs, ${st.passing} layouts kept, ${st.withStart} with a starting pattern${skipped ? ' (' + skipped + ')' : ''}.` + clean;

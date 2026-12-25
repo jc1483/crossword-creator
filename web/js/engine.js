@@ -366,10 +366,12 @@ class Engine {
   weakEntries(g) { return runsOf(g, this.N).filter(e => !this.themeSet.has(e.w) && !this.wordSet.has(e.w)).map(e => ({ w: e.w, r: e.r, c: e.c, d: e.d, score: this.wordScore ? this.wordScore.get(e.w) || 0 : 0 })); }
   halted() { return this.stopFlag || this.abort; }
   // early-stop test: a 0/0 target needs a real fill; other targets ignore clean patterns proven unfillable
+  // (in a run started when fills already exist, "a complete fill" means a new one found in this run)
   hasClean(maxDead = 0, maxWipe = 0) {
-    if (maxDead <= 0 && maxWipe <= 0) return !!this.solution;
+    if (maxDead <= 0 && maxWipe <= 0) return this.fillCount() > (this.moreFills ? this.fillsAtStart || 0 : 0);
     return this.layouts.some(L => L.patterns.some(p => p.fill !== 'unsat' && p.dead <= maxDead && p.wipe <= maxWipe));
   }
+  fillCount() { return (this.solution ? 1 : 0) + (this.moreSolutions || []).length; }
   update() { if (this.onUpdate) this.onUpdate(this); }
   stop() { this.stopFlag = true; }
 
@@ -609,7 +611,7 @@ class Engine {
       const cost = costOf(rec), prev = L.best ? costOf(L.best) : null;
       if (this.events.length < 20000) this.events.push({ t: Date.now() - this.t0, layout: L.id, source, dead: ev.dead, wipe: ev.wipe, white: ev.white, prev, improved: prev === null || cost < prev });
       if (!L.best || cost < costOf(L.best)) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white${this.extraBlacks(ev.white) ? `, ${this.extraBlacks(ev.white)} extra black square${this.extraBlacks(ev.white) === 1 ? '' : 's'}` : ''})`); this.noteBest(); this.update(); }
-      if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && (!this.solution || this.abTesting())) this.checkFill(L, rec);
+      if (ev.dead === 0 && ev.wipe === 0 && !rec.fill && (!this.solution || this.abTesting() || this.moreFills)) this.checkFill(L, rec);
     }
     return rec;
   }
@@ -704,7 +706,8 @@ class Engine {
       if (sol !== this.solution.grid && sol !== this.solution.orig && !this.moreSolutions.some(x => x.grid === sol || x.orig === sol) && this.moreSolutions.length < 200) {
         const g2 = sol.trim().split('\n').map(r => r.trim().split(/\s+/).map(ch => ch === '.' || ch === '#' ? null : ch.toLowerCase()));
         const f = { layout: L.id, grid: sol, t: Date.now() - this.t0, weak: this.weakEntries(g2), ws: this.entryScores(g2) }; this.moreSolutions.push(f); this.queuePolish(f);
-        this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; the first one stays in the Finished puzzle panel, the rest are in the export).`);
+        this.log(`Another complete fill, on layout #${L.id} (${this.moreSolutions.length + 1} found so far; each is listed in Best layouts).`);
+        if (this.onMoreFill) this.onMoreFill(f);
         this.update();
       }
       return;

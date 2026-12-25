@@ -21,6 +21,13 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   console.log('best', L.best && L.best.dead, L.best && L.best.wipe, 'fill', L.best && L.best.fill);
   if (process.env.TAMODE) eng.taMode = process.env.TAMODE;   // theme alternates in the fill: off | on | ab
   if (process.env.STAGE) await eng.fillStage({ minutes: +(process.env.STAGE), topK: 1, restartSecs: 60 });
+  // MORE=minutes: a second run on the same engine after a fill, as the app does (it used to stop at once): it should keep finding fills
+  if (process.env.MORE && eng.solution) {
+    eng.moreFills = true; eng.fillsAtStart = eng.fillCount(); eng.stopFlag = false;
+    console.log('second run: fills at start', eng.fillsAtStart, 'hasClean(0,0) at start', eng.hasClean(0, 0));
+    await eng.fillStage({ minutes: +process.env.MORE, topK: 1, restartSecs: 30 });
+    console.log('second run: fills now', eng.fillCount(), 'new', eng.fillCount() - eng.fillsAtStart, 'hasClean(0,0)', eng.hasClean(0, 0));
+  }
   // wait for pending fill checks / fallbacks
   for (let i = 0; i < 300 && [...eng.fillChecked.values()].includes('checking'); i++) await new Promise(r => setTimeout(r, 1000));
   for (let i = 0; i < 200 && !eng.fallbacks.length && !eng.solution && eng.layouts.some(x => x.fallbackTried) && pool.busy; i++) await new Promise(r => setTimeout(r, 1000));

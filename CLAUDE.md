@@ -1169,6 +1169,15 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    (`wn.tsv`); `js/clues_wn.js` rebuilt (228,527 answers). app.js `clueSuggestions`: every published clue first, then the open file's
    (was 2 published / 2 dictionary taking turns). Help text and README updated; browser14 passes, axe clean.
 
+95. **Runs keep looking for more fills once a session has one (2026-12-24, user report).** A run started when the session already had a
+   complete fill stopped at once (app run start set `stopFlag = !!engine.solution` unless an A/B test was on), and clean patterns were
+   not fill-checked after the first fill. Now the app sets `engine.moreFills` (session already filled) and `fillsAtStart`
+   (`engine.fillCount()` = first fill + later fills) and never pre-sets `stopFlag`; `registerPattern` fill-checks clean patterns when
+   `moreFills`; `hasClean(0,0)` (the "complete fill" early stop and the refine-stage skip) counts only fills found in this run; new fills go
+   to `moreSolutions` (listed in Best layouts, log line, `onMoreFill` alert in such runs); the run-end log/alert says how many new fills.
+   Only the first fill of a session still ends its run. Test: `MORE=2 STAGE=2 node web/test/fillcheck.js` (#1434: first run fills and stops;
+   the second run on the same engine found 10 more fills in 2 min); browser9 passes.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the
