@@ -39,7 +39,7 @@ Each stage has its own toggle and time budget. Sessions save in the browser (loc
   answer for about 229,000 answers, made automatically from Open English WordNet (https://github.com/globalwordnet/english-wordnet,
   CC BY 4.0; based on Princeton WordNet 3.0) and English Wiktionary (https://en.wiktionary.org via wiktextract / kaikki.org,
   CC BY-SA 4.0), so the file is CC BY-SA 4.0. Rebuild: `python3 ../bench/clues/load.py WORDNET_REPO`, `gen.py WORDS.tsv wn.tsv 0`,
-  `gen_kk.py kaikki.org-dictionary-English.jsonl WORDS.tsv kk.tsv`, `merge.py open.tsv wn.tsv kk.tsv` (WORDS.tsv = answer<TAB>score
+  `gen_kk.py kaikki.org-dictionary-English.jsonl WORDS.tsv kk.tsv`, `merge.py --priority open.tsv kk.tsv wn.tsv` (Wiktionary first) (WORDS.tsv = answer<TAB>score
   from the main + extra lists), then `python3 build_data.py --clues open.tsv`.
 - `js/clues_pub.js` (not in this repository) - clues from published crosswords (Berkeley CrosswordQA, ~6.4 million clue/answer pairs
   from the NYT and other papers, no stated licence; the clues are their constructors' writing). Only the private hosted copy has it; the

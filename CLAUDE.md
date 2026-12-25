@@ -1164,6 +1164,11 @@ A theme-entries file has lines `word row col dir` (0-based, dir 0=across, 1=down
    #5305 grid with published-clue suggestions: 125 mm grid at 8 pt; answer key 115 mm at 7.5 pt. Test `web/test/printpage.py` (Chrome PDF
    with CSS page size: short / ~75-character / answer key / empty clues → 1 page, 210 × 297 mm, no overflow); browser10/11/12/14/15 pass.
 
+94. **Clue suggestion order (2026-12-24, user request): published, then Wiktionary, then WordNet.** `bench/clues/merge.py --priority`
+   (all of the first source, then the next, duplicates dropped, 4 per answer) builds `open.tsv` = Wiktionary (`kk.tsv`) before WordNet
+   (`wn.tsv`); `js/clues_wn.js` rebuilt (228,527 answers). app.js `clueSuggestions`: every published clue first, then the open file's
+   (was 2 published / 2 dictionary taking turns). Help text and README updated; browser14 passes, axe clean.
+
 ## Where to pick up (suggested next steps)
 
 0. Latest priorities (2026-12-21): find word-feasible starts for more layouts (longer `exact_pat2` runs, restarts, or the

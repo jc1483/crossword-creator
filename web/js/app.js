@@ -956,11 +956,12 @@ function loadClueSuggestions() {
   });
 }
 let CLUE_OPEN = new Map(), CLUE_PUB = new Map();
-// up to 4: two published clues first (real crossword style), then dictionary ones, taking turns; duplicates dropped
+// up to 4, in order of preference (user request): published crossword clues (Berkeley CrosswordQA), then Wiktionary, then Open
+// English WordNet (clues_wn.js already lists Wiktionary's before WordNet's); duplicates dropped
 const clueSuggestions = w => {
   if (!CLUE_SUG) return [];
   const k = w.toLowerCase(), p = CLUE_PUB.get(k) || [], o = CLUE_OPEN.get(k) || [], out = [], seen = new Set();
-  for (const c of [...p.slice(0, 2), ...o.slice(0, 2), ...p.slice(2), ...o.slice(2)]) {
+  for (const c of [...p, ...o]) {
     const n = c.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
     if (!seen.has(n)) { seen.add(n); out.push(c); }
     if (out.length === 4) break;
