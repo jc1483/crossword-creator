@@ -3,6 +3,12 @@
 'use strict';
 
 // ---------------------------------------------------------------- worker pool
+// required families that cannot each get their own word from `words` (maximum bipartite matching: a word serves one family)
+function missingFamilies(groups, words) {
+  const req = groups.filter(g => g.required), match = new Map();
+  const aug = (gi, seen) => { for (let wi = 0; wi < words.length; wi++) if (req[gi].words.includes(words[wi]) && !seen.has(wi)) { seen.add(wi); if (!match.has(wi) || aug(match.get(wi), seen)) { match.set(wi, gi); return true; } } return false; };
+  return req.filter((_, gi) => !aug(gi, new Set()));
+}
 class Pool {
   constructor(n, makeWorker, modules, files) {
     this.n = n; this.makeWorker = makeWorker; this.modules = modules; this.files = files;
@@ -13,6 +19,7 @@ class Pool {
     const w = this.makeWorker();
     const slot = { w, i, job: null, ready: false };
     w.onmessage = (ev) => this._msg(slot, ev.data);
+    w.onerror = w.onmessageerror = (ev) => this._crash(slot, ev && ev.message || 'worker error');
     w.postMessage({ cmd: 'init', modules: this.modules, files: this.files });
     this.workers[i] = slot;
   }
@@ -21,6 +28,14 @@ class Pool {
     const job = this.jobs.get(m.id); if (!job) return;
     if (m.type === 'line') { job.lines.push(m.text); if (job.onLine) job.onLine(m.text); return; }
     if (m.type === 'done') this._finish(slot, job, { code: m.code, stdout: m.stdout, stderr: m.stderr, ms: m.ms, timedOut: false });
+  }
+  // a worker that fails outside a job's own error handling: end its job (code -1, like a crashed tool) and start a fresh worker
+  _crash(slot, why) {
+    if (this.stopped || this.workers[slot.i] !== slot) return;
+    try { slot.w.terminate(); } catch (e) {}
+    const job = slot.job; this._spawn(slot.i);
+    if (job) { if (job.timer) clearTimeout(job.timer); this.jobs.delete(job.id); this.busy--; job.resolve({ code: -1, stdout: job.lines.join('\n'), stderr: 'worker failed: ' + why, timedOut: false }); }
+    this._pump();
   }
   _finish(slot, job, res) {
     if (job.timer) clearTimeout(job.timer);
@@ -393,7 +408,7 @@ class Engine {
     return this.layouts.some(L => L.patterns.some(p => p.run === this.runId && p.fill !== 'unsat' && p.dead <= maxDead && p.wipe <= maxWipe));
   }
   fillCount() { return (this.solution ? 1 : 0) + (this.moreSolutions || []).length; }
-  update() { if (this.onUpdate) this.onUpdate(this); }
+  update() { this.rev = (this.rev || 0) + 1; if (this.onUpdate) this.onUpdate(this); }   // rev: the app saves a session only when it changed
   stop() { this.stopFlag = true; }
 
   // --- files for one layout
@@ -623,12 +638,18 @@ class Engine {
     return { struct: +m[1], conn: +m[2], dead: +m[3], wipe: +m[4], white: +m[5], wipes };
   }
 
+  // stores a pattern record on a layout once (the 12 lowest-cost ones are kept); false if that pattern is already there
+  addPattern(L, rec) {
+    if (L.patterns.some(q => q.pattern === rec.pattern)) return false;
+    L.patterns.push(rec); if (L.patterns.length > 12) { L.patterns.sort((a, b) => costOf(a) - costOf(b)); L.patterns.length = 12; }
+    return true;
+  }
   async registerPattern(L, pat, source = 'anneal') {
     const ev = await this.evalPattern(L, pat); if (!ev) return null;
     const rec = Object.assign({ pattern: pat, run: this.runId }, ev);
     if (ev.struct === 0 && ev.conn === 1 && ev.white >= this.mw) {
       const known = this.fillChecked.get(L.id + '|' + pat); if (known && known !== 'checking') rec.fill = known;
-      L.patterns.push(rec); if (L.patterns.length > 12) { L.patterns.sort((a, b) => costOf(a) - costOf(b)); L.patterns.length = 12; }
+      if (!this.addPattern(L, rec)) return L.patterns.find(q => q.pattern === pat) || rec;   // already stored: nothing new
       const cost = costOf(rec), prev = L.best ? costOf(L.best) : null;
       if (this.events.length < 20000) this.events.push({ t: Date.now() - this.t0, layout: L.id, source, dead: ev.dead, wipe: ev.wipe, white: ev.white, prev, improved: prev === null || cost < prev });
       if (!L.best || cost < costOf(L.best)) { L.best = rec; this.log(`Layout #${L.id}: ${ev.dead} dead, ${ev.wipe} failing slots (${ev.white} white${this.extraBlacks(ev.white) ? `, ${this.extraBlacks(ev.white)} extra black square${this.extraBlacks(ev.white) === 1 ? '' : 's'}` : ''})`); this.noteBest(); this.update(); }
@@ -653,7 +674,7 @@ class Engine {
     const lines = res.stdout.split('\n'), r = lines.find(l => l.startsWith('RESULT'));
     if (!r) return { status: 'aborted' };                   // stopped, cancelled, killed by its time limit or crashed: no verdict
     if (/^RESULT error/.test(r)) return { status: 'error', why: r.slice(13).trim() };
-    if (/solved/.test(r)) { const i = lines.indexOf(r); return { status: 'solved', grid: lines.slice(i + 1, i + 1 + this.N).join('\n') + '\n' }; }
+    if (/solved/.test(r)) { const i = lines.indexOf(r); return { status: 'solved', grid: lines.slice(i + 1, i + 1 + this.N).map(l => l.trim().split(/\s+/).join(' ')).join('\n') + '\n' }; }
     return { status: /timeout/.test(r) ? 'timeout' : 'unsat' };
   }
 
@@ -888,11 +909,8 @@ class Engine {
     out.sort((x, y) => x.rank[0] - y.rank[0] || x.rank[1] - y.rank[1]);
     const seen = {}; return out.filter(x => (seen[x.from + x.to] = (seen[x.from + x.to] || 0) + 1) <= 3);
   }
-  coverOk(words) {   // every required family gets its own word (bipartite matching; a word can serve one family)
-    const req = this.groups.filter(g => g.required), match = new Map();
-    const aug = (gi, seen) => { for (let wi = 0; wi < words.length; wi++) if (req[gi].words.includes(words[wi]) && !seen.has(wi)) { seen.add(wi); if (!match.has(wi) || aug(match.get(wi), seen)) { match.set(wi, gi); return true; } } return false; };
-    return req.every((_, gi) => aug(gi, new Set()));
-  }
+  coverOk(words) { return missingFamilies(this.groups, words).length === 0; }   // every required family gets its own word
+
   async swapRepair(L, radius = 3, secs = 20) {
     const cur = L.best; if (!cur || !cur.wipes || !cur.wipes.length) return null;
     const tried = this.swapTried.get(L.id) || new Set(); this.swapTried.set(L.id, tried);
@@ -1513,7 +1531,8 @@ class Engine {
     if (famStats) this.famStats = famStats;
     if (fillChecked) this.fillChecked = new Map(fillChecked);
     if (Number.isFinite(j.elapsedMs)) this.t0 = Date.now() - j.elapsedMs;    // timeline continues where the session left off
+    this.rev = (this.rev || 0) + 1;
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { lgam, logMix, probShareAbove, LAY_SCALE, hashStr, linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };
+if (typeof module !== 'undefined') module.exports = { missingFamilies, lgam, logMix, probShareAbove, LAY_SCALE, hashStr, linesFeasible, forcedLongest, costOf, quickV3, wordForms, simpleForms, Pool, Engine, LayScore, parseWordlist, parseGroups, groupsFileText, runsOf, gridText, themeText, parsePattern };

@@ -14,7 +14,7 @@ const groups = exp.familiesText.split('\n').filter(l => l.trim()).map(l => { con
   const ws = l.replace(/^\??\+?/, '').trim().split(/\s+/).map(w => w.toLowerCase()); const all = new Set(ws);
   if (forms) for (const w of ws) for (const x of E.wordForms(w, ENGLISH)) all.add(x);
   return { words: [...all], required: !opt }; });
-const mods = {}; for (const t of ['layout', 'exact4', 'exact_struct', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair', 'acsolve', 'jointrep']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
+const mods = {}; for (const t of ['layout', 'exact4', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair', 'acsolve', 'jointrep']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
 const makeWorker = () => { const w = new Worker(__dirname + '/nodeworker.js'); return { postMessage: m => w.postMessage(m), terminate: () => w.terminate(), set onmessage(f) { w.on('message', d => f({ data: d })); } }; };
 const pool = new E.Pool(2, makeWorker, mods, { 'xw.txt': enc.encode(words.join('\n') + '\n'), 'groups.txt': enc.encode(E.groupsFileText(groups)) });
 const t0 = Date.now();

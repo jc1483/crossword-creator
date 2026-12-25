@@ -113,10 +113,13 @@ onmessage = (ev) => {
     const t = performance.now();
     const files = Object.assign({}, STORE);
     for (const [k, v] of Object.entries(m.files || {})) files[k] = typeof v === 'string' ? enc.encode(v) : v;
-    if (m.dictExtra !== undefined) files['d.txt'] = concat(m.budget && STORE['xwb.txt'] ? concat(STORE['xw.txt'], STORE['xwb.txt']) : STORE['xw.txt'], enc.encode('\n' + m.dictExtra + '\n'));
     const stream = !!m.stream;
     let res;
     try {
+      if (m.dictExtra !== undefined) {
+        if (!STORE['xw.txt']) throw new Error('no word list loaded in this worker');
+        files['d.txt'] = concat(m.budget && STORE['xwb.txt'] ? concat(STORE['xw.txt'], STORE['xwb.txt']) : STORE['xw.txt'], enc.encode('\n' + m.dictExtra + '\n'));
+      }
       res = runWasi(MODULES[m.tool], [m.tool, ...m.args.map(String)], m.env || {}, files,
         stream ? (line) => postMessage({ type: 'line', id: m.id, text: line }) : null);
     } catch (e) { res = { code: -2, stdout: '', stderr: 'host error: ' + e }; }

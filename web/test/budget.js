@@ -12,7 +12,7 @@ for (const w of WEAK) wl.set(w, 45);
 const words = byScore(MIN).filter(w => !WEAK.has(w)), enc = new TextEncoder();
 const exp = JSON.parse(fs.readFileSync(__dirname + '/../../archive/exports/user_run_20261222-1506.json', 'utf8'));
 const groups = E.parseGroups(exp.familiesText.split('\n').map(l => l.replace(/^[+]/, '').replace(/^\?\+/, '?')).join('\n'));
-const mods = {}; for (const t of ['layout', 'exact4', 'exact_struct', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair', 'acsolve', 'jointrep']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
+const mods = {}; for (const t of ['layout', 'exact4', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair', 'acsolve', 'jointrep']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
 const makeWorker = () => { const w = new Worker(__dirname + '/nodeworker.js'); return { postMessage: m => w.postMessage(m), terminate: () => w.terminate(), set onmessage(f) { w.on('message', d => f({ data: d })); } }; };
 const pool = new E.Pool(2, makeWorker, mods, { 'xw.txt': enc.encode(words.join('\n') + '\n'), 'xwb.txt': enc.encode([...WEAK].map(w => w + '*').join('\n') + '\n'), 'groups.txt': enc.encode(E.groupsFileText(groups)) });
 const t0 = Date.now();

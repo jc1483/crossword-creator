@@ -96,7 +96,7 @@ $('formsall').addEventListener('click', () => {
 });
 $('fams').addEventListener('click', e => {
   const b = e.target.closest('.del'); if (!b) return;
-  const i = +b.closest('.fam').dataset.i; families.splice(i, 1); renderFams(); saveSettings();
+  const i = +b.closest('.fam').dataset.i; famSnapshot(`removing “${families[i].p || 'family ' + (i + 1)}”`); families.splice(i, 1); renderFams(); saveSettings();
   const btns = $('fams').querySelectorAll('.del'); (btns[Math.min(i, btns.length - 1)] || $('addfam')).focus();
 });
 $('addfam').addEventListener('click', () => { families.push({ p: '', alts: '', opt: false, forms: false }); renderFams(true); saveSettings(); });
@@ -109,9 +109,18 @@ $('pastefams').addEventListener('click', async () => {
   $('bulk').focus();
 });
 $('bulkload').addEventListener('click', () => {
-  const f = famFromText($('bulk').value); if (!f.length) { log('No families found in the pasted text.'); return; }
-  families = f; renderFams(); saveSettings(); log(`Loaded ${f.length} families from text.`);
+  const f = famFromText($('bulk').value); if (!f.length) { notify('No families found in that text.', 'error', 'bulk'); return; }
+  famSnapshot(`replacing ${families.length} families`); families = f; renderFams(); saveSettings(); notify(`Loaded ${f.length} families from the text. Use Undo to get the previous ${famUndo.fams.length} back.`, 'ok', 'bulk');
 });
+// one step of undo for removing or replacing families
+let famUndo = null;
+function famSnapshot(what) { famUndo = { fams: families.map(f => Object.assign({}, f)), what }; showFamUndo(); }
+function showFamUndo() {
+  let b = $('fam-undo');
+  if (!b) { b = document.createElement('button'); b.id = 'fam-undo'; b.type = 'button'; b.className = 'sm'; $('addfam').parentElement.appendChild(b);
+    b.addEventListener('click', () => { if (!famUndo) return; const n = famUndo.fams.length; families = famUndo.fams; famUndo = null; renderFams(); saveSettings(); showFamUndo(); notify(`Restored ${n} families.`, 'ok', 'addfam'); $('addfam').focus(); }); }
+  b.hidden = !famUndo; if (famUndo) b.textContent = `Undo ${famUndo.what}`;
+}
 function groupInfo() {
   const gs = famGroups(), req = gs.filter(g => g.required).length, N = +val('size');
   const tooLong = gs.filter(g => Math.min(...g.words.map(w => w.length)) > N);
@@ -162,6 +171,9 @@ new ResizeObserver(drawTrack).observe($('metro'));
 const logLines = [];
 // Messages people need to see go on screen, not only in the Log: next to the control that caused them when there
 // is one (an element with id `${near}-msg`, made on demand after it), else in the notice area. Errors use role=alert.
+function announce(msg) { const a = $('announce'); if (!a) return; a.textContent = ''; setTimeout(() => { a.textContent = msg; }, 50); }
+// save state in words (shown in the header)
+function setSaveState(st) { const e = $('savestate'); if (!e) return; e.dataset.state = st; e.textContent = st === 'saved' ? `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : st === 'error' ? "Couldn't save" : st === 'saving' ? 'Saving…' : ''; }
 function notify(msg, kind = 'info', near) {
   log(msg);
   let box = near && document.getElementById(near) ? document.getElementById(near + '-msg') : null;
@@ -189,25 +201,36 @@ const DB = (() => {
   let dbp = null; const mem = new Map();
   const open = () => dbp || (dbp = new Promise((res) => {
     try {
-      const r = indexedDB.open('xwgen', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('sessions', { keyPath: 'id' });
+      const r = indexedDB.open('xwgen', 2);
+      // v2: 'meta' holds {id, name, savedAt, summary} per session, so the session list never reads whole sessions
+      r.onupgradeneeded = ev => { const db = r.result, tx = r.transaction;
+        if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('meta')) { const m = db.createObjectStore('meta', { keyPath: 'id' });
+          if (ev.oldVersion >= 1) tx.objectStore('sessions').openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; m.put(metaOf(c.value)); c.continue(); }; } };
       r.onsuccess = () => res(r.result); r.onerror = () => res(null);
     } catch (e) { res(null); }
   }));
-  const tx = async (mode, fn) => {
+  const metaOf = r => ({ id: r.id, name: r.name, savedAt: r.savedAt, summary: r.summary });
+  const memMeta = new Map();
+  const tx = async (mode, fn, stores = ['sessions']) => {
     const db = await open(); if (!db) return fn(null);
-    return new Promise((res, rej) => { const t = db.transaction('sessions', mode); const s = t.objectStore('sessions'); const out = fn(s); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); });
+    return new Promise((res, rej) => { const t = db.transaction(stores, mode); const s = stores.length > 1 ? stores.map(n => t.objectStore(n)) : t.objectStore(stores[0]); const out = fn(s); const timer = setTimeout(() => { try { t.abort(); } catch (e) {} rej(new Error('the browser did not finish saving within 20 s')); }, 20000);
+      t.oncomplete = () => { clearTimeout(timer); res(out && out.result !== undefined ? out.result : out); };
+      t.onerror = () => { clearTimeout(timer); rej(t.error || new Error('the save failed')); };
+      t.onabort = () => { clearTimeout(timer); rej(t.error || new Error('the browser stopped the save (storage may be full)')); }; });
   };
   return {
-    put: rec => tx('readwrite', s => s ? s.put(rec) : mem.set(rec.id, rec)),
-    del: id => tx('readwrite', s => s ? s.delete(id) : mem.delete(id)),
+    put: rec => tx('readwrite', s => { if (!s) { memMeta.set(rec.id, metaOf(rec)); return mem.set(rec.id, rec); } s[1].put(metaOf(rec)); return s[0].put(rec); }, ['sessions', 'meta']),
+    del: id => tx('readwrite', s => { if (!s) { memMeta.delete(id); return mem.delete(id); } s[1].delete(id); return s[0].delete(id); }, ['sessions', 'meta']),
     all: () => tx('readonly', s => s ? s.getAll() : [...mem.values()]),
+    meta: () => tx('readonly', s => s ? s.getAll() : [...memMeta.values()], ['meta']),
     get: id => tx('readonly', s => s ? s.get(id) : mem.get(id)),
     persistent: async () => !!(await open()),
   };
 })();
 
-let engine = null, pool = null, running = false, selected = null, sessKey = null, userStopped = false;
+let engine = null, pool = null, running = false, starting = false, selected = null, sessKey = null, userStopped = false;
+const isBusy = () => running || starting;   // a run is starting or running: sessions can't be switched
 let selFill = null;   // {id, k}: fill k of layout id, picked in the Best layouts table
 let session = { id: null, name: '' };            // the current session's id and name
 let sessSettings = null;                          // the settings the current session's engine was made with (saved with it)
@@ -220,18 +243,23 @@ function bestSummary(e) {
   const fb = e.fallbacks && e.fallbacks.length ? ` (fallback fill at ${e.fallbacks[0].score}+)` : '';
   return L && L.best ? resultText(L.best) + fb : (L ? 'layouts only' : '–');
 }
+let lastSaveSig = null, lastSaveMs = 0;
 async function saveSession(reason) {
   if (!engine || !session.id) return;
+  const sig = [session.id, session.name, sessKey, engine.rev, engine.layouts.length, engine.events.length, engine.fillCount(), JSON.stringify({ clues, pzMeta, shading, pasted, letters }), presetsAt].join('|');
+  if (sig === lastSaveSig) return;                       // nothing changed since the last save (M9)
+  const t0 = performance.now();
   // if the form now shows another grid size, fill or word score, keep the settings this session was actually run with
   const settings = keyOf(config()) === sessKey ? getSettings() : Object.assign(getSettings(), sessSettings ? { size: sessSettings.size, fill: sessSettings.fill, minscore: sessSettings.minscore, families: sessSettings.families } : {});
   const rec = { id: session.id, name: session.name, savedAt: Date.now(), key: sessKey, settings, engine: engine.toJSON(), clues, pzMeta, shading, pasted, letters, presets: { bg: shadePresets, tx: texPresets, at: presetsAt },
     summary: { N: engine.N, layouts: engine.layouts.length, best: bestSummary(engine) } };
-  try { await DB.put(rec); if (reason) log(`Session saved (${reason}).`); }
-  catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
+  try { await DB.put(rec); lastSaveSig = sig; if (reason) log(`Session saved (${reason}).`); setSaveState('saved'); }
+  catch (e) { setSaveState('error'); notify('Could not save the session in this browser: ' + e.message + '. Use Copy in Sessions to keep a copy.', 'error'); }
+  lastSaveMs = performance.now() - t0;
   renderSessions();
 }
 async function loadSession(rec, opts = {}) {
-  if (running) { log('Stop the run before loading another session.'); return false; }
+  if (isBusy()) { notify('Stop the run before loading another session.', 'error'); return false; }
   rec = cleanRecord(rec, shadeNorm);                     // a session can come from someone else: keep only well-formed parts
   if (engine && session.id && session.id !== rec.id && !opts.noSave) await saveSession('before switching');
   // everything the load changes, so a session that fails to load leaves the current one as it was
@@ -265,11 +293,14 @@ async function loadSession(rec, opts = {}) {
   return true;
 }
 async function renderSessions() {
-  const all = (await DB.all()).sort((a, b) => b.savedAt - a.savedAt);
+  const box = $('sessions');
+  if (box.contains(document.activeElement)) { box.dataset.stale = '1'; return; }   // never rebuild the list under keyboard focus (M12)
+  box.dataset.stale = '';
+  const all = (await DB.meta()).sort((a, b) => b.savedAt - a.savedAt);
   $('sessions').innerHTML = all.length ? all.map(r => `<tr data-id="${esc(r.id)}"${r.id === session.id ? ' class="cur"' : ''}>
     <td>${esc(r.name)}${r.id === session.id ? ' (current)' : ''}</td><td>${esc(new Date(r.savedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
     <td>${r.summary ? esc(`${r.summary.N} × ${r.summary.N}, ${r.summary.layouts} layouts`) : ''}</td><td>${esc(r.summary ? r.summary.best : '')}</td>
-    <td><div class="acts"><button class="sm" data-act="load"${r.id === session.id || running ? ' disabled' : ''}>Load</button><button class="sm" data-act="copy">Copy</button><button class="sm" data-act="del"${r.id === session.id && running ? ' disabled' : ''}>Delete</button></div></td></tr>`).join('')
+    <td><div class="acts"><button class="sm" data-act="load"${r.id === session.id || isBusy() ? ' disabled' : ''}>Load</button><button class="sm" data-act="copy">Copy</button><button class="sm" data-act="del"${r.id === session.id && isBusy() ? ' disabled' : ''}>Delete</button></div></td></tr>`).join('')
     : '<tr><td colspan="5">No saved sessions yet. One is saved automatically when you start a run.</td></tr>';
 }
 $('sessions').addEventListener('click', async e => {
@@ -294,11 +325,12 @@ $('saveas').addEventListener('click', async () => {
   session = { id: newId(), name: n }; $('sessname').value = n; await saveSession('saved as a copy');
 });
 $('newsess').addEventListener('click', async () => {
-  if (running) return;
+  if (isBusy()) return;
   if (engine) await saveSession('before starting a new one');
   engine = null; sessKey = null; startNewSession(); resetView(); renderSessions(); log('New session.');
 });
 $('importsess').addEventListener('click', async () => {
+  if (isBusy()) { notify('Stop the run before importing a session.', 'error', 'sessbox'); return; }
   let rec;
   try { rec = JSON.parse($('sessbox').value); } catch (e) { notify('That is not a session: the text is not valid JSON.', 'error', 'sessbox'); return; }
   try {
@@ -344,8 +376,7 @@ function parseLayoutText(text) {
   const blacks = all.filter(isBlack).length;
   const pattern = blacks ? rows.map((r, i) => r.map((t, j) => isBlack(t) ? '.' : (g[i][j] ? g[i][j].toUpperCase() : '_')).join(' ')).join('\n') + '\n' : null;
   // which required families are not covered (each family needs its own word)
-  const fams = famGroups(), used = new Set(), missing = [];
-  fams.forEach(f => { const w = found.find(x => f.words.includes(x) && !used.has(x)); if (w) used.add(w); else if (f.required) missing.push(f.words[0]); });
+  const missing = missingFamilies(famGroups(), [...new Set(found)]).map(f => f.words[0]);
   return { N, g, pattern, found: [...new Set(found)], other: [...new Set(other)], dropped, blacks, missing };
 }
 $('uselayout').addEventListener('click', () => {
@@ -496,11 +527,38 @@ function newEngine(c, id, name) {
   return engine;
 }
 const STAGES = ['layout', 'elite', 'full', 'fill'];
+const STAGE_NAMES = { layout: 'Layout search', elite: 'Refine best families', full: 'Full fill attempt', fill: 'Black-square search' };
 function stationState(name, text, active) { $('s-' + name).textContent = text || ''; $('stn-' + name).classList.toggle('run', !!active); }
 let currentStage = null, stageEnd = 0;
+// m3: number settings are checked before a run; a bad one is named next to its field
+function checkSettings() {
+  document.querySelectorAll('p.msg[data-kind=error]').forEach(m => { if (m.id.endsWith('-msg') && $(m.id.slice(0, -4)) && $(m.id.slice(0, -4)).type === 'number') m.remove(); });
+  for (const el of document.querySelectorAll('input[type=number]')) {
+    if (el.disabled || el.closest('[hidden]') && !el.closest('details')) continue;
+    const name = (el.labels && el.labels[0] ? el.labels[0].textContent : el.id).replace(/\s+/g, ' ').trim().replace(/:$/, '');
+    if (el.value === '' || !el.checkValidity()) {
+      notify(`${name}: ${el.value === '' ? 'enter a number' : el.validationMessage}`, 'error', el.id);
+      el.setAttribute('aria-invalid', 'true'); el.focus(); return false;
+    }
+    el.removeAttribute('aria-invalid');
+  }
+  return true;
+}
+let saverTimer = null, tickerTimer = null;
 async function run() {
+  if (isBusy()) return;                                   // M7: a second click while a run starts or runs does nothing
+  if (!checkSettings()) return;
+  starting = true; ui();
+  try { await run0(); }
+  catch (e) { notify('The run stopped with an error: ' + e.message, 'error'); console.error(e); }
+  finally {                                               // whatever happened, the run's timers and workers end with it
+    clearTimeout(saverTimer); clearInterval(tickerTimer); if (pool) pool.stop(); pool = null;
+    running = false; starting = false; currentStage = null; ui();
+  }
+}
+async function run0() {
   const c = config();
-  if (!c.groups.length) { log('Add at least one theme family first.'); return; }
+  if (!c.groups.length) { notify('Add at least one theme family first.', 'error', 'run'); return; }
   if (!engine || keyOf(c) !== sessKey) {
     if (engine && hasWork()) { const old = session.name; await saveSession('settings changed'); startNewSession(); notify(`Settings changed, so this run starts a new session. “${old}” is saved with its grid, clues and shading.`, 'info'); log(`Grid, fill, word-quality or theme settings changed: “${old}” is saved and the run starts a new session.`); }
     if (!session.id) startNewSession();
@@ -529,15 +587,17 @@ async function run() {
   // session ends a run by itself
   engine.beginRun(); engine.moreFills = !!engine.solution; engine.fillsAtStart = engine.fillCount();
   if (engine.moreFills) log(`This session already has ${engine.fillsAtStart} complete fill${engine.fillsAtStart === 1 ? '' : 's'}; this run looks for more (new fills are added to Best layouts) until its time is up or you press Stop.`);
-  engine.pool = pool; engine.stopFlag = false; running = true; ui(); renderSessions();
+  engine.pool = pool; engine.stopFlag = false; running = true; starting = false; ui(); renderSessions(); announce('Run started.');
   if (pendingImport) {
     if (pendingImport.N !== c.N) log('The pasted layout does not match the grid size; it was skipped.');
     else { const L = await engine.importLayout(pendingImport.g, pendingImport.pattern, pendingImport.label || 'pasted', pendingImport.ents); selected = L.id; render(); }
     pendingImport = null;
   }
   log(`Run started: ${c.N}×${c.N}, at most ${c.TB} black squares (${c.minWhite}+ white), fill words scored ${c.minScore}+ (${W.words.length.toLocaleString()} words${WORDS !== WORDS_BASE ? ', extra word lists on' : ''}), ${c.workers} workers.`);
-  const t0 = Date.now(); const saver = setInterval(() => saveSession(), 15000);
-  const ticker = setInterval(() => { $('status').innerHTML = statusText(); }, 1000);
+  const t0 = Date.now();
+  // periodic saves, spaced out for big sessions: the next one waits at least 40× as long as the last save took (M9)
+  const saveLoop = async () => { await saveSession(); saverTimer = setTimeout(saveLoop, Math.max(15000, 40 * lastSaveMs)); }; saverTimer = setTimeout(saveLoop, 15000);
+  tickerTimer = setInterval(() => { $('status').innerHTML = statusText(); }, 1000);
   try {
     for (const s of STAGES) {
       if (engine.stopFlag) break;
@@ -545,7 +605,7 @@ async function run() {
       const start = Date.now(); currentStage = s; stageT0[s] = Date.now() - engine.t0; delete stageT1[s];
       const mins = s === 'full' ? 0 : +val('min-' + s);
       stageEnd = mins ? start + mins * 60000 : 0;
-      stationState(s, 'Running…', true);
+      stationState(s, 'Running…', true); announce(`${STAGE_NAMES[s]} started.`);
       let r = null;
       if (s === 'layout') r = await engine.layoutStage({ minutes: mins, runSecs: layoutSecs(), stopAt: stopAt('layout') });
       if (s === 'elite') r = await engine.eliteStage({ minutes: mins, topK: +val('elite-k'), runSecs: layoutSecs(), stopAt: stopAt('elite') });
@@ -558,7 +618,7 @@ async function run() {
   if (!userStopped && engine.polishOn && engine.solution) {   // let the last fills finish improving (at most a couple of minutes each)
     $('status').textContent = 'Improving the complete fills…'; try { await engine.polishPending(); } catch (e) { }
   }
-  clearInterval(saver); clearInterval(ticker); if (pool) pool.stop(); pool = null; running = false; currentStage = null;
+  clearTimeout(saverTimer); clearInterval(tickerTimer); if (pool) pool.stop(); pool = null; running = false; currentStage = null; announce('Run finished.');
   const newFills = engine.fillCount() - (engine.moreFills ? engine.fillsAtStart : 0);
   log(engine.moreFills ? `Run finished after ${fmt((Date.now() - t0) / 1000)}: ${newFills} new complete fill${newFills === 1 ? '' : 's'} (${engine.fillCount()} in all).` : engine.solution ? 'Finished: the crossword is filled.' : `Run finished after ${fmt((Date.now() - t0) / 1000)}.`);
   const wasMore = engine.moreFills; engine.moreFills = false;
@@ -608,7 +668,7 @@ function statusText() {
   return `${running ? `Running <b>${currentStage || ''}</b> · ${busy}/${n} workers busy${left} · ` : ''}${engine.layouts.length} layouts · ${b}`;
 }
 function ui() {
-  $('run').disabled = running || !MODULES; $('stop').disabled = !running; $('xwextra').disabled = running; $('wlfile').disabled = running; $('newsess').disabled = running;
+  $('run').disabled = isBusy() || !MODULES; $('stop').disabled = !running; $('xwextra').disabled = isBusy(); $('wlfile').disabled = isBusy(); $('newsess').disabled = isBusy();
   $('copysol').disabled = !(engine && engine.solution);
 }
 
@@ -628,11 +688,13 @@ function render() {
     const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average of the 10 weakest fill words ${q.worst10.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}${x.fill.polished ? ' (weakest words improved)' : ''}`;
     return `<tr data-id="${esc(x.L.id)}" data-fill="${esc(x.k)}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${esc(x.L.id)}</td><td>${esc(x.L.family)}</td><td>${best}</td>` + tail(x.L);
   }).join('');
+  const focusRow = (() => { const a = document.activeElement; return a && a.closest && $('rows').contains(a) && a.closest('tr[data-id]') ? [a.closest('tr').dataset.id, a.closest('tr').dataset.fill] : null; })();
   $('rows').innerHTML = fillRows + ranked.filter(L => !engine.fillsOf(L.id).length).slice(0, 20).map(L => {
     const best = L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–', on = selected === L.id && !selFill;
     const sol = (engine.focus === L.id ? ' (your layout, run first)' : '');
     return `<tr data-id="${esc(L.id)}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${esc(L.id)}</td><td>${esc(L.family)}</td><td>${best}${sol}</td>` + tail(L);
   }).join('');
+  if (focusRow) { const t = [...$('rows').querySelectorAll('tr[data-id]')].find(tr => tr.dataset.id === focusRow[0] && (tr.dataset.fill || '') === (focusRow[1] || '')); if (t) t.focus({ preventScroll: true }); }
   drawGrid(currentLayout()); renderFallback(); renderPuzzle(); drawChart();
 }
 const currentLayout = () => { if (!engine) return null; const top = engine.rankedFills()[0];
@@ -770,6 +832,7 @@ function beep() {
     setTimeout(() => A.close(), 800); } catch (e) {}
 }
 function alertUser(title, body) {
+  announce(`${title}: ${body}`);
   document.title = (title.startsWith('Crossword filled') ? '✓ ' : '• ') + 'Crossword generator';
   if (val('al-sound')) beep();
   if (val('al-notify') && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(title, { body }); } catch (e) {} }
@@ -914,8 +977,7 @@ $('editrun').addEventListener('click', () => {
   const themeOnly = g.map(r => r.slice());
   for (const [k, ch] of E.locked) g[Math.floor(k / N)][k % N] = ch;
   const words = new Set(E.ents.map(e => e.w)), bad = runsOf(themeOnly, N).filter(x => !words.has(x.w) && !engine.wordSet.has(x.w)).map(x => x.w.toUpperCase());
-  const fams = engine.groups.filter(f => f.required), used = new Set(), missing = [];
-  fams.forEach(f => { const w = [...words].find(x => f.words.includes(x) && !used.has(x)); if (w) used.add(w); else missing.push(f.words[0].toUpperCase()); });
+  const missing = missingFamilies(engine.groups, [...words]).map(f => f.words[0].toUpperCase());
   const pattern = Array.from({ length: N }, (_, r) => Array.from({ length: N }, (_, c) => { const k = r * N + c; return E.black.has(k) ? '.' : (g[r][c] ? g[r][c].toUpperCase() : '_'); }).join(' ')).join('\n') + '\n';
   pendingImport = { N, g, pattern: E.black.size ? pattern : null, ents: E.ents.map(e => ({ ...e })), label: 'edited' };
   setVal('st-layout', false); drawTrack(); saveSettings();
@@ -1278,23 +1340,23 @@ function cellWords(F, r, c) {
 }
 function renderShade(F, force) {
   const el = $('shadegrid'); shadeF = F;
-  const sh = curShade(F), N = F.g.length, lm = letters[shadeKey(F)] || {};
+  const sh = curShade(F), R = F.g.length, W = F.g[0].length, lm = letters[shadeKey(F)] || {};
   const sig = clickMode + '|' + shadeKey(F) + '|' + F.g.map(r => r.map(x => x || '#').join('')).join('') + '|' + JSON.stringify(sh) + '|' + shadeCur + '|' + (document.activeElement === el);
   if (!force && sig === shadeSig) return; shadeSig = sig;
-  const { nums } = numberGrid(F.g); el.style.gridTemplateColumns = `repeat(${N},minmax(0,1fr))`;
+  const { nums } = numberGrid(F.g); el.style.gridTemplateColumns = `repeat(${W},minmax(0,1fr))`;
   let h = '';
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+  for (let r = 0; r < R; r++) for (let c = 0; c < W; c++) {
     const cur = document.activeElement === el && shadeCur[0] === r && shadeCur[1] === c ? ' cur' : '';
-    if (!F.g[r][c]) { h += `<div class="b${cur}" data-k="${r * N + c}"></div>`; continue; }
+    if (!F.g[r][c]) { h += `<div class="b${cur}" data-k="${r * W + c}"></div>`; continue; }
     const s = sh[r + ',' + c], nv = shadeNorm(s), cls = [cur ? 'cur' : '', nv && nv.t ? 'tx' : '', lm[r + ',' + c] ? 'ed' : ''].filter(Boolean).join(' ');
-    h += `<div data-k="${r * N + c}"${cls ? ` class="${cls}"` : ''}${s ? ` style="${esc(shadeCSS(s))}"` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${esc(F.g[r][c] || '')}</div>`;
+    h += `<div data-k="${r * W + c}"${cls ? ` class="${cls}"` : ''}${s ? ` style="${esc(shadeCSS(s))}"` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${esc(F.g[r][c] || '')}</div>`;
   }
   el.innerHTML = h;
   const n = Object.keys(sh).length;
-  el.setAttribute('aria-label', `Shading grid, ${N} by ${N}, ${n} square${n === 1 ? '' : 's'} shaded`);
+  el.setAttribute('aria-label', `Shading grid, ${R} rows by ${W} columns, ${n} square${n === 1 ? '' : 's'} shaded`);
 }
 function paintCell(k, erase) {
-  const F = shadeF; if (!F) return false; const N = F.g.length, r = Math.floor(k / N), c = k % N;
+  const F = shadeF; if (!F) return false; const W = F.g[0].length, r = Math.floor(k / W), c = k % W;
   if (!F.g[r] || !F.g[r][c]) return false;
   const key = shadeKey(F), t = erase ? 'clear' : shadeTex(), m = shading[key] || (shading[key] = {}), id = r + ',' + c;
   if (t === 'clear') { if (!m[id]) return false; delete m[id]; }
@@ -1315,33 +1377,33 @@ $('shadegrid').addEventListener('pointerdown', e => {
   const hit = e.target.closest && e.target.closest('#shadegrid [data-k]'), k0 = hit ? +hit.dataset.k : -1;   // read before focus redraws the grid
   $('shadegrid').focus({ preventScroll: true });
   $('shadegrid').setPointerCapture(e.pointerId); painting = true; paintLast = -1; strokeBefore = shadeSnap();
-  const k = k0 >= 0 ? k0 : cellUnder(e); if (k < 0) return; const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; paintLast = k;
+  const k = k0 >= 0 ? k0 : cellUnder(e); if (k < 0) return; const W = shadeF.g[0].length; shadeCur = [Math.floor(k / W), k % W]; paintLast = k;
   if (clickMode === 'type') { painting = false; strokeBefore = null; renderShade(shadeF, true); $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur); return; }
   if (paintCell(k)) shadeChanged(); else renderShade(shadeF, true);
   $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
 });
 $('shadegrid').addEventListener('pointermove', e => {
   if (!painting) return; const k = cellUnder(e); if (k < 0 || k === paintLast) return; paintLast = k;
-  const N = shadeF.g.length; shadeCur = [Math.floor(k / N), k % N]; if (paintCell(k)) shadeChanged();
+  const W = shadeF.g[0].length; shadeCur = [Math.floor(k / W), k % W]; if (paintCell(k)) shadeChanged();
 });
 let strokeBefore = null;
 const endPaint = () => { if (painting) { painting = false; if (strokeBefore) endAction(strokeBefore, shadeTex() === 'clear' ? 'erasing' : 'painting'); strokeBefore = null; if (shadeF) $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur); } };
 $('shadegrid').addEventListener('pointerup', endPaint); $('shadegrid').addEventListener('pointercancel', endPaint);
 $('shadegrid').addEventListener('keydown', e => {
-  if (!shadeF) return; const N = shadeF.g.length, mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
-  if (mv) { e.preventDefault(); typeDir = mv[0] ? [1, 0] : [0, 1]; shadeCur = [Math.max(0, Math.min(N - 1, shadeCur[0] + mv[0])), Math.max(0, Math.min(N - 1, shadeCur[1] + mv[1]))]; renderShade(shadeF); }
+  if (!shadeF) return; const R = shadeF.g.length, W = shadeF.g[0].length, mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+  if (mv) { e.preventDefault(); typeDir = mv[0] ? [1, 0] : [0, 1]; shadeCur = [Math.max(0, Math.min(R - 1, shadeCur[0] + mv[0])), Math.max(0, Math.min(W - 1, shadeCur[1] + mv[1]))]; renderShade(shadeF); }
   else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); typeLetter(e.key.toUpperCase()); return; }
-  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); const b = shadeSnap(); if (paintCell(shadeCur[0] * N + shadeCur[1])) { shadeChanged(); endAction(b, shadeTex() === 'clear' ? 'erasing' : 'painting'); } }
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); const b = shadeSnap(); if (paintCell(shadeCur[0] * W + shadeCur[1])) { shadeChanged(); endAction(b, shadeTex() === 'clear' ? 'erasing' : 'painting'); } }
   else if (e.key === 'Backspace' && clickMode === 'type') { e.preventDefault(); stepCur(-1); renderShade(shadeF); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const b = shadeSnap(); if (paintCell(shadeCur[0] * N + shadeCur[1], true)) { shadeChanged(); endAction(b, 'erasing'); } }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const b = shadeSnap(); if (paintCell(shadeCur[0] * W + shadeCur[1], true)) { shadeChanged(); endAction(b, 'erasing'); } }
   else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoShade(); return; }
   else return;
   $('shadeinfo').textContent = shadeCellText(shadeF, ...shadeCur);
 });
 // ---- typing letters into the grid: a typed letter replaces the square's letter and moves on (across, or down after Up/Down)
 function stepCur(d) {   // next (d=1) or previous (d=-1) white square in the typing direction
-  const F = shadeF, N = F.g.length; let [r, c] = shadeCur;
-  for (;;) { r += typeDir[0] * d; c += typeDir[1] * d; if (r < 0 || c < 0 || r >= N || c >= N) return; if (F.g[r][c]) { shadeCur = [r, c]; return; } }
+  const F = shadeF, R = F.g.length, W = F.g[0].length; let [r, c] = shadeCur;
+  for (;;) { r += typeDir[0] * d; c += typeDir[1] * d; if (r < 0 || c < 0 || r >= R || c >= W) return; if (F.g[r][c]) { shadeCur = [r, c]; return; } }
 }
 const saveSoon = () => { clearTimeout(shadeSave); shadeSave = setTimeout(() => saveSession(), 1500); };
 function typeLetter(ch) {
@@ -1382,7 +1444,8 @@ $('rows').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 
 // ---------------------------------------------------------------- copy (downloads are blocked inside the hosted page)
 async function copy(text, what) {
   try { await navigator.clipboard.writeText(text); log(`Copied ${what} to the clipboard.`); }
-  catch (e) { const d = $('sessbox').closest('details'); d.open = true; $('sessbox').value = text; $('sessbox').focus(); $('sessbox').select(); log(`Clipboard blocked: ${what} is in the box under Sessions; copy it from there.`); }
+  catch (e) { openPanel('sessions'); const d = $('sessbox').closest('details'); if (d) d.open = true; $('sessbox').value = text; $('sessbox').focus(); $('sessbox').select();
+    notify(`The browser blocked the clipboard, so ${what} is in the text box under Sessions, selected: press Ctrl+C (⌘C on a Mac) to copy it.`, 'info', 'sessbox'); }
 }
 function gridAsText(L, sol) {   // sol: true = the layout's first complete fill (engine.solution for its own layout)
   const f = sol ? fillFor(L) : null;
@@ -1413,9 +1476,10 @@ loadAssets().then(async () => {
       summary: { N: old.engine.N, layouts: old.engine.layouts.length, best: old.engine.solution ? 'Filled' : '' } });
     try { localStorage.removeItem('xwgen-session'); } catch (e) {}
   }
-  const all = (await DB.all()).sort((a, b) => b.savedAt - a.savedAt);
+  const all = (await DB.meta()).sort((a, b) => b.savedAt - a.savedAt);
   let loaded = false;
-  for (const r of all.slice(0, 1)) {
+  for (const m of all.slice(0, 1)) {
+    const r = await DB.get(m.id); if (!r) continue;
     try { loaded = await loadSession(r, { noSave: true }); }
     catch (e) { log(`Could not load the saved session “${String(r.name || '').slice(0, 80)}”: ${e.message}. It is still in Sessions, where you can delete it.`); notify(`Your last session (“${String(r.name || '').slice(0, 80)}”) could not be loaded: ${e.message}. Starting a new session; the old one is still listed in Sessions.`, 'error'); }
   }
@@ -1460,5 +1524,5 @@ function stationSummaries() {
 document.addEventListener('input', stationSummaries); document.addEventListener('change', stationSummaries);
 stationSummaries();
 // test hook (browser tests): the current engine and session helpers
-window.__xw = { get engine() { return engine; }, saveSession, loadSession, DB };
+window.__xw = { get engine() { return engine; }, saveSession, loadSession, renderSessions, DB, shading: () => shading };
 }

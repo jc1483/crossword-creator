@@ -46,7 +46,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
 .hright{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}
 </style>
 <script>try{const t=localStorage.getItem("xwgen-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}</script>
-<header><div class="wrap"><h1>Crossword generator</h1><div class="hright"><div id="status" role="status">Loading engine…</div><button id="themebtn" type="button" class="sm" aria-pressed="false">Dark mode</button></div></div></header>
+<header><div class="wrap"><h1>Crossword generator</h1><div class="hright"><div id="announce" class="vh" role="status" aria-live="polite"></div><span id="savestate" class="savestate"></span><div id="status">Loading engine…</div><button id="themebtn" type="button" class="sm" aria-pressed="false">Dark mode</button></div></div></header>
 
 <style>
 .top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:32px;padding:28px 0}
@@ -111,7 +111,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
         <div class="opts"><label>Minutes <input type="number" id="min-layout" value="5" min="0.5" step="0.5"></label><label>Seconds per restart <select id="layout-run"><option value="auto" selected>Auto (recommended)</option><option value="10">10 s: most restarts</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="40">40 s</option><option value="60">60 s: fewer, deeper restarts</option></select></label>
           <span class="stopat"><label class="ck"><input type="checkbox" id="stop-layout" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-layout" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div>
         </div>
-        <div class="st" id="s-layout" aria-live="polite"></div>
+        <div class="st" id="s-layout" aria-live="off"></div>
       </div>
       <div class="stn" style="--c:var(--blue);--t:var(--bluet)" id="stn-elite">
         <h3><label><input type="checkbox" id="st-elite" checked> Refine best families</label></h3>
@@ -121,7 +121,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
         <div class="opts"><label>Minutes <input type="number" id="min-elite" value="5" min="0.5" step="0.5"></label><label>Top families <input type="number" id="elite-k" value="2" min="1" max="8"></label>
           <span class="stopat"><label class="ck"><input type="checkbox" id="stop-elite" checked> Stop early when failing slots ≤</label> <input type="number" id="stopw-elite" value="0" min="0" max="99" aria-label="Failing slots for early stop"> <span class="help" style="margin:0">(0 means a complete fill)</span></span></div>
         </div>
-        <div class="st" id="s-elite" aria-live="polite"></div>
+        <div class="st" id="s-elite" aria-live="off"></div>
       </div>
       <div class="stn" style="--c:var(--amber);--t:var(--ambert)" id="stn-full">
         <h3><label><input type="checkbox" id="st-full" checked> Full fill attempt</label></h3>
@@ -129,7 +129,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
         <div class="sbody" id="sb-full" hidden>
         <p>A longer start-pattern search (10 s) and black-square search (30 s) on the top layouts, one per parallel worker.</p>
         </div>
-        <div class="st" id="s-full" aria-live="polite"></div>
+        <div class="st" id="s-full" aria-live="off"></div>
       </div>
       <div class="stn" style="--c:var(--green);--t:var(--greent)" id="stn-fill">
         <h3><label><input type="checkbox" id="st-fill" checked> Black-square search + fill</label></h3>
@@ -143,7 +143,7 @@ header h1{font-size:clamp(32px,5vw,48px)}
         <div class="opts"><span>Repair failing slots by</span><label class="ck"><input type="checkbox" id="st-repair" checked> exact window search</label><label class="ck"><input type="checkbox" id="st-flip" checked> black-square flipping</label><label class="ck"><input type="checkbox" id="st-swap" checked> theme-word swaps</label><label class="ck"><input type="checkbox" id="st-relocate" checked> moving theme words into open slots</label></div>
         <div class="opts"><label class="ck"><input type="checkbox" id="st-polish" checked> Improve each complete fill: keep its black squares and refill around its weakest words with better-scored ones (up to 2 minutes per fill; the run waits for it before it ends)</label></div>
         </div>
-        <div class="st" id="s-fill" aria-live="polite"></div>
+        <div class="st" id="s-fill" aria-live="off"></div>
       </div>
     </div>
     <div class="runbar"><button class="go" id="run" disabled>Run selected stages</button><button id="stop" disabled>Stop</button></div>
@@ -355,7 +355,7 @@ td .acts{display:flex;gap:6px;flex-wrap:wrap}
 <div class="panel" data-key="log">
     <h2 class="ph"><button type="button" class="ptog" aria-expanded="false" aria-controls="pb-log" data-panel="log" data-default="0"><span class="chev" aria-hidden="true"></span>Log</button></h2>
     <div class="pbody" id="pb-log" hidden>
-    <div id="log" aria-live="polite" tabindex="0" role="region" aria-label="Log"></div>
+    <div id="log" aria-live="off" tabindex="0" role="region" aria-label="Log"></div>
     </div></div>
 </section>
 

@@ -6,7 +6,7 @@ const wl = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'ut
 const words = [...wl].filter(([w, s]) => s >= 50).map(([w]) => w).sort();
 const groupsTxt = fs.readFileSync(__dirname + '/fixtures/groups22.txt', 'utf8').split('\n').filter(Boolean).map(l => l.split(' ').slice(1).join(' ')).join('\n');
 const groups = E.parseGroups(groupsTxt);
-const mods = {}; for (const t of ['layout', 'exact4', 'exact_struct', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
+const mods = {}; for (const t of ['layout', 'exact4', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
 const enc = new TextEncoder();
 const makeWorker = () => { const w = new Worker(__dirname + '/nodeworker.js'); return { postMessage: m => w.postMessage(m), terminate: () => w.terminate(), set onmessage(f) { w.on('message', d => f({ data: d })); } }; };
 const pool = new E.Pool(+(process.env.W || 2), makeWorker, mods, { 'xw.txt': enc.encode(words.join('\n') + '\n'), 'groups.txt': enc.encode(E.groupsFileText(groups)) });
