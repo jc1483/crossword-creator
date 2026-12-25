@@ -3,7 +3,7 @@ const { Worker } = require('worker_threads'); const fs = require('fs'); const E 
 const N = +(process.env.N || 21), fill = +(process.env.FILL || 0.74), TB = Math.floor(N * N * (1 - fill) + 1e-9), minWhite = Math.ceil(N * N * fill - 1e-9);
 const wl = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'utf8'));
 const words = [...wl].filter(([w, s]) => s >= 50).map(([w]) => w).sort();
-const groups = E.parseGroups(fs.readFileSync('/home/claude/cw/ac/groups27.txt', 'utf8').split('\n').filter(Boolean).map(l => l.split(' ').slice(1).join(' ')).join('\n'));
+const groups = E.parseGroups(fs.readFileSync(__dirname + '/fixtures/groups22.txt', 'utf8').split('\n').filter(Boolean).map(l => l.split(' ').slice(1).join(' ')).join('\n'));
 const mods = {}; for (const t of ['layout', 'exact4', 'exact_struct', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
 const enc = new TextEncoder();
 const makeWorker = () => { const w = new Worker(__dirname + '/nodeworker.js'); return { postMessage: m => w.postMessage(m), terminate: () => w.terminate(), set onmessage(f) { w.on('message', d => f({ data: d })); } }; };

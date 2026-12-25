@@ -1,7 +1,7 @@
 import asyncio, time, json
 from playwright.async_api import async_playwright
 AXE = open('/tmp/node_modules/axe-core/axe.min.js').read()
-GRID = open('/home/claude/u1/grid.txt').read()
+GRID = open(__import__('pathlib').Path(__file__).resolve().parent.as_posix() + '/fixtures/u1_grid.txt').read()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])

@@ -15,7 +15,7 @@ if not os.path.isdir(SRC):
 BAD_SUBSTR = ("fuck", "shit", "cunt", "nigg", "rape", "porn", "slut", "whore", "nazi")
 TWO = ("to of in is it on be as at he by my or we an so me if up do no us go am oh hi ex ad ah ha "
        "ma pa yo ox ax ow lo ok tv uh um eh aw ye id un re mr dr pm").split()
-theme = set(open("theme_words.txt").read().split()) if os.path.exists("theme_words.txt") else set()
+theme = set(open("archive/theme/theme_words.txt").read().split()) if os.path.exists("archive/theme/theme_words.txt") else set()
 for name, cutoff, two in (("xw4.txt", 50, True), ("xw5.txt", 40, True), ("xw6.txt", 50, False)):
     ws = set(TWO) if two else set()
     for line in open(os.path.join(SRC, "xwordlist.dict"), encoding="utf-8", errors="ignore"):

@@ -1,4 +1,4 @@
-# builds every C tool to WebAssembly (needs: pip install ziglang)
+# builds every C tool to WebAssembly (needs: pip install ziglang==0.13.0; that version reproduces the committed binaries)
 set -e
 Z="python3 -m ziglang cc --target=wasm32-wasi -O3 -s -mcpu=generic+simd128+bulk_memory+sign_ext+nontrapping_fptoint -D_WASI_EMULATED_PROCESS_CLOCKS -lwasi-emulated-process-clocks -D_WASI_EMULATED_SIGNAL -lwasi-emulated-signal -Wl,-z,stack-size=16777216 -w"
 $Z -o ../wasm/layout.wasm layout.c -lm

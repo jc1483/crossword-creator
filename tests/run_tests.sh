@@ -3,7 +3,7 @@
 #   python3 scripts/build_wordlists.py && sh tests/run_tests.sh
 set -e
 mkdir -p bin
-gcc -O3 -march=native -o bin/acsolve src/ac/acsolve.c -lm
+gcc -O3 -march=native -o bin/acsolve web/src/acsolve.c -lm   # the shipped fill engine (web/src), not a copy
 DICT=wordlists/xw6.txt
 pass=0; fail=0
 check(){ if [ "$1" = "1" ]; then echo "PASS: $2"; pass=$((pass+1)); else echo "FAIL: $2"; fail=$((fail+1)); fi; }

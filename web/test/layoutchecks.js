@@ -1,11 +1,12 @@
 // Fill-word length limit + theme-word relocation on the user's A/B export (21x21, 74%, min score 50)
 const { Worker } = require('worker_threads'); const fs = require('fs');
 const E = require('../js/engine.js');
+const { check, finish } = require('./check.js');
 const N = 21, fill = 0.74, TB = Math.floor(N * N * (1 - fill) + 1e-9), minWhite = Math.ceil(N * N * fill - 1e-9), MIN = 50;
 const wl = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'utf8'));
 const byScore = s => [...wl].filter(([w, sc]) => sc >= s).map(([w]) => w).sort();
 const words = byScore(MIN), enc = new TextEncoder();
-const exp = JSON.parse(fs.readFileSync('/home/claude/crossword-creator/bench/fit_v3/user_run_20261222-1814.json', 'utf8'));
+const exp = JSON.parse(fs.readFileSync(__dirname + '/../../archive/exports/user_run_20261222-1814.json', 'utf8'));
 const zlib = require('zlib'); global.window = {}; eval(fs.readFileSync(__dirname + '/../js/english.js', 'utf8'));
 const ENGLISH = new Set(zlib.gunzipSync(Buffer.from(window.ENGLISH_GZ_B64, 'base64')).toString().split('\n'));
 // families as the app builds them: a + prefix adds the common forms of every word (kept only if in ENABLE)
@@ -32,5 +33,6 @@ eng.longMax = +(process.env.LM || 12);
   console.log('rejected', JSON.stringify(reasons), 'best', eng.ranked()[0] && eng.ranked()[0].best ? `${eng.ranked()[0].best.dead} dead ${eng.ranked()[0].best.wipe} failing` : '-', 'secs', ((Date.now() - t1) / 1000).toFixed(0));
   if (process.env.WK) { console.log(`budget check: ${eng.dictJobs} dictionary jobs in the layout stage, ${eng.budgetJobs} with the weak-word budget`);
     if (!eng.dictJobs || eng.budgetJobs) { console.error('FAIL: layout-stage jobs must not use the weak-word budget'); pool.stop(); process.exit(1); } }
-  pool.stop(); process.exit(0);
+  check(eng.stats.evaluated > 0 && eng.stats.withStart > 0, 'layouts are evaluated and some get a starting pattern');
+  finish(pool);
 })();

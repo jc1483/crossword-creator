@@ -72,7 +72,7 @@ python3 scripts/search.py                                      # logs to bfs.log
 
 ## Word list credit
 
-Fill words come from the [Crossword Nexus collaborative word list](https://github.com/Crossword-Nexus/collaborative-word-list) (MIT). It isn't bundled; `scripts/build_wordlists.py` downloads it.
+Fill words come from the [Crossword Nexus collaborative word list](https://github.com/Crossword-Nexus/collaborative-word-list) (MIT). The native tools download it with `scripts/build_wordlists.py`; the web app bundles it in `web/js/wordlist.js` (see `THIRD_PARTY_NOTICES.md`).
 
 ## Benchmark: 20 random theme-like words (latest)
 

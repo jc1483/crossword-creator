@@ -3,7 +3,7 @@
 import asyncio, pathlib, json
 from playwright.async_api import async_playwright
 READY = "document.getElementById('run') && !document.getElementById('run').disabled"
-EXPORT = '/home/claude/crossword-creator/bench/fit_v3/user_run_20261223-1455.json'
+EXPORT = __import__('pathlib').Path(__file__).resolve().parents[2].as_posix() + '/archive/exports/user_run_20261223-1455.json'
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])

@@ -2,7 +2,7 @@
 // fills pass verifySolution, keep the black squares and theme letters, and never get a lower 10-weakest average.
 const { Worker } = require('worker_threads'); const fs = require('fs'), zlib = require('zlib');
 const E = require('../js/engine.js');
-const exp = JSON.parse(fs.readFileSync('/home/claude/crossword-creator/bench/fit_v3/user_run_20261223-1615.json', 'utf8')), st = exp.settings, R = exp.results;
+const exp = JSON.parse(fs.readFileSync(__dirname + '/../../archive/exports/user_run_20261223-1615.json', 'utf8')), st = exp.settings, R = exp.results;
 const N = R.N, MIN = +st.minscore;
 const main = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'utf8'));
 const b64 = fs.readFileSync(__dirname + '/../js/wordlist_extra.js', 'utf8').match(/"([A-Za-z0-9+/=]{1000,})"/)[1];

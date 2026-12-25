@@ -9,3 +9,13 @@ web/js/clues_pub.js
 # generated test word list (python3 web/build_data.py --test-wordlist)
 web/wordlist30.txt
 __pycache__/
+node_modules/
+
+# restricted or bulky intermediate data: never commit (Spread the Word(list) is CC BY-NC-SA and must not be
+# redistributed as a raw file; published crossword clues have no licence)
+*.dict
+wordlists/*/
+bench/clues/*.tsv
+bench/clues/*.csv
+bench/clues/*.jsonl
+bench/clues/*.pkl

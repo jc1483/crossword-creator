@@ -7,7 +7,7 @@ const base = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', '
 global.window = {}; eval(fs.readFileSync(__dirname + '/../js/wordlist_extra.js', 'utf8'));
 const extra = E.parseWordlist(zlib.gunzipSync(Buffer.from(window.WORDLIST_EXTRA_GZ_B64, 'base64')).toString());
 const merged = new Map(extra); for (const [w, s] of base) merged.set(w, s);
-const big = '/home/claude/crossword-creator/bench/fit_v3/user_run_20261222-2228.json', small = '/home/claude/crossword-creator/bench/fit_v3/user_run_20261222-1814.json';
+const big = __dirname + '/../../archive/exports/user_run_20261222-2228.json', small = __dirname + '/../../archive/exports/user_run_20261222-1814.json';
 const exp = JSON.parse(fs.readFileSync(fs.existsSync(big) && !process.env.SMALL ? big : small, 'utf8'));
 const MIN = exp.results.minScore || 55, N = exp.results.N;
 const pick = (m, s) => [...m].filter(([w, sc]) => sc >= s).map(([w]) => w);

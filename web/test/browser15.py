@@ -4,7 +4,7 @@
 import asyncio, pathlib, tempfile
 from playwright.async_api import async_playwright
 READY = "document.getElementById('run') && !document.getElementById('run').disabled"
-GRID = open('/home/claude/crossword-creator/examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt').read()
+GRID = open(__import__('pathlib').Path(__file__).resolve().parents[2].as_posix() + '/examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt').read()
 AXE = "async () => (await axe.run(document, {runOnly: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']})).violations.map(v => v.id + ':' + v.nodes.length + ' ' + v.nodes[0].target)"
 SW = "(i) => document.querySelector(`.swin[data-i=\"${i}\"]`).value"
 SET = "([i, v]) => { const x = document.querySelector(`.swin[data-i=\"${i}\"]`); x.value = v; x.dispatchEvent(new Event('change', {bubbles: true})); }"

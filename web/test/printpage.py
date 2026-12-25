@@ -6,7 +6,7 @@ import pypdf
 HERE = os.path.dirname(os.path.abspath(__file__))
 JS = r'''
 const P = require(process.argv[1] + '/../js/puzzle.js'), fs = require('fs');
-const g = fs.readFileSync('/home/claude/crossword-creator/examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt', 'utf8').split('\n').map(l => l.trim().split(/\s+/))
+const g = fs.readFileSync(process.argv[1] + '/../../examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt', 'utf8').split('\n').map(l => l.trim().split(/\s+/))
   .filter(r => r.length === 21 && r.every(t => t.length === 1)).map(r => r.map(t => /[A-Z]/i.test(t) ? t.toUpperCase() : null));
 const long = e => 'A fairly long clue of the kind people write for ' + e.w.toLowerCase() + ', with extra words';
 const out = {};
@@ -31,4 +31,5 @@ async def main():
             await pg.close()
         await b.close()
     print('PASS' if ok else 'FAIL')
+    if not ok: raise SystemExit(1)
 asyncio.run(main())

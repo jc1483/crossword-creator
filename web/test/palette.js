@@ -12,4 +12,4 @@ for (const c of tx) {
   const d = P.darkHex(c), m = Math.min(...[...bg, '#ffffff'].map(b => P.contrast(rgb(d), rgb(b))));
   console.log('texture', c, 'drawn', d, 'min contrast vs backgrounds + white', m.toFixed(2)); ok = ok && m >= 1.25 && d === c;
 }
-console.log(ok ? 'PASS' : 'FAIL');
+console.log(ok ? 'PASS' : 'FAIL'); if (!ok) process.exit(1);

@@ -3,7 +3,7 @@
 import asyncio, pathlib, tempfile
 from playwright.async_api import async_playwright
 READY = "document.getElementById('run') && !document.getElementById('run').disabled"
-GRID = open('/home/claude/crossword-creator/examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt').read()
+GRID = open(__import__('pathlib').Path(__file__).resolve().parents[2].as_posix() + '/examples/user_21x21_78pct_L5305_FILLED_95black_snort.txt').read()
 OPEN = "for (const b of document.querySelectorAll('.ptog')) if (b.dataset.panel === 'puzzle' && b.getAttribute('aria-expanded') !== 'true') b.click()"
 async def main():
     async with async_playwright() as p:

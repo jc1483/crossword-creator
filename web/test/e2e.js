@@ -1,9 +1,10 @@
 const { Worker } = require('worker_threads'); const fs = require('fs');
 const E = require('../js/engine.js');
+const { check, finish } = require('./check.js');
 const N = +(process.env.N || 23), fill = 0.78, TB = Math.floor(N * N * (1 - fill) + 1e-9), minWhite = Math.ceil(N * N * fill - 1e-9);
 const wl = E.parseWordlist(fs.readFileSync(__dirname + '/../wordlist30.txt', 'utf8'));
 const words = [...wl].filter(([w, s]) => s >= 50).map(([w]) => w).sort();
-const groupsTxt = fs.readFileSync('/home/claude/cw/ac/groups27.txt', 'utf8').split('\n').filter(Boolean).map(l => l.split(' ').slice(1).join(' ')).join('\n');
+const groupsTxt = fs.readFileSync(__dirname + '/fixtures/groups22.txt', 'utf8').split('\n').filter(Boolean).map(l => l.split(' ').slice(1).join(' ')).join('\n');
 const groups = E.parseGroups(groupsTxt);
 const mods = {}; for (const t of ['layout', 'exact4', 'exact_struct', 'exact_pat2', 'patac6', 'pateval', 'lnsrepair']) mods[t] = new WebAssembly.Module(fs.readFileSync(__dirname + '/../wasm/' + t + '.wasm'));
 const enc = new TextEncoder();
@@ -22,5 +23,7 @@ const eng = new E.Engine({ pool, N, TB, minWhite, groups, wordSet: new Set(words
   console.log('stats', JSON.stringify(eng.stats));
   console.log('top', eng.ranked().slice(0, 5).map(L => `#${L.id} v2 ${L.score} probe ${L.probe && L.probe.cost} best ${L.best ? L.best.dead + '/' + L.best.wipe : '-'}`).join(' | '));
   fs.writeFileSync('/tmp/e2e_session.json', JSON.stringify(eng.toJSON()));
-  pool.stop(); process.exit(0);
+  check(eng.stats.evaluated > 0 && eng.ranked().length > 0, 'the layout stage evaluates and keeps layouts');
+  check(eng.stats.jobErrors === 0, 'no job errors');
+  finish(pool);
 })();
