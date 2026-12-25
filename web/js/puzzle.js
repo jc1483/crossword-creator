@@ -88,8 +88,13 @@ const presetFix = c => c && OLD_PRESETS[String(c).toLowerCase()] || c;
 function shadeNorm(v) {
   if (!v) return null;
   if (Array.isArray(v)) v = v[0] === 'solid' ? { b: v[1] } : { t: v[0], c: v[1] };
-  if (!(v.t || v.b)) return null;
-  return Object.assign({}, v, v.b ? { b: presetFix(v.b) } : {}, v.c ? { c: presetFix(v.c) } : {});
+  if (!v || typeof v !== 'object') return null;
+  // only known textures and #rrggbb colours get through: these values are written into style attributes
+  const hex = h => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(presetFix(h)) ? presetFix(h).toLowerCase() : null;
+  const out = {}, b = hex(v.b), t = TEXTURES.includes(v.t) ? v.t : null, c = hex(v.c);
+  if (b) out.b = b;
+  if (t) { out.t = t; if (c) out.c = c; }
+  return out.t || out.b ? out : null;
 }
 const TINT_A = 1.0;   // solid = the colour itself (lightened only if black text would fall below 4.5:1)
 const hexRGB = h => { const n = parseInt(String(h).replace('#', ''), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
@@ -159,8 +164,8 @@ const escH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 function buildPrintable(grid, meta, clueOf, key, shade) {
   const { nums, across, down } = numberGrid(grid), N = grid.length, W = grid[0].length;
   const cells = grid.map((row, r) => row.map((ch, c) => ch
-    ? `<td${shadeAt(shade, r, c) ? `${shadeAt(shade, r, c).t ? ' class="tx"' : ''} style='${shadeCSS(shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${ch}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
-  const items = (es, name) => `<div class="it h">${name}</div>` + es.map(e => `<div class="it c"><b>${e.n}</b> ${escH(clueOf(e) || '')}${key ? ` <i>${e.w}</i>` : ''}</div>`).join('');
+    ? `<td${shadeAt(shade, r, c) ? `${shadeAt(shade, r, c).t ? ' class="tx"' : ''} style='${shadeCSS(shadeAt(shade, r, c))}'` : ''}>${nums[r][c] ? `<span class="n">${nums[r][c]}</span>` : ''}${key ? `<span class="l">${escH(ch)}</span>` : ''}</td>` : '<td class="b"></td>').join('')).map(r => `<tr>${r}</tr>`).join('');
+  const items = (es, name) => `<div class="it h">${name}</div>` + es.map(e => `<div class="it c"><b>${e.n}</b> ${escH(clueOf(e) || '')}${key ? ` <i>${escH(e.w)}</i>` : ''}</div>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${escH(meta.title || 'Crossword')}${key ? ' (answers)' : ''}</title>
 <style>
 @page{size:A4 portrait;margin:10mm}

@@ -124,8 +124,8 @@ const getSettings = () => Object.assign(Object.fromEntries(FIELDS.map(id => [id,
 function applySettings(s) {
   if (!s) return;
   for (const id of FIELDS) setVal(id, s[id]);
-  if (s.families) families = s.families.map(f => ({ p: f.p || '', alts: f.alts || '', opt: !!f.opt, forms: !!f.forms }));
-  else if (s.groups) families = famFromText(s.groups);          // older saved format
+  if (Array.isArray(s.families)) families = s.families.filter(f => f && typeof f === 'object').map(f => ({ p: String(f.p || ''), alts: String(f.alts || ''), opt: !!f.opt, forms: !!f.forms }));
+  else if (typeof s.groups === 'string') families = famFromText(s.groups);          // older saved format
   renderFams(); drawTrack();
   if (typeof stationSummaries === 'function') stationSummaries();
   if (window.xwWordsReady) applyWordLists();   // the extra-lists switch may have changed (settings restore can run before the lists load)
@@ -160,6 +160,28 @@ new ResizeObserver(drawTrack).observe($('metro'));
 
 // ---------------------------------------------------------------- log
 const logLines = [];
+// Messages people need to see go on screen, not only in the Log: next to the control that caused them when there
+// is one (an element with id `${near}-msg`, made on demand after it), else in the notice area. Errors use role=alert.
+function notify(msg, kind = 'info', near) {
+  log(msg);
+  let box = near && document.getElementById(near) ? document.getElementById(near + '-msg') : null;
+  if (near && !box && document.getElementById(near)) { box = document.createElement('p'); box.id = near + '-msg'; box.className = 'msg'; document.getElementById(near).insertAdjacentElement('afterend', box); }
+  if (!box) {
+    let area = document.getElementById('notices');
+    if (!area) { area = document.createElement('div'); area.id = 'notices'; document.body.appendChild(area); }
+    box = document.createElement('div'); box.className = 'notice'; area.appendChild(box);
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'x'; close.textContent = 'Dismiss'; close.addEventListener('click', () => box.remove());
+    const t = document.createElement('span'); box.append(t, close); box._text = t;
+    if (kind !== 'error') setTimeout(() => box.remove(), 12000);
+  }
+  box.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+  box.dataset.kind = kind; (box._text || box).textContent = msg;
+}
+// does the current session hold anything a reset would lose?
+function hasWork() {
+  const some = m => Object.values(m || {}).some(x => x && Object.keys(x).length);
+  return !!(engine && (engine.layouts.length || engine.solution)) || !!pasted || Object.keys(clues || {}).length > 0 || some(shading) || some(letters);
+}
 function log(msg) { logLines.push(`${new Date().toTimeString().slice(0, 8)}  ${msg}`); if (logLines.length > 400) logLines.shift(); $('log').textContent = logLines.slice().reverse().join('\n'); }
 
 // ---------------------------------------------------------------- saved sessions (IndexedDB, with an in-memory fallback)
@@ -208,31 +230,45 @@ async function saveSession(reason) {
   catch (e) { log('Could not save the session in this browser: ' + e.message + '. Use Copy in the session list.'); }
   renderSessions();
 }
-async function loadSession(rec) {
-  if (running) { log('Stop the run before loading another session.'); return; }
-  if (engine && session.id && session.id !== rec.id) await saveSession('before switching');
-  applySettings(rec.settings);
-  const L0 = rec.engine && rec.engine.layouts && rec.engine.layouts[0];
-  if (L0 && L0.rows) {
-    const N = L0.rows.length; let k = null; try { k = JSON.parse(rec.key); } catch (e) {}
-    if (String(N) !== val('size') || (k && k[0] !== N)) log(`Session “${rec.name}” was saved with ${val('size')}×${val('size')} settings but holds ${N}×${N} layouts; restored ${N}×${N}.`);
-    setVal('size', N);
-    if (k && k[0] === N) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
-    groupInfo(); autoLabels(); saveSettings();
+async function loadSession(rec, opts = {}) {
+  if (running) { log('Stop the run before loading another session.'); return false; }
+  rec = cleanRecord(rec, shadeNorm);                     // a session can come from someone else: keep only well-formed parts
+  if (engine && session.id && session.id !== rec.id && !opts.noSave) await saveSession('before switching');
+  // everything the load changes, so a session that fails to load leaves the current one as it was
+  const prev = { engine, session: Object.assign({}, session), sessKey, sessSettings, settings: getSettings(), families: families.map(f => Object.assign({}, f)), clues, pzMeta, shading, pasted, letters };
+  try {
+    applySettings(rec.settings);
+    const L0 = rec.engine.layouts.find(s => s && Array.isArray(s.rows));
+    if (L0) {
+      const N = L0.rows.length; let k = null; try { k = JSON.parse(rec.key); } catch (e) {}
+      if (!Number.isInteger(N) || N < 5 || N > 25) throw new Error(`its layouts are ${N}×${N}, outside 5–25`);
+      if (String(N) !== val('size') || (Array.isArray(k) && k[0] !== N)) log(`Session “${rec.name}” was saved with ${val('size')}×${val('size')} settings but holds ${N}×${N} layouts; restored ${N}×${N}.`);
+      setVal('size', N);
+      if (Array.isArray(k) && k[0] === N && Number.isFinite(k[1]) && Number.isFinite(k[2])) { setVal('fill', Math.round(k[1] * 100)); setVal('minscore', k[2]); }
+      groupInfo(); autoLabels();
+    }
+    const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true });
+  } catch (e) {
+    engine = prev.engine; session = prev.session; sessKey = prev.sessKey; sessSettings = prev.sessSettings; applySettings(prev.settings); families = prev.families; renderFams();
+    clues = prev.clues; pzMeta = prev.pzMeta; shading = prev.shading; pasted = prev.pasted; letters = prev.letters; $('sessname').value = session.name || '';
+    throw e;
   }
-  const c = config(); newEngine(c, rec.id, rec.name); engine.loadJSON(rec.engine, { defer: true }); clues = rec.clues || {}; pzMeta = rec.pzMeta || { title: '', author: '' }; if (rec.presets) restorePresets(rec.presets); shading = rec.shading || {}; migrateShading(!rec.presets); pasted = rec.pasted || null; letters = rec.letters || {}; shadeSig = ''; resetUndo(); render();
+  saveSettings();
+  clues = rec.clues; pzMeta = rec.pzMeta; if (rec.presets) restorePresets(rec.presets); shading = rec.shading; migrateShading(!rec.presets); pasted = rec.pasted; letters = rec.letters; shadeSig = ''; resetUndo(); render();
   for (const s of STAGES) stationState(s, '', false);
   log(`Loaded session “${rec.name}”: ${engine.layouts.length} layouts${engine.solution ? ', with a filled grid' : ''}.`);
   renderSessions();
-  // layouts saved with another word list (or by an older version) are rescored in the background
+  // layouts saved with another word list (or by an older version) are rescored in the background; a failure there is logged, not fatal
   const stale = engine.layouts.filter(L => L.featKey === 'stale').length;
-  if (stale) { const eng = engine; log(`Updating the layout score of ${stale.toLocaleString()} layouts…`); await eng.rescore(); if (eng === engine) { log('Layout scores updated.'); render(); } }
+  if (stale) { const eng = engine; log(`Updating the layout score of ${stale.toLocaleString()} layouts…`);
+    eng.rescore().then(() => { if (eng === engine) { log('Layout scores updated.'); render(); } }).catch(e => log('Could not update the layout scores: ' + e.message)); }
+  return true;
 }
 async function renderSessions() {
   const all = (await DB.all()).sort((a, b) => b.savedAt - a.savedAt);
   $('sessions').innerHTML = all.length ? all.map(r => `<tr data-id="${esc(r.id)}"${r.id === session.id ? ' class="cur"' : ''}>
     <td>${esc(r.name)}${r.id === session.id ? ' (current)' : ''}</td><td>${esc(new Date(r.savedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
-    <td>${r.summary ? `${r.summary.N} × ${r.summary.N}, ${r.summary.layouts} layouts` : ''}</td><td>${esc(r.summary ? r.summary.best : '')}</td>
+    <td>${r.summary ? esc(`${r.summary.N} × ${r.summary.N}, ${r.summary.layouts} layouts`) : ''}</td><td>${esc(r.summary ? r.summary.best : '')}</td>
     <td><div class="acts"><button class="sm" data-act="load"${r.id === session.id || running ? ' disabled' : ''}>Load</button><button class="sm" data-act="copy">Copy</button><button class="sm" data-act="del"${r.id === session.id && running ? ' disabled' : ''}>Delete</button></div></td></tr>`).join('')
     : '<tr><td colspan="5">No saved sessions yet. One is saved automatically when you start a run.</td></tr>';
 }
@@ -263,12 +299,16 @@ $('newsess').addEventListener('click', async () => {
   engine = null; sessKey = null; startNewSession(); resetView(); renderSessions(); log('New session.');
 });
 $('importsess').addEventListener('click', async () => {
+  let rec;
+  try { rec = JSON.parse($('sessbox').value); } catch (e) { notify('That is not a session: the text is not valid JSON.', 'error', 'sessbox'); return; }
   try {
-    const rec = JSON.parse($('sessbox').value);
-    if (!rec.engine || !rec.settings) throw new Error('missing data');
-    rec.id = newId(); rec.name = (rec.name || 'Imported session') + ' (imported)'; rec.savedAt = Date.now();
-    await DB.put(rec); $('sessbox').value = ''; await loadSession(rec);
-  } catch (e) { log('That is not a valid session: ' + e.message); }
+    if (!rec || typeof rec !== 'object') throw new Error('it is not a session record');
+    rec.id = newId(); rec.name = (typeof rec.name === 'string' && rec.name ? rec.name.slice(0, 180) : 'Imported session') + ' (imported)'; rec.savedAt = Date.now();
+    if (engine && session.id) await saveSession('before importing');
+    if (!(await loadSession(rec, { noSave: true }))) return;
+    await saveSession('imported');                       // stored only once it has loaded
+    $('sessbox').value = ''; notify(`Imported “${session.name}”.`, 'ok', 'sessbox');
+  } catch (e) { notify('That session could not be imported: ' + e.message + '. Nothing was changed.', 'error', 'sessbox'); }
 });
 function resetView() {
   selected = null; for (const s of STAGES) stationState(s, '', false);
@@ -462,7 +502,7 @@ async function run() {
   const c = config();
   if (!c.groups.length) { log('Add at least one theme family first.'); return; }
   if (!engine || keyOf(c) !== sessKey) {
-    if (engine && engine.layouts.length) { await saveSession('settings changed'); log('Grid, fill, word-quality or theme settings changed: starting a new session.'); startNewSession(); }
+    if (engine && hasWork()) { const old = session.name; await saveSession('settings changed'); startNewSession(); notify(`Settings changed, so this run starts a new session. “${old}” is saved with its grid, clues and shading.`, 'info'); log(`Grid, fill, word-quality or theme settings changed: “${old}” is saved and the run starts a new session.`); }
     if (!session.id) startNewSession();
     newEngine(c);
   }
@@ -586,12 +626,12 @@ function render() {
   const fillRows = fills.slice(0, 20).map(x => {
     const n = engine.fillsOf(x.L.id).length, q = x.q, on = fsel(x);
     const best = `<strong>Completely filled</strong>${n > 1 ? ` (fill ${x.k + 1} of ${n})` : ''}: average of the 10 weakest fill words ${q.worst10.toFixed(1)}, ${q.whitePct.toFixed(1)}% white → ranking score ${q.rank.toFixed(1)}${x.fill.polished ? ' (weakest words improved)' : ''}`;
-    return `<tr data-id="${x.L.id}" data-fill="${x.k}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${x.L.id}</td><td>${esc(x.L.family)}</td><td>${best}</td>` + tail(x.L);
+    return `<tr data-id="${esc(x.L.id)}" data-fill="${esc(x.k)}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${esc(x.L.id)}</td><td>${esc(x.L.family)}</td><td>${best}</td>` + tail(x.L);
   }).join('');
   $('rows').innerHTML = fillRows + ranked.filter(L => !engine.fillsOf(L.id).length).slice(0, 20).map(L => {
     const best = L.best ? resultText(L.best) + (L.swap ? ` · swapped ${L.swap}` : '') : '–', on = selected === L.id && !selFill;
     const sol = (engine.focus === L.id ? ' (your layout, run first)' : '');
-    return `<tr data-id="${L.id}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${L.id}</td><td>${esc(L.family)}</td><td>${best}${sol}</td>` + tail(L);
+    return `<tr data-id="${esc(L.id)}" tabindex="0" aria-selected="${on}"${on ? ' class="sel"' : ''}><td>${esc(L.id)}</td><td>${esc(L.family)}</td><td>${best}${sol}</td>` + tail(L);
   }).join('');
   drawGrid(currentLayout()); renderFallback(); renderPuzzle(); drawChart();
 }
@@ -670,7 +710,7 @@ function drawGrid(L) {
     const x = shown.cells[r][c], k = r * N + c, cur = cursor[0] === r && cursor[1] === c && document.activeElement === el ? ' cur' : '';
     if (x.black) { h += `<div class="b${cur}" data-k="${k}"></div>`; continue; }
     const cls = [x.kind, bad.has(k) ? 'x' : '', shown.dead.has(k) ? 'dead' : '', shown.weak.has(k) ? 'weak' : ''].filter(Boolean).join(' ') + cur;
-    h += `<div data-k="${k}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${x.ch || ''}</div>`;
+    h += `<div data-k="${k}"${cls.trim() ? ` class="${cls.trim()}"` : ''}>${esc(x.ch || '')}</div>`;
   }
   el.innerHTML = h;
   const solved = shown.solved, fbv = shown.fb;
@@ -835,7 +875,7 @@ function drawEdit() {
   const e = E.sel >= 0 ? E.ents[E.sel] : null;
   $('selword').textContent = e ? `Selected: ${e.w.toUpperCase()} (${e.d ? 'down' : 'across'}, row ${e.r + 1}, column ${e.c + 1})` : 'No theme word selected.';
   const fam = e ? engine.groups.filter(g => g.words.includes(e.w)).flatMap(g => g.words).filter(w => w !== e.w && !E.ents.some(x => x.w === w)) : [];
-  $('swapsel').innerHTML = '<option value="">–</option>' + [...new Set(fam)].sort().map(w => `<option value="${w}">${w.toUpperCase()}</option>`).join('');
+  $('swapsel').innerHTML = '<option value="">–</option>' + [...new Set(fam)].sort().map(w => `<option value="${esc(w)}">${esc(w.toUpperCase())}</option>`).join('');
   $('swapsel').disabled = !e; for (const b of document.querySelectorAll('[data-mv],#rotword')) b.disabled = !e;
 }
 function editTry(ents, msg) {   // apply a theme-word change if letters still agree and nothing leaves the grid
@@ -933,9 +973,9 @@ function renderPuzzle(force) {
   const row = e => {
     const id = `cl-${e.n}${e.d ? 'd' : 'a'}`, sug = clueSuggestions(e.w), lab = `Clue for ${e.n} ${e.d ? 'down' : 'across'}, ${e.w.length} letters${weak.has(e.w) ? ', weak entry' : ''}`;
     const inp = sug.length
-      ? `<input type="text" id="${id}" role="combobox" aria-autocomplete="none" aria-expanded="false" aria-controls="clue-pop" data-key="${esc(clueKey(e))}" data-w="${e.w}" value="${esc(clues[clueKey(e)] || '')}" aria-label="${lab}, ${sug.length} suggestion${sug.length > 1 ? 's' : ''} (Down arrow to list)"><button type="button" class="cbtn" tabindex="-1" data-for="${id}" aria-label="Show suggestions for ${e.n} ${e.d ? 'down' : 'across'}">▾</button>`
+      ? `<input type="text" id="${id}" role="combobox" aria-autocomplete="none" aria-expanded="false" aria-controls="clue-pop" data-key="${esc(clueKey(e))}" data-w="${esc(e.w)}" value="${esc(clues[clueKey(e)] || '')}" aria-label="${lab}, ${sug.length} suggestion${sug.length > 1 ? 's' : ''} (Down arrow to list)"><button type="button" class="cbtn" tabindex="-1" data-for="${id}" aria-label="Show suggestions for ${e.n} ${e.d ? 'down' : 'across'}">▾</button>`
       : `<input type="text" id="${id}" data-key="${esc(clueKey(e))}" value="${esc(clues[clueKey(e)] || '')}" aria-label="${lab}${CLUE_SUG ? ', no suggestions' : ''}">`;
-    return `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${e.w}</code><span class="cb">${inp}</span></div>`;
+    return `<div class="clue${weak.has(e.w) ? ' weak' : ''}"><b>${e.n}</b><code>${esc(e.w)}</code><span class="cb">${inp}</span></div>`;
   };
   $('clues-a').innerHTML = across.map(row).join(''); $('clues-d').innerHTML = down.map(row).join('');
   updateClueTools(across.concat(down));
@@ -1247,7 +1287,7 @@ function renderShade(F, force) {
     const cur = document.activeElement === el && shadeCur[0] === r && shadeCur[1] === c ? ' cur' : '';
     if (!F.g[r][c]) { h += `<div class="b${cur}" data-k="${r * N + c}"></div>`; continue; }
     const s = sh[r + ',' + c], nv = shadeNorm(s), cls = [cur ? 'cur' : '', nv && nv.t ? 'tx' : '', lm[r + ',' + c] ? 'ed' : ''].filter(Boolean).join(' ');
-    h += `<div data-k="${r * N + c}"${cls ? ` class="${cls}"` : ''}${s ? ` style='${shadeCSS(s)}'` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${F.g[r][c]}</div>`;
+    h += `<div data-k="${r * N + c}"${cls ? ` class="${cls}"` : ''}${s ? ` style="${esc(shadeCSS(s))}"` : ''}>${nums[r][c] ? `<small>${nums[r][c]}</small>` : ''}${esc(F.g[r][c] || '')}</div>`;
   }
   el.innerHTML = h;
   const n = Object.keys(sh).length;
@@ -1374,7 +1414,12 @@ loadAssets().then(async () => {
     try { localStorage.removeItem('xwgen-session'); } catch (e) {}
   }
   const all = (await DB.all()).sort((a, b) => b.savedAt - a.savedAt);
-  if (all.length) await loadSession(all[0]); else startNewSession();
+  let loaded = false;
+  for (const r of all.slice(0, 1)) {
+    try { loaded = await loadSession(r, { noSave: true }); }
+    catch (e) { log(`Could not load the saved session “${String(r.name || '').slice(0, 80)}”: ${e.message}. It is still in Sessions, where you can delete it.`); notify(`Your last session (“${String(r.name || '').slice(0, 80)}”) could not be loaded: ${e.message}. Starting a new session; the old one is still listed in Sessions.`, 'error'); }
+  }
+  if (!loaded) startNewSession();
   if (!(await DB.persistent())) log('This browser blocks storage here: sessions last until the page closes. Use Copy to keep one.');
   renderSessions(); render(); ui();
 }).catch(e => { $('status').textContent = 'Could not start the engine: ' + e.message; log('Startup error: ' + e.message); });

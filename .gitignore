@@ -5,3 +5,7 @@ bin/
 
 # published crossword clues (no clear licence): kept out of the public repo, hosted app only
 web/js/clues_pub.js
+
+# generated test word list (python3 web/build_data.py --test-wordlist)
+web/wordlist30.txt
+__pycache__/

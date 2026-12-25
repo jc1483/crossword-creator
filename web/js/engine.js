@@ -340,7 +340,7 @@ class Engine {
     this.tag = 'stage'; this.abort = false; this.genWeights = this.genWeights || { GPW: 30, RMW: 38 }; this.pickByScore = !!this.pickByScore; this.seen = new Set(); this.seed = 1000 + Math.floor(Math.random() * 1e6); this.stopFlag = false; this.solution = null;
     this.stats = { layoutRuns: 0, snapshots: 0, evaluated: 0, passing: 0, probed: 0, withStart: 0, fillRuns: 0, repairRuns: 0, fillChecks: 0, cleanUnsat: 0, swapRuns: 0, freshRuns: 0 };
     // opts may also give: minScore, dictFor(score) -> Uint8Array word list, wordScore Map, fallbackScores [45, 40], fillCheckSecs, ab (A/B generator test)
-    this.fillChecked = new Map(); this.fallbacks = []; this.famStats = {}; this.timeline = []; this.swapTried = new Map(); this.relocTried = new Map();
+    this.fillChecked = new Map(); this.fallbacks = []; this.famStats = Object.create(null); this.timeline = []; this.swapTried = new Map(); this.relocTried = new Map();
     // weak-word budget only in the last two stages: in the layout stages it made layouts look better than they were (user, 2026-12-23)
     this.budgetOn = true;
     // estimated fill count in the black-square search (improvement plan idea 1): 'off' | 'on' | 'ab' (alternate runs, keep going after a
@@ -735,7 +735,7 @@ class Engine {
   chooseKind(avail) {
     if (avail.length === 1) return avail[0];
     if (Math.random() < 0.1) return avail[Math.floor(Math.random() * avail.length)];
-    const st = this.kindStats || (this.kindStats = {});
+    const st = this.kindStats || (this.kindStats = Object.create(null));
     const beta = (a, b) => { const g = k => { let x = 0; for (let i = 0; i < k; i++) x -= Math.log(Math.random()); return x; };   // small integer shapes
       const A = Math.min(a, 200), B = Math.min(b, 200), x = g(A), y = g(B); return x / (x + y); };
     let best = avail[0], bs = -1;
@@ -745,7 +745,7 @@ class Engine {
     return best;
   }
   noteKind(kind, L, before, r) {
-    const st = this.kindStats || (this.kindStats = {}), s = st[kind] || (st[kind] = { n: 0, wins: 0, secs: 0 });
+    const st = this.kindStats || (this.kindStats = Object.create(null)), s = st[kind] || (st[kind] = { n: 0, wins: 0, secs: 0 });
     const fams = this.fillsOf(L.id).length > before.fills || (1 + (this.moreSolutions || []).length > before.nfill && [this.solution, ...(this.moreSolutions || [])].slice(before.nfill).some(x => x && this.layouts.some(Y => Y.id === x.layout && Y.family === L.family)));
     const rc = r && r.dead !== undefined ? costOf(r) : null, now = L.best ? costOf(L.best) : 999;
     const win = !!(fams || now < before.cost || (rc !== null && rc < before.cost) || (before.cost === 0 && rc === 0 && r.pattern !== (L.best && L.best.pattern)));
@@ -1234,7 +1234,7 @@ class Engine {
         total++; return best;
       },
       reward: (family, found, famBest) => {
-        const st = fs[family] || (fs[family] = { runs: 0, reward: 0, starts: 0, improved: 0 }); st.runs++;
+        const st = this.famStat(family); st.runs++;
         const costs = found.map(L => L.best ? costOf(L.best) : (L.probe ? L.probe.cost : 1000));
         const any = costs.some(c => c < 999), better = costs.some(c => c < famBest);
         if (any) st.starts++; if (better) st.improved++;
@@ -1418,38 +1418,72 @@ class Engine {
         patterns: L.patterns.map(p => ({ pattern: p.pattern, dead: p.dead, wipe: p.wipe, white: p.white, wipes: p.wipes, fill: p.fill === 'checking' ? undefined : p.fill })) })) };
   }
   // opts.defer: keep saved scores made with another word list (marked stale) and let the caller run rescore() in the background
+  // statistics of one layout family (null-prototype map: a family may be called anything, even "__proto__")
+  famStat(family) { const fs = this.famStats; return fs[family] || (fs[family] = { runs: 0, reward: 0, starts: 0, improved: 0 }); }
+
+  // Loads a saved or pasted session. Everything is checked first and applied only at the end, so a bad field
+  // throws without leaving a half-loaded engine. Layouts of another grid size are skipped (counted in the log).
   loadJSON(j, opts = {}) {
-    let skipped = 0;
+    if (!j || typeof j !== 'object' || !Array.isArray(j.layouts)) throw new Error('the session has no list of layouts');
+    const list = (x, name) => { if (x === undefined || x === null) return undefined; if (!Array.isArray(x)) throw new Error(`"${name}" is not a list`); return x; };
+    const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+    const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+    const numbers = (x, name) => {           // a flat {key: number} map, copied into a null-prototype object
+      if (x === undefined || x === null) return undefined; if (!isObj(x)) throw new Error(`"${name}" is not an object`);
+      const out = Object.create(null); for (const k of Object.keys(x)) if (!BAD_KEYS.has(k) && Number.isFinite(x[k])) out[k] = x[k]; return out; };
+    const nested = (x, name) => {            // {key: {field: number}} (family and method statistics)
+      if (x === undefined || x === null) return undefined; if (!isObj(x)) throw new Error(`"${name}" is not an object`);
+      const out = Object.create(null); for (const k of Object.keys(x)) if (!BAD_KEYS.has(k) && isObj(x[k])) out[k] = Object.assign({}, numbers(x[k], name)); return out; };
+    const gridOk = g => typeof g === 'string' && /^[A-Za-z#._ \n]*$/.test(g);
+    const fillOk = f => isObj(f) && gridOk(f.grid) && (f.orig === undefined || gridOk(f.orig));
+    const patOk = p => isObj(p) && typeof p.pattern === 'string' && /^[A-Za-z#._? \n]*$/.test(p.pattern) && Number.isFinite(p.dead) && Number.isFinite(p.wipe);
+    const fillChecked = list(j.fillChecked, 'fillChecked');
+    if (fillChecked && !fillChecked.every(e => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && typeof e[1] === 'string')) throw new Error('"fillChecked" has entries of the wrong shape');
+    const trials = list(j.trials, 'trials'), more = list(j.moreSolutions, 'moreSolutions');
+    const arrays = {}; for (const k of ['abRuns', 'rcRuns', 'taRuns', 'rejected', 'events', 'fallbacks', 'timeline']) arrays[k] = list(j[k], k);
+    const stats = numbers(j.stats, 'stats'), famStats = nested(j.famStats, 'famStats'), kindStats = nested(j.kindStats, 'kindStats');
+    if (j.solution !== undefined && j.solution !== null && !fillOk(j.solution)) throw new Error('"solution" is not a filled grid');
+    // layouts: rows of letters and dots only; ids must be distinct positive integers (others get new ids)
+    let skipped = 0, bad = 0; const good = [];
     for (const s of j.layouts) {
-      if (!s.rows || s.rows.length !== this.N || s.rows.some(r => r.length !== this.N)) { skipped++; continue; }   // never mix grid sizes
+      if (!isObj(s)) { bad++; continue; }
+      if (!Array.isArray(s.rows) || s.rows.length !== this.N || s.rows.some(r => typeof r !== 'string' || r.length !== this.N)) { skipped++; continue; }   // never mix grid sizes
+      if (s.rows.some(r => !/^[A-Za-z.]+$/.test(r))) { bad++; continue; }
+      good.push(s);
+    }
+    const used = new Set(this.layouts.map(L => L.id)); let lastId = this.lastId;
+    for (const s of good) if (Number.isInteger(s.id) && s.id > 0) lastId = Math.max(lastId, s.id);
+    const built = [];
+    for (const s of good) {
+      let id = Number.isInteger(s.id) && s.id > 0 && !used.has(s.id) ? s.id : ++lastId; used.add(id);
       const g = s.rows.map(r => [...r].map(c => c === '.' ? null : c));
-      const id = s.id || this.lastId + 1; this.lastId = Math.max(this.lastId, id);
-      const L = { id, family: s.family, src: s.src, g, ents: runsOf(g, this.N), placed: s.placed, score: s.score, m0: s.m0, struct: s.struct, t: s.t, gen: s.gen || null, probe: s.probe, full: s.full || null, fresh: s.fresh || null, parent: s.parent || null, swap: s.swap || null, hotPat: s.hotPat || null, patterns: s.patterns, best: null };
-      if (opts.defer && !(s.feat && s.featKey === this.layscore.key)) { L.feat = s.feat ? Object.assign({}, s.feat) : {}; L.score = s.score || 0; L.featKey = 'stale'; }
-      else this.scoreLayout(L, s);   // saved features are reused when they were made with the same word list and score version
-      L.patterns = (L.patterns || []).filter(p => p.pattern);   // exported runs keep only the best pattern's text
-      if (s.best && s.best.pattern && !L.patterns.some(p => p.pattern === s.best.pattern)) L.patterns.push(Object.assign({}, s.best));
+      const str = x => typeof x === 'string' ? x : undefined;
+      const L = { id, family: str(s.family) || 'imported', src: str(s.src), g, ents: runsOf(g, this.N), placed: Array.isArray(s.placed) ? s.placed : undefined, score: Number.isFinite(s.score) ? s.score : 0,
+        m0: s.m0, struct: s.struct, t: Number.isFinite(s.t) ? s.t : 0, gen: s.gen || null, probe: isObj(s.probe) ? s.probe : undefined, full: isObj(s.full) ? s.full : null, fresh: isObj(s.fresh) ? s.fresh : null,
+        parent: Number.isInteger(s.parent) ? s.parent : null, swap: isObj(s.swap) ? s.swap : null, hotPat: isObj(s.hotPat) && typeof s.hotPat.pattern === 'string' && /^[A-Za-z#._? \n]*$/.test(s.hotPat.pattern) && Array.isArray(s.hotPat.hot) ? s.hotPat : null, patterns: [], best: null };
+      if (opts.defer && !(isObj(s.feat) && s.featKey === this.layscore.key)) { L.feat = isObj(s.feat) ? Object.assign({}, s.feat) : {}; L.featKey = 'stale'; }
+      else this.scoreLayout(L, isObj(s.feat) ? s : {});   // saved features are reused when they were made with the same word list and score version
+      L.patterns = (Array.isArray(s.patterns) ? s.patterns : []).filter(patOk).map(p => Object.assign({}, p, { wipes: Array.isArray(p.wipes) ? p.wipes : [] }));   // exported runs keep only the best pattern's text
+      if (patOk(s.best) && !L.patterns.some(p => p.pattern === s.best.pattern)) L.patterns.push(Object.assign({}, s.best, { wipes: Array.isArray(s.best.wipes) ? s.best.wipes : [] }));
       for (const p of L.patterns) if (p.struct === undefined) { p.struct = 0; p.conn = 1; }
       L.best = [...L.patterns].sort((a, b) => costOf(a) - costOf(b))[0] || null;
-      this.layouts.push(L); this.seen.add(s.rows.join('').toUpperCase().replace(/\./g, '.'));
+      built.push([L, s.rows.join('').toUpperCase()]);
     }
+    // everything checked: apply
+    for (const [L, key] of built) { this.layouts.push(L); this.seen.add(key); }
+    this.lastId = lastId;
     if (skipped && this.log) this.log(`${skipped} saved layouts were left out because they are not ${this.N}×${this.N}.`);
+    if (bad && this.log) this.log(`${bad} saved layouts were left out because they are damaged.`);
     if (j.solution) this.solution = j.solution;
-    if (Array.isArray(j.moreSolutions)) this.moreSolutions = j.moreSolutions;
-    if (j.focus) this.focus = j.focus;
-    if (Array.isArray(j.abRuns)) this.abRuns = j.abRuns;
-    if (Array.isArray(j.rcRuns)) this.rcRuns = j.rcRuns;
-    if (j.kindStats && typeof j.kindStats === 'object') this.kindStats = j.kindStats;
-    if (Array.isArray(j.taRuns)) this.taRuns = j.taRuns;
-    if (Array.isArray(j.trials)) { this.trials = j.trials; this.blockSeq = Math.max(j.blockSeq || 0, ...j.trials.map(x => x.block || 0), 0); }
-    if (j.rejected) this.rejected = j.rejected;
-    if (j.events) this.events = j.events;
-    if (j.stats) Object.assign(this.stats, j.stats);
-    if (j.fallbacks) this.fallbacks = j.fallbacks;
-    if (j.timeline) this.timeline = j.timeline;
-    if (j.famStats) this.famStats = j.famStats;
-    if (j.fillChecked) this.fillChecked = new Map(j.fillChecked);
-    if (j.elapsedMs) this.t0 = Date.now() - j.elapsedMs;    // timeline continues where the session left off
+    if (more) this.moreSolutions = more.filter(fillOk);
+    if (Number.isInteger(j.focus)) this.focus = j.focus;
+    for (const k of Object.keys(arrays)) if (arrays[k]) this[k] = arrays[k];
+    if (kindStats) this.kindStats = kindStats;
+    if (trials) { this.trials = trials.filter(isObj); this.blockSeq = this.trials.reduce((m, x) => Number.isFinite(x.block) && x.block > m ? x.block : m, Number.isFinite(j.blockSeq) ? j.blockSeq : 0); }
+    if (stats) for (const k of Object.keys(stats)) this.stats[k] = stats[k];
+    if (famStats) this.famStats = famStats;
+    if (fillChecked) this.fillChecked = new Map(fillChecked);
+    if (Number.isFinite(j.elapsedMs)) this.t0 = Date.now() - j.elapsedMs;    // timeline continues where the session left off
   }
 }
 
